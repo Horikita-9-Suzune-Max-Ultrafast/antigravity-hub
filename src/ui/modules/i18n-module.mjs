@@ -146,6 +146,8 @@ export function createI18nModule({
   function getI18nConfig() {
     const cfg = st.statusData?.config?.i18n || st.statusData?.config || {};
     return {
+      enabled: Boolean(cfg.enabled),
+      riskAcknowledgedAt: cfg.riskAcknowledgedAt || null,
       installDirOverride: cfg.installDirOverride || '',
       updateReminderEnabled: cfg.updateReminderEnabled !== false,
       menuLocalizationEnabled: cfg.menuLocalizationEnabled !== false,
@@ -245,10 +247,16 @@ export function createI18nModule({
 
     const headerPill = document.getElementById('i18nHeaderStatusPill');
     if (headerPill) {
-      headerPill.textContent = meta.pill;
+      const showClosedPill = !cfg.enabled && (code === 'unpatched' || code === 'not_found');
+      headerPill.textContent = showClosedPill ? '已关闭 (默认)' : meta.pill;
       headerPill.className = 'agy-pill i18n-status-pill shrink-0';
-      headerPill.dataset.tone = meta.tone;
+      headerPill.dataset.tone = showClosedPill ? 'warning' : meta.tone;
     }
+
+    const riskGateCard = document.getElementById('i18nRiskGateCard');
+    if (riskGateCard) riskGateCard.classList.toggle('hidden', cfg.enabled);
+    const riskActiveNotice = document.getElementById('i18nRiskActiveNotice');
+    if (riskActiveNotice) riskActiveNotice.classList.toggle('hidden', !cfg.enabled);
 
     const heroPill = document.getElementById('i18nStatusPill');
     if (heroPill) {
@@ -311,8 +319,12 @@ export function createI18nModule({
             tpDesc.textContent = `已检测到同版本纯净原版备份（${matchingCleanBak.name}）。点击「隔离替换」将自动把纯净原版收归 Hub 托管、把第三方旧备份归档隔离至 ~/.context-cache/i18n/quarantine/（不硬删），再基于纯净原版重打 Hub 汉化与壁纸运行时，绝不叠加冲突。`;
           }
           if (tpReplaceBtn) {
-            tpReplaceBtn.disabled = st.busyPatch || jobRunning;
-            tpReplaceBtn.removeAttribute?.('title');
+            tpReplaceBtn.disabled = st.busyPatch || jobRunning || !cfg.enabled;
+            if (!cfg.enabled) {
+              tpReplaceBtn.title = '客户端汉化默认已关闭，请先阅读风险提示并手动开启';
+            } else {
+              tpReplaceBtn.removeAttribute?.('title');
+            }
           }
           if (tpRestoreBtn) {
             tpRestoreBtn.disabled = st.busyPatch || jobRunning;
@@ -350,19 +362,22 @@ export function createI18nModule({
     const restoreBtn = document.getElementById('i18nRestoreBtn');
     if (applyBtn) {
       applyBtn.disabled =
+        !cfg.enabled ||
         st.busyPatch ||
         jobRunning ||
         code === 'not_found' ||
         (code === 'patched_by_other' && (!data?.hasCleanBackup || !hasMatchingCleanBackup));
-      applyBtn.title = jobRunning
-        ? '后台补丁任务正在执行，请稍候...'
-        : code === 'not_found'
-          ? '未检测到 Antigravity 安装目录，请在下方手动指定路径'
-          : code === 'patched_by_other' && !data?.hasCleanBackup
-            ? '检测到第三方补丁且缺少纯净原版备份，为防叠加损坏已锁定'
-            : code === 'patched_by_other' && !hasMatchingCleanBackup
-              ? '检测到第三方补丁，但已有原版备份版本与当前客户端不匹配，已锁定替换以防误覆盖降级'
-              : '自动备份纯净原版 app.asar 并注入热加载运行时';
+      applyBtn.title = !cfg.enabled
+        ? '客户端汉化默认已关闭（修改 app.asar 存在风控风险），请先阅读风险提示并手动开启'
+        : jobRunning
+          ? '后台补丁任务正在执行，请稍候...'
+          : code === 'not_found'
+            ? '未检测到 Antigravity 安装目录，请在下方手动指定路径'
+            : code === 'patched_by_other' && !data?.hasCleanBackup
+              ? '检测到第三方补丁且缺少纯净原版备份，为防叠加损坏已锁定'
+              : code === 'patched_by_other' && !hasMatchingCleanBackup
+                ? '检测到第三方补丁，但已有原版备份版本与当前客户端不匹配，已锁定替换以防误覆盖降级'
+                : '自动备份纯净原版 app.asar 并注入热加载运行时';
       applyBtn.textContent =
         code === 'patched_by_console'
           ? '重新应用汉化'
@@ -706,15 +721,33 @@ export function createI18nModule({
     }
   }
 
+  function openRiskModal() {
+    const ackBox = document.getElementById('i18nRiskAckCheckbox');
+    const confirmBtn = document.getElementById('i18nRiskConfirmBtn');
+    if (ackBox) ackBox.checked = false;
+    if (confirmBtn) confirmBtn.disabled = true;
+    openModal('i18nRiskModal');
+  }
+
   function openPatchConfirm(action) {
-    st.pendingPatchAction = action;
     const isApply = action === 'apply' || action === 'apply_quarantine';
+    if (isApply && !getI18nConfig().enabled) {
+      openRiskModal();
+      showToast('客户端汉化默认已关闭，请先阅读风险提示并确认开启');
+      return;
+    }
+    st.pendingPatchAction = action;
     const isQuarantine = action === 'apply_quarantine' || (isApply && st.statusData?.status === 'patched_by_other');
     const data = st.statusData || {};
 
     const titleEl = document.getElementById('i18nPatchConfirmTitle');
     const submitBtn = document.getElementById('i18nPatchConfirmSubmitBtn');
     const metaEl = document.getElementById('i18nPatchConfirmMeta');
+    const riskWarnEl = document.getElementById('i18nPatchRiskWarn');
+
+    if (riskWarnEl) {
+      riskWarnEl.classList.toggle('hidden', !isApply);
+    }
 
     if (titleEl) {
       titleEl.textContent = isApply
@@ -837,6 +870,24 @@ export function createI18nModule({
     document.getElementById('i18nReplaceThirdPartyBtn')?.addEventListener('click', () => openPatchConfirm('apply_quarantine'));
     document.getElementById('i18nRestoreFromThirdPartyBtn')?.addEventListener('click', () => openPatchConfirm('restore'));
     document.getElementById('i18nPatchConfirmSubmitBtn')?.addEventListener('click', () => void executeConfirmedPatch());
+
+    document.getElementById('i18nEnableRiskBtn')?.addEventListener('click', () => openRiskModal());
+    document.getElementById('i18nDisableBtn')?.addEventListener('click', () => {
+      void saveI18nConfigPatch({ enabled: false }, '已关闭客户端界面汉化功能');
+    });
+    document.getElementById('i18nRiskAckCheckbox')?.addEventListener('change', (e) => {
+      const confirmBtn = document.getElementById('i18nRiskConfirmBtn');
+      if (confirmBtn) confirmBtn.disabled = !e.target.checked;
+    });
+    document.getElementById('i18nRiskConfirmBtn')?.addEventListener('click', () => {
+      const ackBox = document.getElementById('i18nRiskAckCheckbox');
+      if (ackBox && !ackBox.checked) return;
+      closeModal('i18nRiskModal');
+      void saveI18nConfigPatch(
+        { enabled: true, riskAcknowledgedAt: new Date().toISOString() },
+        '已手动开启客户端汉化功能（请留意风控风险）'
+      );
+    });
 
     document.getElementById('i18nRefreshBundleBtn')?.addEventListener('click', () => {
       void (async () => {
@@ -1185,6 +1236,7 @@ export function createI18nModule({
     init,
     activate,
     loadStatus,
+    openRiskModal,
     renderSelects,
     handleSelectPick,
     positionSubNav,

@@ -12,6 +12,13 @@
 
 > **Core Commitments**: **0 LLM tokens** consumed by live monitoring & UI ｜ **Zero files written** inside your business repositories ｜ **Zero runtime dependencies** (no `node_modules`) ｜ **Battle-tested through live official Antigravity updates with zero data loss & one-click rollback**
 
+> [!WARNING]
+> **Client Localization Risk Notice (Disabled by Default)**:
+> - Client localization patches `resources/app.asar` inside the Antigravity install directory, which modifies official client binaries and breaks file integrity and code signatures.
+> - Modifying official client files may trigger anti-tamper checks or account risk-control policies, carrying potential risks of **rate-limiting, forced sign-out, account restrictions, or auto-update integrity failures**.
+> - **Client localization is now disabled by default** and requires reading and explicitly acknowledging the risk warning dialog before enabling. Antigravity Hub's own console already supports **Chinese & English natively**, so keeping this off does not affect Context Monitor, Code Review, Governance, or Vault.
+> - If you previously applied a localization patch, **One-Click Restore Original remains available at all times** to revert cleanly to the unmodified official client.
+
 ---
 
 ## Quick Navigation

@@ -50,15 +50,15 @@ function makeFakeGitRepo(dir) {
   execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
 }
 
-test('Bundle slimming: dist/dashboard.html <= 475 KiB (486,400 B), 0 bytes zod, 0 middle-dots, and valid design tokens', () => {
+test('Bundle slimming: dist/dashboard.html <= 490 KiB (501,760 B), 0 bytes zod, 0 middle-dots, and valid design tokens', () => {
   const htmlPath = path.join(ROOT_DIR, 'dist', 'dashboard.html');
   assert.ok(fs.existsSync(htmlPath), 'dist/dashboard.html must exist (run npm run build:ui)');
   const html = fs.readFileSync(htmlPath, 'utf8');
   const bytes = Buffer.byteLength(html, 'utf8');
 
   assert.ok(
-    bytes <= 486_400,
-    `Expected dist/dashboard.html to be <= 486,400 B (475 KiB), got ${bytes} B (${(bytes / 1024).toFixed(1)} KiB)`
+    bytes <= 501_760,
+    `Expected dist/dashboard.html to be <= 501,760 B (490 KiB), got ${bytes} B (${(bytes / 1024).toFixed(1)} KiB)`
   );
 
   // Zero zod residue in built bundle (SEP-1865 lightweight client replaces @modelcontextprotocol/ext-apps)

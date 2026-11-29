@@ -556,7 +556,7 @@ test('rpc.mjs & monitor-calls.mjs: lastRev short-circuit, concurrent deduplicati
   }
 });
 
-test('esbuild bundle gate: new modular architecture bundles with 0 zod bytes and buildUi() <= 475 KiB (486,400 B)', async () => {
+test('esbuild bundle gate: new modular architecture bundles with 0 zod bytes and buildUi() <= 490 KiB (501,760 B)', async () => {
   // 1. Real esbuild bundle of the entire new modular core + components + modules
   const virtualEntry = `
     export * from './src/ui/core/mcp-app-client.mjs';
@@ -591,7 +591,7 @@ test('esbuild bundle gate: new modular architecture bundles with 0 zod bytes and
   const built = await buildUi({ write: false });
   assert.ok(
     built.byteSize <= MAX_UI_BUNDLE_BYTES,
-    `Expected full dashboard.html <= ${MAX_UI_BUNDLE_BYTES} B (475 KiB), got ${built.byteSize} B (${(built.byteSize / 1024).toFixed(1)} KiB)`
+    `Expected full dashboard.html <= ${MAX_UI_BUNDLE_BYTES} B (490 KiB), got ${built.byteSize} B (${(built.byteSize / 1024).toFixed(1)} KiB)`
   );
   assert.ok(built.cssBytes < 80_000, `Expected minified Radix CSS < 80 KiB, got ${built.cssBytes} B`);
 });

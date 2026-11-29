@@ -208,8 +208,14 @@ const i18nModule = createI18nModule({
   callAppTool, esc, showToast, openModal: modalCtrl.openModal, closeModal: modalCtrl.closeModal,
   positionIndicator, renderCustomSelect: renderSelect,
   onStatusChange: (data) => {
+    if (data?.config && state.config) {
+      state.config.i18n = { ...(state.config.i18n || {}), ...data.config };
+      settingsModule.renderSettings();
+    }
     const dot = document.getElementById('railI18nAlertDot');
-    if (dot) dot.classList.toggle('hidden', !(data?.status === 'outdated_after_update' || data?.status === 'patched_by_other'));
+    const i18nOn = Boolean(data?.config?.enabled ?? state.config?.i18n?.enabled);
+    const shouldAlert = (i18nOn && data?.status === 'outdated_after_update') || data?.status === 'patched_by_other';
+    if (dot) dot.classList.toggle('hidden', !shouldAlert);
   },
   onOpenSettings: () => openSettingsPage(),
 });
@@ -228,6 +234,8 @@ const settingsModule = createSettingsModule({
   },
   onOpenPopout: () => void openPopoutWindow({ manual: true }),
   onSetSharedWidth: (w) => nativeChrome.setSharedWidth(w),
+  onRequestEnableI18n: () => i18nModule.openRiskModal(),
+  onI18nConfigChanged: () => void i18nModule.loadStatus(false),
   onOpenModelParams: (tab) => modelParamsModal.open(tab),
   onAfterConfigReset: async () => { rpc.invalidateRev(); await pollAll(true); },
   showToast, openModal: modalCtrl.openModal, closeModal: modalCtrl.closeModal,

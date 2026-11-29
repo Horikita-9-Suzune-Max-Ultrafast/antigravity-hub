@@ -55,6 +55,8 @@ export const DEFAULT_CONFIG = {
     defaultModule: 'monitor', // 'monitor' | 'i18n'
   },
   i18n: {
+    enabled: false,
+    riskAcknowledgedAt: null,
     installDirOverride: '',
     updateReminderEnabled: true,
     menuLocalizationEnabled: true,
@@ -353,6 +355,11 @@ export function sanitizeConfig(cfg) {
   if (!VALID_CONSOLE_MODULES.includes(out.console?.defaultModule)) {
     out.console = { defaultModule: 'monitor' };
   }
+  out.i18n.enabled = Boolean(out.i18n.enabled);
+  out.i18n.riskAcknowledgedAt =
+    typeof out.i18n.riskAcknowledgedAt === 'string' && Number.isFinite(Date.parse(out.i18n.riskAcknowledgedAt))
+      ? out.i18n.riskAcknowledgedAt.trim().slice(0, 64)
+      : null;
   out.i18n.installDirOverride = typeof out.i18n.installDirOverride === 'string' ? out.i18n.installDirOverride.trim() : '';
   out.i18n.updateReminderEnabled = out.i18n.updateReminderEnabled === undefined ? true : Boolean(out.i18n.updateReminderEnabled);
   out.i18n.menuLocalizationEnabled = out.i18n.menuLocalizationEnabled === undefined ? true : Boolean(out.i18n.menuLocalizationEnabled);

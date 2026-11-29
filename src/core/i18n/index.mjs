@@ -159,6 +159,13 @@ function spawnDetachedPatchWorker(jobSpec, paths) {
  * Compile latest runtime bundle and trigger detached (or synchronous when skipProcessControl/sync) apply patch job.
  */
 export async function triggerApplyPatch(params = {}, options = {}) {
+  const cfg = loadConfig(options);
+  if (!cfg.i18n?.enabled) {
+    throw new Error(
+      '客户端汉化功能默认已关闭（修改 app.asar 可能触发客户端完整性校验与账号风控风险）。如需继续，请先在「界面汉化」或「插件设置」中阅读风险提示并手动开启。'
+    );
+  }
+
   const paths = getDataPaths(options);
   const { bundlePath } = compileRuntimeBundle(options);
   const statusInfo = detectI18nStatus(options);

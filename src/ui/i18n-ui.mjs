@@ -665,6 +665,11 @@ const ZH_CN = {
   'i18n.dict.nextPage': '下一页',
   'i18n.rules.immunityTitle': '不翻译区域',
   'i18n.rules.brandTitle': '品牌展示与菜单行为',
+  'settings.i18nRisk.title': '客户端界面汉化（修改 app.asar）',
+  'settings.i18nRisk.closed': '默认关闭',
+  'settings.i18nRisk.enabled': '已开启（高风险）',
+  'settings.i18nRisk.desc': '修改客户端文件可能触发完整性校验与账号风控，默认关闭；开启前需确认风险提示',
+  'toast.i18nDisabled': '已关闭客户端界面汉化功能',
 
   // Toasts
   'toast.memorySaved': '已保存至本地记忆库',
@@ -1377,6 +1382,11 @@ const EN = {
   'i18n.dict.nextPage': 'Next',
   'i18n.rules.immunityTitle': 'No-Translate Zones',
   'i18n.rules.brandTitle': 'Brand & Native Menu',
+  'settings.i18nRisk.title': 'Client Localization (Modifies app.asar)',
+  'settings.i18nRisk.closed': 'Off by Default',
+  'settings.i18nRisk.enabled': 'Enabled (High Risk)',
+  'settings.i18nRisk.desc': 'Patching app.asar may trigger integrity checks and account risk-control. Disabled by default.',
+  'toast.i18nDisabled': 'Client localization disabled',
 
   // Toasts
   'toast.memorySaved': 'Saved to local memory vault',

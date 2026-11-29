@@ -7,7 +7,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
 
-export const MAX_UI_BUNDLE_BYTES = 486_400; // 475 KiB hard gate (v1.6.0)
+export const MAX_UI_BUNDLE_BYTES = 501_760; // 490 KiB hard gate (v1.6.1)
 
 function minifyHtmlTemplate(html) {
   const preserved = [];

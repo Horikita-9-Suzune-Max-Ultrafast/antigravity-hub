@@ -36,6 +36,8 @@ export function createSettingsModule({
   onOpenPopout,
   onSetSharedWidth,
   onOpenModelParams,
+  onRequestEnableI18n,
+  onI18nConfigChanged,
   onAfterConfigReset,
   showToast,
   openModal,
@@ -402,6 +404,16 @@ export function createSettingsModule({
     const bannerOn = Boolean(cfg.uiBanner?.enabled);
     const bannerSwitch = document.getElementById('bannerSwitch');
     if (bannerSwitch) bannerSwitch.dataset.on = String(bannerOn);
+
+    const i18nEnabled = Boolean(cfg.i18n?.enabled);
+    const i18nSwitch = document.getElementById('settingsI18nEnabledSwitch');
+    if (i18nSwitch) i18nSwitch.dataset.on = String(i18nEnabled);
+    const i18nBadge = document.getElementById('settingsI18nEnabledBadge');
+    if (i18nBadge) {
+      i18nBadge.textContent = i18nEnabled ? tr('settings.i18nRisk.enabled') : tr('settings.i18nRisk.closed');
+      i18nBadge.style.color = i18nEnabled ? 'var(--error)' : 'var(--muted-foreground)';
+      i18nBadge.style.borderColor = i18nEnabled ? 'var(--error)' : 'var(--border)';
+    }
     const preview = document.getElementById('bannerPreview');
     if (preview) {
       preview.style.opacity = bannerOn ? '1' : '0.42';
@@ -802,6 +814,23 @@ export function createSettingsModule({
         });
     });
 
+    document.getElementById('settingsI18nEnabledSwitch')?.addEventListener('click', () => {
+      const currentlyOn = Boolean(state.config.i18n?.enabled);
+      if (!currentlyOn) {
+        onRequestEnableI18n?.();
+        return;
+      }
+      void persistConfigPatch({ i18n: { enabled: false } })
+        .then(() => {
+          onI18nConfigChanged?.();
+          showToast(tr('toast.i18nDisabled'));
+        })
+        .catch((err) => {
+          renderSettings();
+          showToast(tr('toast.syncFailed', { error: err?.message || String(err) }), 'error');
+        });
+    });
+
     document.getElementById('cfgBudgetInput')?.addEventListener('change', (e) => {
       void persistConfigPatch({ sessionStartBudgetTokens: Number(e.target.value) })
         .then(() => showToast(tr('toast.budgetUpdated', { tokens: state.config.sessionStartBudgetTokens })))
@@ -873,6 +902,7 @@ export function createSettingsModule({
             ...(Object.keys(resetLimits).length ? { modelLimits: resetLimits } : {}),
             ...(Object.keys(resetPricing).length ? { pricing: resetPricing } : {}),
             kvCache: { enabled: true, ttlMinutes: 15 },
+            i18n: { enabled: false, riskAcknowledgedAt: null },
             popout: {
               autoLaunchOnStartup: true,
               autoLaunchFromSidebar: true,

@@ -11,6 +11,8 @@ import {
   inspectAsarMarkers,
 } from '../src/core/i18n/detector.mjs';
 import { executePatchJob } from '../src/core/i18n/patch-worker.mjs';
+import { triggerApplyPatch, triggerRestorePatch, updateI18nConfig } from '../src/core/i18n/index.mjs';
+import { DEFAULT_CONFIG, loadConfig, sanitizeConfig } from '../src/core/config.mjs';
 import { buildAsarFromMap, hasAsarFile, readAsarFile } from '../src/core/i18n/asar.mjs';
 import { createI18nModule } from '../src/ui/modules/i18n-module.mjs';
 
@@ -543,5 +545,49 @@ test('i18n UI module shows appVersion + Electron tooltip, 旧版备份 badge, an
     assert.equal(elements.get('i18nApplyBtn').disabled, true);
   } finally {
     globalThis.document = prevDocument;
+  }
+});
+
+test('i18n defaults to disabled, blocks apply_patch until enabled, and keeps restore_patch available', async () => {
+  assert.equal(DEFAULT_CONFIG.i18n.enabled, false);
+  assert.equal(DEFAULT_CONFIG.i18n.riskAcknowledgedAt, null);
+  assert.equal(sanitizeConfig({ i18n: { enabled: 'truthy', riskAcknowledgedAt: 'not-a-date' } }).i18n.riskAcknowledgedAt, null);
+
+  const root = makeTmpDir('cc-i18n-risk-gate-');
+  try {
+    const { dataDir, installDir } = createFakeInstall(root, {
+      appVersion: '2.35.1',
+      electronVersion: '34.2.0',
+    });
+    const opts = { dataDir, installDir };
+
+    // Default config must have i18n.enabled = false
+    assert.equal(loadConfig(opts).i18n.enabled, false);
+
+    // apply_patch must reject while disabled
+    await assert.rejects(
+      () => triggerApplyPatch({ skipProcessControl: true, relaunch: false }, opts),
+      /默认已关闭.*风控/
+    );
+
+    // Enable after acknowledging risk -> apply_patch succeeds
+    const ackTs = new Date().toISOString();
+    updateI18nConfig({ enabled: true, riskAcknowledgedAt: ackTs }, opts);
+    assert.equal(loadConfig(opts).i18n.enabled, true);
+    assert.equal(loadConfig(opts).i18n.riskAcknowledgedAt, ackTs);
+
+    const applyRes = await triggerApplyPatch({ skipProcessControl: true, relaunch: false }, opts);
+    assert.equal(applyRes.ok, true);
+    assert.equal(getI18nStatus(opts).status, 'patched_by_console');
+
+    // Disable again -> restore_patch must STILL succeed as safety escape hatch
+    updateI18nConfig({ enabled: false }, opts);
+    assert.equal(loadConfig(opts).i18n.enabled, false);
+
+    const restoreRes = await triggerRestorePatch({ skipProcessControl: true, relaunch: false }, opts);
+    assert.equal(restoreRes.ok, true);
+    assert.equal(getI18nStatus(opts).status, 'unpatched');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });

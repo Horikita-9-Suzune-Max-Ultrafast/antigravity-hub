@@ -1006,6 +1006,25 @@
         <main class="agy-main space-y-5">
           <!-- 子页 1：状态与补丁 -->
           <section id="i18n-panel-status" class="space-y-5 panel-enter">
+            <div id="i18nRiskGateCard" class="agy-group p-5 space-y-3" style="border-color: color-mix(in srgb, var(--warning) 50%, var(--border));">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="agy-pill i18n-status-pill" data-tone="warning">默认已关闭</span>
+                <span class="agy-pill i18n-status-pill" data-tone="error">高风险提示</span>
+              </div>
+              <div class="text-sm font-semibold text-fg">客户端界面汉化默认已关闭（防触发风控）</div>
+              <div class="text-xs text-muted leading-relaxed">
+                汉化需修改安装目录的 resources/app.asar，会破坏官方完整性与签名校验，可能触发账号风控、限流或更新异常。Hub 控制台已原生支持中文，无需开启即可使用监控、审查、治理与记忆库；若此前已打补丁，下方「一键还原原版」仍可随时使用。
+              </div>
+              <div class="pt-1">
+                <button id="i18nEnableRiskBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm">阅读风险提示并手动开启</button>
+              </div>
+            </div>
+
+            <div id="i18nRiskActiveNotice" class="hidden agy-subtle px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 text-xs" style="border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border));">
+              <span class="text-muted">已手动开启客户端汉化（修改 app.asar 存在风控风险，如遇异常建议立即还原原版并关闭）。</span>
+              <button id="i18nDisableBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm shrink-0">关闭汉化功能</button>
+            </div>
+
             <div class="agy-group p-5 space-y-4">
               <div class="flex flex-wrap items-start justify-between gap-3">
                 <div class="space-y-1.5 min-w-0">
@@ -1454,6 +1473,19 @@
                 <button id="launchPopoutBtn" type="button" class="agy-btn agy-btn-primary" data-i18n="settings.popout.launch">弹出悬浮窗</button>
               </div>
             </div>
+
+            <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <div class="text-sm font-medium flex items-center gap-2 flex-wrap">
+                  <span data-i18n="settings.i18nRisk.title">客户端界面汉化（修改 app.asar）</span>
+                  <span id="settingsI18nEnabledBadge" class="agy-pill mono-num" data-i18n="settings.i18nRisk.closed">默认关闭</span>
+                </div>
+                <div class="text-xs text-muted mt-0.5" data-i18n="settings.i18nRisk.desc">修改官方客户端文件可能触发完整性校验与账号风控，默认关闭；开启前需阅读并确认风险提示</div>
+              </div>
+              <button id="settingsI18nEnabledSwitch" type="button" class="agy-switch" data-on="false">
+                <span class="agy-switch-thumb"></span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1629,12 +1661,45 @@
         <button type="button" data-close-modal="i18nPatchConfirmModal" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
       </div>
       <div id="i18nPatchConfirmBody" class="space-y-2.5 text-xs text-muted leading-relaxed">
+        <div id="i18nPatchRiskWarn" class="agy-subtle p-3 space-y-1 text-xs" style="border: 1px solid color-mix(in srgb, var(--error) 45%, var(--border)); color: var(--error);">
+          <div class="font-semibold">风险提醒：即将修改客户端 resources/app.asar</div>
+          <div class="text-muted">修改官方文件可能触发完整性校验、账号风控或更新失败，请确认自愿承担风险（随时可一键还原原版）。</div>
+        </div>
         <p class="m-0">为释放 <span class="mono-num text-fg">app.asar</span> 文件锁，后台独立进程将短暂关闭并自动重启 Antigravity（约 3~5 秒）。</p>
         <div id="i18nPatchConfirmMeta" class="agy-subtle p-3 space-y-1 mono-num text-xs"></div>
       </div>
       <div class="flex justify-end gap-2 pt-1">
         <button type="button" data-close-modal="i18nPatchConfirmModal" class="agy-btn agy-btn-secondary">取消</button>
         <button id="i18nPatchConfirmSubmitBtn" type="button" class="agy-btn agy-btn-primary">确认并重启生效</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 模态框 4B：客户端汉化风险提示与开启确认 -->
+  <div id="i18nRiskModal" class="modal-backdrop" data-open="false">
+    <div class="modal-card p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-base font-semibold text-fg">风险提示：开启客户端界面汉化</span>
+        <button type="button" data-close-modal="i18nRiskModal" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
+      </div>
+      <div class="space-y-3 text-xs text-muted leading-relaxed">
+        <div class="agy-subtle p-3.5 space-y-2" style="border: 1px solid color-mix(in srgb, var(--error) 45%, var(--border));">
+          <div class="font-semibold" style="color: var(--error);">此功能默认关闭，启用前请务必了解以下风险：</div>
+          <ul class="m-0 pl-4 space-y-1.5">
+            <li>修改核心文件：会向 resources/app.asar 注入脚本，破坏官方完整性与数字签名。</li>
+            <li>账号风控风险：近期修改客户端文件可能触发官方反篡改检测，存在限流、异常登出甚至账号受限风险。</li>
+            <li>更新与稳定性：官方自动更新时可能出现校验失败、补丁失效或启动异常。</li>
+            <li>安全替代：Hub 控制台本身已原生支持中文，保持关闭不影响监控、审查、治理与记忆库等全部功能。</li>
+          </ul>
+        </div>
+        <label class="flex items-start gap-2 cursor-pointer select-none text-fg">
+          <input id="i18nRiskAckCheckbox" type="checkbox" class="mt-0.5 shrink-0" />
+          <span>我已了解修改 app.asar 可能引发的账号风控与客户端异常风险，并自愿承担全部后果</span>
+        </label>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" data-close-modal="i18nRiskModal" class="agy-btn agy-btn-secondary">保持关闭（推荐）</button>
+        <button id="i18nRiskConfirmBtn" type="button" class="agy-btn agy-btn-danger" disabled>确认承担风险并开启</button>
       </div>
     </div>
   </div>

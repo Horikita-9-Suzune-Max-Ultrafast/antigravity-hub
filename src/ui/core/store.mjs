@@ -46,6 +46,8 @@ export function createDefaultUiConfig(defaultLang = 'zh-CN') {
       cacheDropThresholdPct: 50,
     },
     i18n: {
+      enabled: false,
+      riskAcknowledgedAt: null,
       installDirOverride: '',
       updateReminderEnabled: true,
       menuLocalizationEnabled: true,
