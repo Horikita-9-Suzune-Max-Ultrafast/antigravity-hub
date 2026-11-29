@@ -846,9 +846,9 @@
         </header>
 
         <main class="agy-main space-y-5">
-          <div id="appRuntimeNotice" class="agy-group p-4 flex flex-wrap items-center justify-between gap-2 hidden" style="border-color: var(--warning);">
-            <div class="text-xs text-fg leading-relaxed" data-i18n="app.runtimeNotice">尚未注入客户端热加载运行时，前往「界面汉化」执行一次安全注入即可启用壁纸。</div>
-            <button id="appGoPatchBtn" type="button" class="agy-btn agy-btn-primary agy-btn-sm shrink-0" data-i18n="app.goPatchBtn">前往注入</button>
+          <div id="appRuntimeNotice" class="agy-group p-4 flex flex-wrap items-center justify-between gap-2 hidden" style="border-color: color-mix(in srgb, var(--error) 50%, var(--border));">
+            <div class="text-xs text-fg leading-relaxed" data-i18n="app.runtimeNotice">风险提示：壁纸与界面汉化共用 resources/app.asar 注入运行时，修改官方文件可能触发完整性校验与账号风控，默认已关闭。</div>
+            <button id="appGoPatchBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm shrink-0" data-i18n="app.goPatchBtn">查看风险提示</button>
           </div>
 
           <!-- 子页 1：本地壁纸库 -->
