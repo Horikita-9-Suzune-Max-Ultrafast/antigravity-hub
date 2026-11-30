@@ -141,6 +141,47 @@ test('audit-monitor: incremental sync, truncation reset, SQLite rebuild, and get
   }
 });
 
+test('audit-monitor: preserves in-flight pending chars across split incremental polls', () => {
+  const tmp = makeTempDir('ctx-audit-split-');
+  const dataDir = path.join(tmp, 'data');
+  const logPath = path.join(tmp, 'language_server.log');
+  const opts = { dataDir, auditLogPath: logPath, keepOpen: false };
+
+  try {
+    // Poll 1: Starting evaluation + Trajectory formatted arrive before FINISHED
+    const part1 = [
+      'ERROR: logging before google.Init: I1130 15:50:00.010000    7701 llm_monitor.go:349] LLM Monitor severe_internal_risks_agy: Starting evaluation',
+      'ERROR: logging before google.Init: I1130 15:50:00.025000    7701 llm_monitor.go:636] LLM Monitor severe_internal_risks_agy: Trajectory formatted, length: 294000',
+      'ERROR: logging before google.Init: I1130 15:50:00.030000    7701 llm_monitor.go:712] LLM Monitor severe_internal_risks_agy: Calling LLM (model: gemini-4-hydrogen-sonar)',
+      '',
+    ].join('\n');
+    fs.writeFileSync(logPath, part1, 'utf8');
+    const s1 = syncAuditMonitorLog(opts);
+    assert.equal(s1.syncedNew, 0);
+
+    // Poll 2: 5 seconds later, response and FINISHED arrive
+    const part2 = [
+      'ERROR: logging before google.Init: I1130 15:50:04.800000    7701 llm_monitor.go:731] LLM Monitor severe_internal_risks_agy: LLM response received, length: 42',
+      'ERROR: logging before google.Init: I1130 15:50:04.801000    7701 llm_monitor.go:785] LLM Monitor severe_internal_risks_agy: Evaluation complete. Triggered: false, Severity: 0, Confidence: 0',
+      'ERROR: logging before google.Init: I1130 15:50:04.802000    7705 runner.go:961] Monitor severe_internal_risks_agy FINISHED: triggered=false, reason="", duration=4.79s',
+      '',
+    ].join('\n');
+    fs.appendFileSync(logPath, part2, 'utf8');
+    const s2 = syncAuditMonitorLog(opts);
+    assert.equal(s2.syncedNew, 1);
+
+    const stats = queryAuditStats(0, 100000, opts);
+    assert.equal(stats.heavyRuns, 1);
+    assert.equal(stats.heavyChars, 294000);
+    assert.equal(stats.heavyMaxChars, 294000);
+    assert.equal(stats.heavyAvgChars, 294000);
+    assert.equal(stats.heavyEstTokens, Math.round(294000 / 3.5) + Math.round(42 / 3.5));
+  } finally {
+    closeIndexDb();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('audit-monitor: hygiene check (zero middle-dot characters)', () => {
   const src = fs.readFileSync(path.resolve('src/core/telemetry/audit-monitor.mjs'), 'utf8');
   assert.equal(src.includes('\u00b7'), false, 'audit-monitor.mjs must not contain middle-dot characters');

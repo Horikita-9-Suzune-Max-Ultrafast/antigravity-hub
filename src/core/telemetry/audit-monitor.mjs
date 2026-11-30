@@ -98,10 +98,22 @@ function hashFirstLine(filePath) {
 
 /**
  * Pure parser for Antigravity language_server.log lines (0 side effects).
+ * Returns `{ events, pending }` so incremental readers can preserve in-flight evaluations across polls.
  */
-export function parseAuditLogChunk(text, { refDate = new Date(), charsPerToken = DEFAULT_CHARS_PER_TOKEN } = {}) {
+export function parseAuditLogChunkWithState(
+  text,
+  { refDate = new Date(), charsPerToken = DEFAULT_CHARS_PER_TOKEN, initialPending = null } = {}
+) {
   const events = [];
   const pendingByMonitor = new Map(); // monitor -> Array<pendingRec>
+  const refMs = refDate instanceof Date && Number.isFinite(refDate.getTime()) ? refDate.getTime() : Date.now();
+  if (initialPending && typeof initialPending === 'object') {
+    for (const [mon, list] of Object.entries(initialPending)) {
+      if (!Array.isArray(list)) continue;
+      const fresh = list.filter((r) => r && typeof r === 'object' && refMs - (Number(r.tsMs) || 0) <= MAX_PENDING_AGE_MS);
+      if (fresh.length > 0) pendingByMonitor.set(mon, fresh.slice(-32));
+    }
+  }
   const lines = String(text || '').split(/\r?\n/);
 
   const pushPending = (rec) => {
@@ -227,7 +239,19 @@ export function parseAuditLogChunk(text, { refDate = new Date(), charsPerToken =
     }
   }
 
-  return events;
+  const pending = {};
+  for (const [mon, arr] of pendingByMonitor.entries()) {
+    const fresh = arr.filter((r) => refMs - (Number(r.tsMs) || 0) <= MAX_PENDING_AGE_MS);
+    if (fresh.length > 0) pending[mon] = fresh.slice(-32);
+  }
+  return { events, pending };
+}
+
+/**
+ * Pure parser returning only finalized events (convenience wrapper).
+ */
+export function parseAuditLogChunk(text, options = {}) {
+  return parseAuditLogChunkWithState(text, options).events;
 }
 
 /**
@@ -280,9 +304,10 @@ export function syncAuditMonitorLog(options = {}) {
     }
     const completeBuf = buf.subarray(0, lastNl + 1);
     const nextOffset = startOffset + completeBuf.length;
-    const events = parseAuditLogChunk(completeBuf.toString('utf8'), {
+    const { events, pending } = parseAuditLogChunkWithState(completeBuf.toString('utf8'), {
       refDate: stat.mtime,
       charsPerToken: options.charsPerToken || DEFAULT_CHARS_PER_TOKEN,
+      initialPending: sameFile ? prevCursor?.pending : null,
     });
 
     if (events.length > 0) {
@@ -310,6 +335,7 @@ export function syncAuditMonitorLog(options = {}) {
         logPath,
         offset: nextOffset,
         firstLineHash: firstHash,
+        pending,
         updatedAt: new Date().toISOString(),
       });
       return { available: true, logPath, syncedNew: inserted.length };
@@ -319,6 +345,7 @@ export function syncAuditMonitorLog(options = {}) {
       logPath,
       offset: nextOffset,
       firstLineHash: firstHash,
+      pending,
       updatedAt: new Date().toISOString(),
     });
     return { available: true, logPath, syncedNew: 0 };
