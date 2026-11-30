@@ -8,6 +8,7 @@ export const DEFAULT_CHARS_PER_TOKEN = 3.5;
 const MAX_PENDING_AGE_MS = 120_000;
 const MAX_SYNC_READ_BYTES = 16 * 1024 * 1024; // Cap single-pass tail window to 16 MiB on oversized logs
 const READ_CHUNK_BYTES = 4 * 1024 * 1024; // Read incremental slices in 4 MiB chunks to bound peak memory
+const AUDIT_SYNC_MEMO = new Map(); // `${dataDir}|${logPath}` -> `${size}:${mtimeMs}`
 const HEAVY_MONITOR_RE = /severe_internal_risks/i;
 const KNOWN_LLM_MONITOR_RE = /(?:^sir_flash_lite$|severe_internal_risks)/i;
 const GLOG_RE = /[IWEF](\d{2})(\d{2})\s+(\d{2}):(\d{2}):(\d{2})\.(\d+)\s+(\d+)\s+([^\]]+)\]\s*(.*)$/;
@@ -280,6 +281,11 @@ export function syncAuditMonitorLog(options = {}) {
     }
 
     const paths = ensureDataDirs(options);
+    const memoKey = `${paths.dataDir}|${logPath}`;
+    const statSig = `${stat.size}:${Math.trunc(stat.mtimeMs)}`;
+    if (!options.force && AUDIT_SYNC_MEMO.get(memoKey) === statSig && fs.existsSync(paths.auditCursorFile)) {
+      return { available: true, logPath, syncedNew: 0 };
+    }
     ensureIndexReady(options);
 
     const prevCursor = readJsonSafe(paths.auditCursorFile, null);
@@ -294,6 +300,7 @@ export function syncAuditMonitorLog(options = {}) {
     let startOffset = sameFile ? Number(prevCursor.offset) : 0;
     let pendingState = sameFile ? prevCursor?.pending : null;
     if (startOffset >= stat.size) {
+      AUDIT_SYNC_MEMO.set(memoKey, statSig);
       return { available: true, logPath, syncedNew: 0 };
     }
 
@@ -381,6 +388,7 @@ export function syncAuditMonitorLog(options = {}) {
         pending: pendingState,
         updatedAt: new Date().toISOString(),
       });
+      AUDIT_SYNC_MEMO.set(memoKey, statSig);
       return { available: true, logPath, syncedNew: inserted.length };
     }
 
@@ -391,6 +399,7 @@ export function syncAuditMonitorLog(options = {}) {
       pending: pendingState,
       updatedAt: new Date().toISOString(),
     });
+    AUDIT_SYNC_MEMO.set(memoKey, statSig);
     return { available: true, logPath, syncedNew: 0 };
   } catch {
     return { available: false, logPath, syncedNew: 0 };
@@ -405,14 +414,32 @@ export function queryAuditStats(sinceMs = 0, foregroundInputTokens = 0, options 
   try {
     ensureIndexReady(options);
     return withIndexDb(options, (db) => {
-      const rows = prepareCached(
+      const since = Number(sinceMs) || 0;
+      const tenMinAgo = Date.now() - 10 * 60 * 1000;
+
+      const tierRows = prepareCached(
         db,
-        `SELECT monitor, tier, model, ts_ms, chars, response_chars,
-                est_input_tokens, est_output_tokens, triggered, duration_ms, category
+        `SELECT tier,
+                COUNT(*) AS runs,
+                SUM(CASE WHEN triggered != 0 THEN 1 ELSE 0 END) AS triggered_cnt,
+                COALESCE(SUM(CASE WHEN chars > 0 THEN chars ELSE 0 END), 0) AS total_chars,
+                COALESCE(SUM(CASE WHEN est_input_tokens > 0 THEN est_input_tokens ELSE 0 END) +
+                         SUM(CASE WHEN est_output_tokens > 0 THEN est_output_tokens ELSE 0 END), 0) AS total_est_tokens,
+                COALESCE(MAX(CASE WHEN chars > 0 THEN chars ELSE 0 END), 0) AS max_chars,
+                SUM(CASE WHEN tier = 'heavy' AND ts_ms >= ? THEN 1 ELSE 0 END) AS recent_heavy_10m
          FROM audit_events
          WHERE ts_ms >= ?
-         ORDER BY ts_ms DESC`
-      ).all(Number(sinceMs) || 0);
+         GROUP BY tier`
+      ).all(tenMinAgo, since);
+
+      const catRows = prepareCached(
+        db,
+        `SELECT COALESCE(NULLIF(category, ''), 'other') AS category, COUNT(*) AS cnt
+         FROM audit_events
+         WHERE ts_ms >= ? AND tier != 'heavy' AND triggered != 0
+         GROUP BY COALESCE(NULLIF(category, ''), 'other')
+         ORDER BY cnt DESC, category ASC`
+      ).all(since);
 
       let liteRuns = 0;
       let liteEscalations = 0;
@@ -426,33 +453,23 @@ export function queryAuditStats(sinceMs = 0, foregroundInputTokens = 0, options 
       let heavyMaxChars = 0;
       let recentHeavy10m = 0;
 
-      const byCategoryMap = new Map();
-      const nowMs = Date.now();
-      const tenMinAgo = nowMs - 10 * 60 * 1000;
-
-      for (const r of rows) {
-        const chars = Math.max(0, Number(r.chars) || 0);
-        const estTok = Math.max(0, Number(r.est_input_tokens) || 0) + Math.max(0, Number(r.est_output_tokens) || 0);
-        const triggered = Boolean(r.triggered);
+      for (const r of tierRows) {
         if (r.tier === 'heavy') {
-          heavyRuns++;
-          if (triggered) heavyTriggered++;
-          heavyChars += chars;
-          heavyEstTokens += estTok;
-          if (chars > heavyMaxChars) heavyMaxChars = chars;
-          if (Number(r.ts_ms) >= tenMinAgo) recentHeavy10m++;
+          heavyRuns = Number(r.runs) || 0;
+          heavyTriggered = Number(r.triggered_cnt) || 0;
+          heavyChars = Number(r.total_chars) || 0;
+          heavyEstTokens = Number(r.total_est_tokens) || 0;
+          heavyMaxChars = Number(r.max_chars) || 0;
+          recentHeavy10m = Number(r.recent_heavy_10m) || 0;
         } else {
-          liteRuns++;
-          if (triggered) {
-            liteEscalations++;
-            const cat = r.category || 'other';
-            byCategoryMap.set(cat, (byCategoryMap.get(cat) || 0) + 1);
-          }
-          liteChars += chars;
-          liteEstTokens += estTok;
+          liteRuns += Number(r.runs) || 0;
+          liteEscalations += Number(r.triggered_cnt) || 0;
+          liteChars += Number(r.total_chars) || 0;
+          liteEstTokens += Number(r.total_est_tokens) || 0;
         }
       }
 
+      const totalRows = liteRuns + heavyRuns;
       const totalChars = liteChars + heavyChars;
       const totalEstTokens = liteEstTokens + heavyEstTokens;
       const heavyAvgChars = heavyRuns > 0 ? Math.round(heavyChars / heavyRuns) : 0;
@@ -465,14 +482,12 @@ export function queryAuditStats(sinceMs = 0, foregroundInputTokens = 0, options 
       const heavyShareOfUncachedInputPct =
         fgIn + heavyEstTokens > 0 ? Number(((heavyEstTokens / (fgIn + heavyEstTokens)) * 100).toFixed(1)) : 0;
 
-      const byCategory = [...byCategoryMap.entries()]
-        .map(([category, count]) => ({ category, count }))
-        .sort((a, b) => b.count - a.count || a.category.localeCompare(b.category));
+      const byCategory = catRows.map((r) => ({ category: r.category || 'other', count: Number(r.cnt) || 0 }));
 
       const suggestHandoff = heavyMaxChars >= 150_000 || recentHeavy10m >= 2;
 
       return {
-        available: sync.available || rows.length > 0,
+        available: sync.available || totalRows > 0,
         charsPerToken: options.charsPerToken || DEFAULT_CHARS_PER_TOKEN,
         liteRuns,
         liteEscalations,

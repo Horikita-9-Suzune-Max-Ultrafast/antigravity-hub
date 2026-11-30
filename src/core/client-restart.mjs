@@ -59,6 +59,7 @@ export function spawnWindowsBreakaway(nodeExe, workerPath, argsList, cwd) {
 function terminateAntigravityProcess(exePath) {
   const platform = process.platform;
   const exeName = exePath ? path.basename(exePath) : platform === 'win32' ? 'Antigravity.exe' : 'Antigravity';
+  if (!exeName || !/^[A-Za-z0-9._-]+$/.test(exeName)) return;
   try {
     if (platform === 'win32') {
       // Never pass /T (tree kill) so detached helper workers are never terminated.

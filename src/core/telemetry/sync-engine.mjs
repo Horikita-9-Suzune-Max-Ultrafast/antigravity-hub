@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { findTranscriptPath, getCandidateAppDataDirs } from '../paths.mjs';
 import { loadConfig, estimateCallCostUsd } from '../config.mjs';
-import { safeStatSig } from '../fs-utils.mjs';
+import { safeStatSig, withFileLockSync } from '../fs-utils.mjs';
 import {
   atomicWriteFile,
   atomicWriteJson,
@@ -31,6 +31,22 @@ const TIMING_SOURCE_PRIORITY = {
   native_db: 4,
 };
 
+const QUOTA_REGEX_CACHE = new Map();
+
+function compileSafeRegex(pattern) {
+  if (!pattern || typeof pattern !== 'string') return null;
+  if (QUOTA_REGEX_CACHE.has(pattern)) return QUOTA_REGEX_CACHE.get(pattern);
+  let re = null;
+  try {
+    re = new RegExp(pattern, 'i');
+  } catch {
+    re = null;
+  }
+  if (QUOTA_REGEX_CACHE.size > 128) QUOTA_REGEX_CACHE.clear();
+  QUOTA_REGEX_CACHE.set(pattern, re);
+  return re;
+}
+
 /**
  * Resolve quota group id for a model name based on config.quotaGroups.
  */
@@ -38,8 +54,8 @@ export function resolveQuotaGroup(modelName, config) {
   const name = String(modelName || '').toLowerCase();
   const groups = config?.quotaGroups || [];
   for (const g of groups) {
-    const inc = g.includePattern ? new RegExp(g.includePattern, 'i') : null;
-    const exc = g.excludePattern ? new RegExp(g.excludePattern, 'i') : null;
+    const inc = compileSafeRegex(g.includePattern);
+    const exc = compileSafeRegex(g.excludePattern);
     if (inc && inc.test(name) && (!exc || !exc.test(name))) {
       return g.id;
     }
@@ -762,7 +778,7 @@ export function syncConversationTelemetry({ conversationId, transcriptPath, forc
   const hasExistingDbRows = hasCallsForRoot(resolvedId, options);
 
   if (!needsSync && hasExistingDbRows) {
-    const existingDbCalls = queryCalls({ rootConversationId: resolvedId }, options);
+    const existingDbCalls = queryCalls({ rootConversationId: resolvedId, limit: 0 }, options);
     return {
       conversationId: resolvedId,
       calls: existingDbCalls,
@@ -932,7 +948,7 @@ export function syncConversationTelemetry({ conversationId, transcriptPath, forc
     }
   }
 
-  cursors[resolvedId] = {
+  const nextCursorEntry = {
     size: mainRes.size,
     offset: mainRes.offset,
     lastCall: mainRes.lastCall,
@@ -942,7 +958,11 @@ export function syncConversationTelemetry({ conversationId, transcriptPath, forc
     updatedAt: new Date().toISOString(),
     subagents: subMeta,
   };
-  atomicWriteJson(paths.cursorsFile, pruneCursorsLru(cursors, MAX_CURSORS_ENTRIES));
+  withFileLockSync(paths.cursorsFile, () => {
+    const latestCursors = readJsonSafe(paths.cursorsFile, {});
+    latestCursors[resolvedId] = nextCursorEntry;
+    atomicWriteJson(paths.cursorsFile, pruneCursorsLru(latestCursors, MAX_CURSORS_ENTRIES));
+  });
 
   let finalCalls;
   if (
@@ -951,7 +971,7 @@ export function syncConversationTelemetry({ conversationId, transcriptPath, forc
   ) {
     finalCalls = [...callsToUpsert].sort((a, b) => b.tsMs - a.tsMs || b.stepIndex - a.stepIndex);
   } else {
-    const dbCalls = queryCalls({ rootConversationId: resolvedId }, options);
+    const dbCalls = queryCalls({ rootConversationId: resolvedId, limit: 0 }, options);
     const enriched = new Map(callsToUpsert.map((c) => [c.callUid, c]));
     finalCalls = dbCalls.map((r) => {
       const fresh = enriched.get(r.callUid);

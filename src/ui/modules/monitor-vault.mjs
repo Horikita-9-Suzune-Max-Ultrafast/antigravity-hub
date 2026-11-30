@@ -77,25 +77,39 @@ export function createMonitorVaultModule({
       .join('');
   }
 
+  let vaultEpoch = 0;
+
   async function loadVault() {
-    const query = (document.getElementById('vaultSearch')?.value || '').trim();
-    state.vaultData = await callAppTool('app_vault_manage', {
-      action: 'list',
-      conversationId: state.activeConversationId || undefined,
-      projectDir: state.activeProjectDir || undefined,
-      query: query || undefined,
-      kind: state.vaultKind,
-    });
-    renderVaultSelects?.(true);
-    renderVault();
-    return state.vaultData;
+    const epoch = ++vaultEpoch;
+    try {
+      const query = (document.getElementById('vaultSearch')?.value || '').trim();
+      const res = await callAppTool('app_vault_manage', {
+        action: 'list',
+        conversationId: state.activeConversationId || undefined,
+        projectDir: state.activeProjectDir || undefined,
+        query: query || undefined,
+        kind: state.vaultKind,
+      });
+      if (epoch !== vaultEpoch) return res;
+      state.vaultData = res;
+      renderVaultSelects?.(true);
+      renderVault();
+      return state.vaultData;
+    } catch (err) {
+      if (epoch === vaultEpoch) showToast?.(tr('toast.syncFailed', { error: err?.message || String(err) }), 'error');
+      return null;
+    }
   }
 
   async function archiveMemory(id) {
-    await callAppTool('app_vault_manage', { action: 'archive', id });
-    await loadVault();
-    const msg = tr('toast.memoryArchived');
-    showToast(msg !== 'toast.memoryArchived' ? msg : getUiLang() === 'en' ? 'Memory archived locally' : '已归档该条记忆');
+    try {
+      await callAppTool('app_vault_manage', { action: 'archive', id });
+      await loadVault();
+      const msg = tr('toast.memoryArchived');
+      showToast(msg !== 'toast.memoryArchived' ? msg : getUiLang() === 'en' ? 'Memory archived locally' : '已归档该条记忆');
+    } catch (err) {
+      showToast?.(tr('toast.syncFailed', { error: err?.message || String(err) }), 'error');
+    }
   }
 
   function renderCapsuleModal() {

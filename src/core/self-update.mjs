@@ -230,26 +230,85 @@ export function extractZipSafe(zipBuffer, destDir) {
   return { fileCount: extractedFiles.length, totalExtractedBytes, files: extractedFiles };
 }
 
+const MAX_REDIRECT_HOPS = 5;
+const MAX_SHA_BYTES = 64 * 1024;
+
+async function readResponseBufferWithLimit(res, maxBytes) {
+  const contentLen = Number(res.headers?.get?.('content-length') || 0);
+  if (Number.isFinite(contentLen) && contentLen > maxBytes) {
+    throw new Error(`Response size (${contentLen} bytes) exceeds limit (${maxBytes} bytes)`);
+  }
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    const buf =
+      typeof res.arrayBuffer === 'function'
+        ? Buffer.from(await res.arrayBuffer())
+        : typeof res.text === 'function'
+          ? Buffer.from(await res.text(), 'utf8')
+          : Buffer.alloc(0);
+    if (buf.length > maxBytes) {
+      throw new Error(`Response size (${buf.length} bytes) exceeds limit (${maxBytes} bytes)`);
+    }
+    return buf;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const buf = Buffer.isBuffer(value) ? value : Buffer.from(value);
+      total += buf.length;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch { /* ignore */ }
+        throw new Error(`Response size (${total} bytes) exceeds limit (${maxBytes} bytes)`);
+      }
+      chunks.push(buf);
+    }
+  } finally {
+    reader.releaseLock?.();
+  }
+  return Buffer.concat(chunks, total);
+}
+
 /**
- * Fetch helper with timeout and redirect host validation.
+ * Fetch helper with timeout and per-hop manual redirect host validation.
  */
 async function safeFetch(url, { fetchImpl = globalThis.fetch, timeoutMs = CHECK_TIMEOUT_MS, headers = {}, validateUrl = null } = {}) {
   if (typeof fetchImpl !== 'function') {
     throw new Error('Fetch API unavailable in current runtime');
   }
-  const res = await fetchImpl(url, {
-    method: 'GET',
-    redirect: 'follow',
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: {
-      'User-Agent': `antigravity-hub/${getCurrentPluginVersion()}`,
-      ...headers,
-    },
-  });
-  if (validateUrl && res.url && !validateUrl(res.url)) {
-    throw new Error(`Redirected URL blocked by domain allowlist: ${res.url}`);
+  let currentUrl = url;
+  const deadline = Date.now() + timeoutMs;
+  for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+    if (validateUrl && !validateUrl(currentUrl)) {
+      throw new Error(`URL blocked by domain allowlist: ${currentUrl}`);
+    }
+    const remainingMs = Math.max(100, deadline - Date.now());
+    const res = await fetchImpl(currentUrl, {
+      method: 'GET',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(remainingMs),
+      headers: {
+        'User-Agent': `antigravity-hub/${getCurrentPluginVersion()}`,
+        ...headers,
+      },
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers?.get?.('location');
+      if (!loc) return res;
+      if (hop === MAX_REDIRECT_HOPS) {
+        throw new Error('Too many redirects');
+      }
+      currentUrl = new URL(loc, currentUrl).toString();
+      continue;
+    }
+    if (validateUrl && res.url && !validateUrl(res.url)) {
+      throw new Error(`Redirected URL blocked by domain allowlist: ${res.url}`);
+    }
+    return res;
   }
-  return res;
+  throw new Error('Too many redirects');
 }
 
 /**
@@ -419,7 +478,8 @@ export async function applySelfUpdate(options = {}) {
         releaseUrl: check.releaseUrl,
       };
     }
-    expectedSha256 = parseSha256Text(await shaRes.text());
+    const shaBuf = await readResponseBufferWithLimit(shaRes, MAX_SHA_BYTES);
+    expectedSha256 = parseSha256Text(shaBuf.toString('utf8'));
     if (!expectedSha256) {
       return {
         ok: false,
@@ -456,8 +516,7 @@ export async function applySelfUpdate(options = {}) {
         releaseUrl: check.releaseUrl,
       };
     }
-    const ab = await zipRes.arrayBuffer();
-    zipBuffer = Buffer.from(ab);
+    zipBuffer = await readResponseBufferWithLimit(zipRes, MAX_ZIP_BYTES);
     if (zipBuffer.length === 0 || zipBuffer.length > MAX_ZIP_BYTES) {
       return {
         ok: false,

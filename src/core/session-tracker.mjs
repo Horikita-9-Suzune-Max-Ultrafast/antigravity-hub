@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getDataPaths, getCandidateAppDataDirs, findTranscriptPath } from './paths.mjs';
 import { atomicWriteJson, ensureDataDirs, readJsonSafe } from './storage.mjs';
+import { withFileLockSync } from './fs-utils.mjs';
 import { parseAnnotationPbtxt } from './transcript-parser.mjs';
 
 const MAX_REGISTRY_ENTRIES = 100;
@@ -142,54 +143,57 @@ export function recordActiveSession(
 
   const paths = ensureDataDirs(options);
   const ts = Number.isFinite(Number(updatedAtMs)) ? Number(updatedAtMs) : Date.now();
-  const registry = readJsonSafe(paths.sessionsRegistryFile, {});
-  const prevEntry = registry[convId] && typeof registry[convId] === 'object' ? registry[convId] : {};
 
-  const normProjectDir = normalizeDir(projectDir) || prevEntry.projectDir || '';
-  const normTranscript = String(transcriptPath || '').trim() || prevEntry.transcriptPath || findTranscriptPath(convId, options) || '';
+  return withFileLockSync(paths.sessionsRegistryFile, () => {
+    const registry = readJsonSafe(paths.sessionsRegistryFile, {});
+    const prevEntry = registry[convId] && typeof registry[convId] === 'object' ? registry[convId] : {};
 
-  const entry = {
-    conversationId: convId,
-    projectDir: normProjectDir,
-    transcriptPath: normTranscript,
-    lastSource: source || prevEntry.lastSource || 'hook',
-    lastEvent: event || prevEntry.lastEvent || '',
-    lastActiveMs: Math.max(ts, Number(prevEntry.lastActiveMs) || 0),
-    updatedAt: new Date(ts).toISOString(),
-  };
+    const normProjectDir = normalizeDir(projectDir) || prevEntry.projectDir || '';
+    const normTranscript = String(transcriptPath || '').trim() || prevEntry.transcriptPath || findTranscriptPath(convId, options) || '';
 
-  registry[convId] = entry;
+    const entry = {
+      conversationId: convId,
+      projectDir: normProjectDir,
+      transcriptPath: normTranscript,
+      lastSource: source || prevEntry.lastSource || 'hook',
+      lastEvent: event || prevEntry.lastEvent || '',
+      lastActiveMs: Math.max(ts, Number(prevEntry.lastActiveMs) || 0),
+      updatedAt: new Date(ts).toISOString(),
+    };
 
-  // Prune oldest entries beyond limit
-  const entries = Object.entries(registry);
-  if (entries.length > MAX_REGISTRY_ENTRIES) {
-    entries.sort((a, b) => (Number(b[1]?.lastActiveMs) || 0) - (Number(a[1]?.lastActiveMs) || 0));
-    const pruned = {};
-    for (const [k, v] of entries.slice(0, MAX_REGISTRY_ENTRIES)) {
-      pruned[k] = v;
+    registry[convId] = entry;
+
+    // Prune oldest entries beyond limit
+    const entries = Object.entries(registry);
+    if (entries.length > MAX_REGISTRY_ENTRIES) {
+      entries.sort((a, b) => (Number(b[1]?.lastActiveMs) || 0) - (Number(a[1]?.lastActiveMs) || 0));
+      const pruned = {};
+      for (const [k, v] of entries.slice(0, MAX_REGISTRY_ENTRIES)) {
+        pruned[k] = v;
+      }
+      atomicWriteJson(paths.sessionsRegistryFile, pruned);
+    } else {
+      atomicWriteJson(paths.sessionsRegistryFile, registry);
     }
-    atomicWriteJson(paths.sessionsRegistryFile, pruned);
-  } else {
-    atomicWriteJson(paths.sessionsRegistryFile, registry);
-  }
 
-  const active = {
-    conversationId: convId,
-    projectDir: normProjectDir,
-    transcriptPath: normTranscript,
-    source: source || 'hook',
-    event: event || '',
-    updatedAtMs: ts,
-    updatedAt: new Date(ts).toISOString(),
-  };
+    const active = {
+      conversationId: convId,
+      projectDir: normProjectDir,
+      transcriptPath: normTranscript,
+      source: source || 'hook',
+      event: event || '',
+      updatedAtMs: ts,
+      updatedAt: new Date(ts).toISOString(),
+    };
 
-  // Prevent an older event from overwriting a strictly newer active session timestamp
-  const existing = readJsonSafe(paths.activeSessionFile, null);
-  if (!existing || ts >= (Number(existing.updatedAtMs) || 0) || source === 'ui_sync' || source === 'tool') {
-    atomicWriteJson(paths.activeSessionFile, active);
-    return active;
-  }
-  return existing;
+    // Prevent an older event from overwriting a strictly newer active session timestamp
+    const existing = readJsonSafe(paths.activeSessionFile, null);
+    if (!existing || ts >= (Number(existing.updatedAtMs) || 0) || source === 'ui_sync' || source === 'tool') {
+      atomicWriteJson(paths.activeSessionFile, active);
+      return active;
+    }
+    return existing;
+  });
 }
 
 /**

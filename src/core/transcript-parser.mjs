@@ -215,37 +215,47 @@ export function parseTranscriptIncremental(filePath, byteOffset = 0) {
   }
 
   const length = stat.size - start;
-  const buf = Buffer.alloc(length);
+  const buf = Buffer.allocUnsafe(length);
   const fd = fs.openSync(filePath, 'r');
+  let bytesRead = 0;
   try {
-    fs.readSync(fd, buf, 0, length, start);
+    while (bytesRead < length) {
+      const n = fs.readSync(fd, buf, bytesRead, length - bytesRead, start + bytesRead);
+      if (n <= 0) break;
+      bytesRead += n;
+    }
   } finally {
     fs.closeSync(fd);
   }
+  const actualBuf = bytesRead === length ? buf : buf.subarray(0, bytesRead);
+  const lastNewlineByte = actualBuf.lastIndexOf(0x0a);
+  let completeText;
+  let consumedBytes = bytesRead;
 
-  const text = buf.toString('utf8');
-  const lastNewline = text.lastIndexOf('\n');
-  let completeText = text;
-  let consumedBytes = length;
-
-  if (lastNewline === -1) {
+  if (lastNewlineByte === -1) {
+    const text = actualBuf.toString('utf8');
     try {
       const obj = JSON.parse(text.trim());
       const norm = normalizeTranscriptStep(obj);
-      return { steps: norm ? [norm] : [], nextOffset: stat.size, fileSize: stat.size };
+      return { steps: norm ? [norm] : [], nextOffset: start + bytesRead, fileSize: stat.size };
     } catch {
       return { steps: [], nextOffset: start, fileSize: stat.size };
     }
-  } else if (lastNewline < text.length - 1) {
-    const tail = text.slice(lastNewline + 1).trim();
+  } else if (lastNewlineByte < bytesRead - 1) {
+    const tail = actualBuf.subarray(lastNewlineByte + 1).toString('utf8').trim();
     if (tail) {
       try {
         JSON.parse(tail);
+        completeText = actualBuf.toString('utf8');
       } catch {
-        completeText = text.slice(0, lastNewline + 1);
-        consumedBytes = Buffer.byteLength(completeText, 'utf8');
+        completeText = actualBuf.subarray(0, lastNewlineByte + 1).toString('utf8');
+        consumedBytes = lastNewlineByte + 1;
       }
+    } else {
+      completeText = actualBuf.toString('utf8');
     }
+  } else {
+    completeText = actualBuf.toString('utf8');
   }
 
   const steps = [];
@@ -530,14 +540,14 @@ export function listConversations(options = {}) {
   const limit = Math.max(1, Math.min(50, Number(options.limit) || 15));
   const appDirs = getCandidateAppDataDirs(options);
   const dirFp = buildListConversationsDirFp(appDirs);
-  const cacheKey = `${appDirs.map((d) => normCacheKey(d)).join('|')}|lim:${limit}|sub:${Boolean(options.includeSubagents)}|rsub:${Boolean(options.includeRecentSubagents)}`;
+  const cacheKey = `${appDirs.map((d) => normCacheKey(d)).join('|')}|sub:${Boolean(options.includeSubagents)}|rsub:${Boolean(options.includeRecentSubagents)}`;
   const now = Date.now();
 
   if (!options.force) {
     const cached = listConversationsCache.get(cacheKey);
     if (cached && now < cached.expiresAt && cached.dirFp === dirFp) {
       if (computeTopWatchedSig(cached.watchedFiles) === cached.topSigs) {
-        return cached.result;
+        return cached.result.slice(0, limit);
       }
     }
   }
@@ -643,7 +653,7 @@ export function listConversations(options = {}) {
       subTag: subInfo?.subTag || null,
       isActive: nowMs - c.mtimeMs <= 90_000,
     });
-    if (results.length >= limit) break;
+    if (results.length >= 50) break;
   }
 
   const watchedFiles = [];
@@ -659,7 +669,7 @@ export function listConversations(options = {}) {
     result: results,
   });
 
-  return results;
+  return results.slice(0, limit);
 }
 
 const FILE_MUTATION_TOOLS = new Set([

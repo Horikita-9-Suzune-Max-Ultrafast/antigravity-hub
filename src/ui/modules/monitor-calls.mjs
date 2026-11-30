@@ -468,40 +468,47 @@ export function createMonitorCallsModule({
     fitCallsTableLayout();
   }
 
+  let callsEpoch = 0;
+
   async function loadCalls(force = false) {
-    const data = await callAppTool(
-      'app_get_calls',
-      {
-        conversationId: state.activeConversationId || undefined,
-        followActive: state.followMode === 'auto',
-        agentFilter: state.agentFilter,
-        modelFilter: state.modelFilter,
-        onlyDrop: state.onlyDrop,
-        force,
-      },
-      { useRevCache: !force }
-    );
+    const epoch = ++callsEpoch;
+    try {
+      const data = await callAppTool(
+        'app_get_calls',
+        {
+          conversationId: state.activeConversationId || undefined,
+          followActive: state.followMode === 'auto',
+          agentFilter: state.agentFilter,
+          modelFilter: state.modelFilter,
+          onlyDrop: state.onlyDrop,
+          force,
+        },
+        { useRevCache: !force }
+      );
+      if (epoch !== callsEpoch) return data;
+      if (!data || (data.unchanged && state.callsData)) {
+        return data;
+      }
 
-    if (data?.unchanged && state.callsData) {
+      const topCall = data.calls?.[0];
+      if (topCall && state.knownCallIds.size > 0 && !state.knownCallIds.has(topCall.callUid)) {
+        state.freshCallId = topCall.callUid;
+      } else {
+        state.freshCallId = null;
+      }
+      for (const c of data.calls || []) {
+        state.knownCallIds.add(c.callUid);
+      }
+      state.callsData = data;
+      renderCallsSelects?.(!force);
+      renderCalls();
+      const nowStr = new Date().toLocaleTimeString(getUiLang() === 'en' ? 'en-US' : 'zh-CN', { hour12: false });
+      const lbl = document.getElementById('lastUpdatedLabel');
+      if (lbl) lbl.textContent = tr('monitor.calls.lastSync', { time: nowStr });
       return data;
+    } catch {
+      return null;
     }
-
-    const topCall = data.calls?.[0];
-    if (topCall && state.knownCallIds.size > 0 && !state.knownCallIds.has(topCall.callUid)) {
-      state.freshCallId = topCall.callUid;
-    } else {
-      state.freshCallId = null;
-    }
-    for (const c of data.calls || []) {
-      state.knownCallIds.add(c.callUid);
-    }
-    state.callsData = data;
-    renderCallsSelects?.(!force);
-    renderCalls();
-    const nowStr = new Date().toLocaleTimeString(getUiLang() === 'en' ? 'en-US' : 'zh-CN', { hour12: false });
-    const lbl = document.getElementById('lastUpdatedLabel');
-    if (lbl) lbl.textContent = tr('monitor.calls.lastSync', { time: nowStr });
-    return data;
   }
 
   async function focusAlertCall(alert, combined) {

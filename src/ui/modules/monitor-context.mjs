@@ -115,7 +115,7 @@ export function createMonitorContextModule({
         (kv.remMs || 0) > 0 &&
         !state.launcherMode &&
         !state.sizeMoveActive &&
-        (typeof document === 'undefined' || document.visibilityState === 'visible')
+        (typeof document === 'undefined' || document.visibilityState === 'visible' || (state.isNativePopout && state.windowMode === 'orb'))
     );
   }
 
@@ -133,7 +133,8 @@ export function createMonitorContextModule({
 
     if (needsTick && !kvCountdownTimer) {
       kvCountdownTimer = setInterval(() => {
-        if (document.visibilityState === 'visible' && !state.launcherMode && !state.sizeMoveActive) {
+        const allowTick = document.visibilityState === 'visible' || (state.isNativePopout && state.windowMode === 'orb');
+        if (allowTick && !state.launcherMode && !state.sizeMoveActive) {
           syncKvCountdownUi();
         } else {
           stopKvCountdownTimer();
@@ -192,7 +193,8 @@ export function createMonitorContextModule({
 
   function startKvCountdownTimer() {
     stopKvCountdownTimer();
-    if (state.launcherMode || (typeof document !== 'undefined' && document.visibilityState !== 'visible')) return;
+    const allowTick = typeof document === 'undefined' || document.visibilityState === 'visible' || (state.isNativePopout && state.windowMode === 'orb');
+    if (state.launcherMode || !allowTick) return;
     syncKvCountdownUi();
   }
 

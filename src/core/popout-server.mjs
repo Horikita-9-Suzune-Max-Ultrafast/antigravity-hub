@@ -358,14 +358,16 @@ export class PopoutServerManager {
   getStatus() {
     const now = Date.now();
     let hostAlive = false;
+    let hostExitedJustNow = false;
     if (this.hostMode === 'webview2' && this.hostPid) {
       hostAlive = this._isHostProcessAlive();
       if (!hostAlive) {
+        hostExitedJustNow = true;
         this._handleHostProcessExited();
       }
     }
     const activeClients = this._pruneStaleClients(now);
-    const serverListening = Boolean(this.server && this.port);
+    const serverListening = Boolean(!hostExitedJustNow && this.server && this.port);
     const inHostStartupGrace =
       this.hostMode === 'webview2'
         ? Boolean(this.hostPid && hostAlive && now - this.hostStartedAt < STARTUP_GRACE_MS)
@@ -388,20 +390,27 @@ export class PopoutServerManager {
 
   async _readJsonBody(req) {
     const MAX_BODY_BYTES = 24 * 1024 * 1024; // Supports 15 MiB image base64 import (~20 MiB JSON)
-    let body = '';
+    const chunks = [];
+    let totalBytes = 0;
     for await (const chunk of req) {
-      body += chunk.toString('utf8');
-      if (body.length > MAX_BODY_BYTES) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > MAX_BODY_BYTES) {
         const err = new Error('Request payload too large');
         err.statusCode = 413;
         throw err;
       }
+      chunks.push(buf);
     }
+    if (totalBytes === 0) return {};
+    const body = Buffer.concat(chunks, totalBytes).toString('utf8');
     if (!body.trim()) return {};
     try {
       return JSON.parse(body);
     } catch {
-      return {};
+      const err = new Error('Invalid JSON request body');
+      err.statusCode = 400;
+      throw err;
     }
   }
 
@@ -639,6 +648,8 @@ export class PopoutServerManager {
     await new Promise((resolve) => {
       try {
         srv.close(() => resolve());
+        srv.closeIdleConnections?.();
+        srv.closeAllConnections?.();
       } catch {
         resolve();
       }

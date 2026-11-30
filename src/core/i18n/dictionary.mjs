@@ -713,6 +713,37 @@ async function readResponseTextWithLimit(response, maxBytes) {
   return new TextDecoder('utf-8').decode(combined);
 }
 
+function isPrivateOrLocalHostname(hostname = '') {
+  const h = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h) return true;
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h === '::1' || h === '0.0.0.0') {
+    return true;
+  }
+  if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h)) {
+    return true;
+  }
+  const m172 = /^172\.(\d{1,3})\./.exec(h);
+  if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
+  if (/^(fc|fd|fe[89ab])[0-9a-f]{2}:/i.test(h)) return true;
+  return false;
+}
+
+function assertSafeCommunityUrl(rawUrl) {
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(String(rawUrl || '').trim());
+  } catch {
+    throw new Error('Invalid community dictionary URL.');
+  }
+  if (parsedUrl.protocol !== 'https:') {
+    throw new Error('Community dictionary URL must use https://.');
+  }
+  if (isPrivateOrLocalHostname(parsedUrl.hostname)) {
+    throw new Error('Community dictionary URL must not target localhost or private networks.');
+  }
+  return parsedUrl;
+}
+
 /**
  * Fetch and import a community dictionary from an HTTPS URL (<= 5 MiB, 10s timeout).
  */
@@ -721,29 +752,34 @@ export async function syncCommunityDictionary({ url }, options = {}) {
     throw new Error('Community dictionary URL is required.');
   }
 
-  let parsedUrl;
-  try {
-    parsedUrl = new URL(url.trim());
-  } catch {
-    throw new Error('Invalid community dictionary URL.');
-  }
-
-  if (parsedUrl.protocol !== 'https:') {
-    throw new Error('Community dictionary URL must use https://.');
-  }
+  let parsedUrl = assertSafeCommunityUrl(url);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SYNC_TIMEOUT_MS);
 
   let text;
   try {
-    const response = await fetch(parsedUrl.toString(), {
-      method: 'GET',
-      signal: controller.signal,
-      headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) {
-      throw new Error(`Failed to fetch community dictionary: HTTP ${response.status}`);
+    let response;
+    let currentUrl = parsedUrl.toString();
+    for (let hop = 0; hop <= 5; hop++) {
+      assertSafeCommunityUrl(currentUrl);
+      response = await fetch(currentUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const loc = response.headers?.get?.('location');
+        if (!loc) break;
+        if (hop === 5) throw new Error('Too many redirects while fetching community dictionary.');
+        currentUrl = new URL(loc, currentUrl).toString();
+        continue;
+      }
+      break;
+    }
+    if (!response || !response.ok) {
+      throw new Error(`Failed to fetch community dictionary: HTTP ${response?.status ?? 0}`);
     }
     text = await readResponseTextWithLimit(response, MAX_COMMUNITY_BYTES);
   } catch (err) {

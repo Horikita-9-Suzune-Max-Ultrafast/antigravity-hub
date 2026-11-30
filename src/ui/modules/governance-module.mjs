@@ -708,7 +708,7 @@ export function createGovernanceModule({
                   <span class="text-xs font-medium text-fg mono-num truncate">${esc(sn.reason)}</span>
                   ${sn.baseline ? `<span class="agy-pill text-xs text-success" style="border-color: var(--success);">永久基线</span>` : ''}
                 </div>
-                <div class="text-xs text-muted mono-num truncate">${fmtTime(sn.createdAt)} | ${esc(sn.id)}</div>
+                <div class="text-xs text-muted mono-num truncate">${esc(fmtTime(sn.createdAt))} | ${esc(sn.id)}</div>
               </div>
               <button type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs shrink-0" data-gov-rollback="${esc(sn.id)}" ${sn.available ? '' : 'disabled'}>
                 预览回滚

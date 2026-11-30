@@ -126,6 +126,8 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       properties: {
+        action: { type: 'string', enum: ['calls', 'usage_stats'] },
+        range: { type: 'string', enum: ['today', '24h', '7d', '30d', 'all'] },
         conversationId: { type: 'string' },
         followActive: { type: 'boolean' },
         agentFilter: { type: 'string', enum: ['all', 'main', 'sub'] },

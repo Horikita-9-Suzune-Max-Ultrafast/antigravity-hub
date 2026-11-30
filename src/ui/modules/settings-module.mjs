@@ -371,7 +371,7 @@ export function createSettingsModule({
     if (kvControlsEl) kvControlsEl.style.opacity = kvOn ? '1' : '0.45';
     const kvTtl = Math.max(3, Math.min(60, Math.round(Number(cfg.kvCache?.ttlMinutes) || 15)));
     const kvInputEl = document.getElementById('cfgKvTtlInput');
-    if (kvInputEl) kvInputEl.value = kvTtl;
+    if (kvInputEl && document.activeElement !== kvInputEl) kvInputEl.value = kvTtl;
     document.querySelectorAll('#kvPresetGroup .kv-preset-btn').forEach((btn) => {
       btn.dataset.active = String(Number(btn.dataset.kvMin) === kvTtl);
     });
@@ -425,9 +425,9 @@ export function createSettingsModule({
     const budgetEl = document.getElementById('cfgBudgetInput');
     const warnEl = document.getElementById('cfgWarnPctInput');
     const dropEl = document.getElementById('cfgDropPctInput');
-    if (budgetEl) budgetEl.value = cfg.sessionStartBudgetTokens ?? 450;
-    if (warnEl) warnEl.value = cfg.alerts?.contextWarningPct ?? 75;
-    if (dropEl) dropEl.value = cfg.alerts?.cacheDropThresholdPct ?? 50;
+    if (budgetEl && document.activeElement !== budgetEl) budgetEl.value = cfg.sessionStartBudgetTokens ?? 450;
+    if (warnEl && document.activeElement !== warnEl) warnEl.value = cfg.alerts?.contextWarningPct ?? 75;
+    if (dropEl && document.activeElement !== dropEl) dropEl.value = cfg.alerts?.cacheDropThresholdPct ?? 50;
 
     const mpSummaryEl = document.getElementById('settingsModelParamsSummary');
     if (mpSummaryEl) {

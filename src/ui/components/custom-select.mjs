@@ -245,7 +245,7 @@ export function renderCallsSelects({ state, tr }) {
     {
       id: 'callsModel',
       value: state.modelFilter || 'all',
-      options: [{ value: 'all', label: tr('monitor.calls.allModels') }, ...models.map((m) => ({ value: m, label: m }))],
+      options: [{ value: 'all', label: tr('monitor.calls.modelAll') }, ...models.map((m) => ({ value: m, label: m }))],
       compact: true,
     },
     { state, tr }
@@ -256,9 +256,9 @@ export function renderCallsSelects({ state, tr }) {
       id: 'callsAgent',
       value: state.agentFilter || 'all',
       options: [
-        { value: 'all', label: tr('monitor.calls.allAgents') },
-        { value: 'main', label: tr('monitor.calls.mainOnly') },
-        { value: 'sub', label: tr('monitor.calls.subOnly') },
+        { value: 'all', label: tr('monitor.calls.agentAll') },
+        { value: 'main', label: tr('monitor.calls.agentMain') },
+        { value: 'sub', label: tr('monitor.calls.agentSub') },
       ],
       compact: true,
     },
@@ -269,23 +269,22 @@ export function renderCallsSelects({ state, tr }) {
 export function renderVaultSelects({ state, tr }) {
   const kinds = [
     { value: 'decision', label: tr('monitor.vault.kindDecision') },
-    { value: 'architecture', label: tr('monitor.vault.kindArch') },
-    { value: 'constraint', label: tr('monitor.vault.kindConstraint') },
+    { value: 'working_state', label: tr('monitor.vault.kindWorkingState') },
+    { value: 'architecture', label: tr('monitor.vault.kindArchitecture') },
     { value: 'pitfall', label: tr('monitor.vault.kindPitfall') },
-    { value: 'checkpoint', label: tr('monitor.vault.kindCheckpoint') },
   ];
   renderCustomSelect(
     'vaultKindSelectHost',
     {
       id: 'vaultKind',
       value: state.vaultKind || 'all',
-      options: [{ value: 'all', label: tr('monitor.vault.allKinds') }, ...kinds],
+      options: [{ value: 'all', label: tr('monitor.vault.kindAll') }, ...kinds],
       compact: true,
     },
     { state, tr }
   );
   renderCustomSelect(
-    'newMemKindHost',
+    'newMemKindSelectHost',
     {
       id: 'newMemKind',
       value: state.newMemKind,

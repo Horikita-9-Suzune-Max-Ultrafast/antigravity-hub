@@ -65,8 +65,10 @@ export function createDefaultUiConfig(defaultLang = 'zh-CN') {
   };
 }
 
-export function createUiState({ defaultLang = 'zh-CN', initialPinned = true } = {}) {
+export function createUiState({ defaultLang = 'zh-CN', initialPinned = true, isPopout = false, isNativePopout = false } = {}) {
   return {
+    isPopout: Boolean(isPopout),
+    isNativePopout: Boolean(isNativePopout),
     surface: 'aux_pane', // 'aux_pane' | 'global' | 'popout'
     followMode: 'auto',  // 'auto' | 'pinned'
     pinnedConversationId: null,

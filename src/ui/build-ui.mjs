@@ -11,7 +11,7 @@ export const MAX_UI_BUNDLE_BYTES = 501_760; // 490 KiB hard gate (v1.6.1)
 
 function minifyHtmlTemplate(html) {
   const preserved = [];
-  const masked = html.replace(/<(pre|textarea|script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, (match) => {
+  const masked = html.replace(/<(pre|textarea|script|style|svg)\b[^>]*>[\s\S]*?<\/\1>/gi, (match) => {
     const idx = preserved.push(match) - 1;
     return `\u0000PRESERVE_${idx}\u0000`;
   });
@@ -24,9 +24,13 @@ function minifyHtmlTemplate(html) {
       if (/\bdata-i18n-placeholder="/.test(t)) t = t.replace(/\s+placeholder="[^"]*"/g, '');
       if (/\bdata-i18n-aria="/.test(t)) t = t.replace(/\s+aria-label="[^"]*"/g, '');
       t = t.replace(/\s+style="([^"]*)"/g, (_, s) => ` style="${s.replace(/\s*([:;])\s*/g, '$1').replace(/;+$/, '')}"`);
+      // Strip redundant self-closing slash on HTML void elements (SVGs are already masked)
+      t = t.replace(/^<(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)\b([^>]*?)\s*\/>$/i, '<$1$2>');
+      // HTML5 unquoted single-token attribute values (keep id/data-*/aria-* quoted for test/selector compatibility)
+      t = t.replace(/(\s(?:type|role|name|value|for|target|rel|width|height|min|max|step|tabindex|autocomplete|spellcheck|viewBox|fill|stroke|stroke-width|stroke-linecap|stroke-linejoin|rows|cols|maxlength|minlength))="([A-Za-z0-9._:-]+)"/g, '$1=$2');
       return t;
     })
-    .replace(/(<[^>]*\bdata-i18n="[^"]+"[^>]*>)[^<]+(<\/(?:span|div|button|p|h[1-6]|th|label|option|strong)>)/g, '$1$2')
+    .replace(/(<[^>]*\bdata-i18n=(?:"[^"]+"|[A-Za-z0-9._:-]+)[^>]*>)[^<]+(<\/(?:span|div|button|p|h[1-6]|th|label|option|strong)>)/g, '$1$2')
     .replace(/>[ \t]*\r?\n[ \t]*</g, '><')
     .replace(/>[ \t]*\r?\n[ \t]*/g, '>')
     .replace(/[ \t]*\r?\n[ \t]*</g, '<')
@@ -196,19 +200,21 @@ export async function buildUi(options = {}) {
             const tree = {};
             const allKeys = [...new Set([...Object.keys(dicts['zh-CN']), ...Object.keys(dicts.en)])];
             for (const k of allKeys) {
-              const pair = [dicts['zh-CN'][k] ?? dicts.en[k], dicts.en[k] ?? dicts['zh-CN'][k]];
+              const zh = dicts['zh-CN'][k] ?? dicts.en[k];
+              const en = dicts.en[k] ?? dicts['zh-CN'][k];
+              const leaf = zh === en ? zh : `${zh}\b${en}`;
               const parts = k.split('.');
               let cur = tree;
               for (let idx = 0; idx < parts.length - 1; idx++) {
-                if (!cur[parts[idx]] || Array.isArray(cur[parts[idx]])) cur[parts[idx]] = {};
+                if (!cur[parts[idx]] || typeof cur[parts[idx]] !== 'object') cur[parts[idx]] = {};
                 cur = cur[parts[idx]];
               }
-              cur[parts[parts.length - 1]] = pair;
+              cur[parts[parts.length - 1]] = leaf;
             }
             const packedCode =
               `const _P=${JSON.stringify(tree)};` +
               `const ZH_CN={},EN={};` +
-              `(function u(o,p){for(const k in o){const v=o[k],f=p?p+'.'+k:k;if(Array.isArray(v)){ZH_CN[f]=v[0];EN[f]=v[1]}else u(v,f)}})(_P,'');`;
+              `(function u(o,p){for(const k in o){const v=o[k],f=p?p+'.'+k:k;if(typeof v==='string'){const i=v.indexOf('\\b');if(i<0){ZH_CN[f]=EN[f]=v}else{ZH_CN[f]=v.slice(0,i);EN[f]=v.slice(i+1)}}else u(v,f)}})(_P,'');`;
             return { contents: src.replace(m[0], () => packedCode), loader: 'js' };
           }
         }
@@ -252,7 +258,8 @@ export async function buildUi(options = {}) {
   const rawCss = fs.readFileSync(options.cssPath || path.join(uiDir, 'styles.css'), 'utf8');
   const cssCode = esbuild
     .transformSync(rawCss, { loader: 'css', minify: true })
-    .code.replace(/<\/style>/gi, '<\\/style>');
+    .code.replace(/(--[a-z0-9-]+):\s+/gi, '$1:')
+    .replace(/<\/style>/gi, '<\\/style>');
 
   const rawTemplate = fs.readFileSync(options.htmlPath || path.join(uiDir, 'index.html'), 'utf8');
   const template = minifyHtmlTemplate(rawTemplate);

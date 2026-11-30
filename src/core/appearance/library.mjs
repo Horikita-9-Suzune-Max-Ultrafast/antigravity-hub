@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { getDataPaths, formatDisplayPath } from '../paths.mjs';
+import { atomicWriteFileSafe } from '../fs-utils.mjs';
 
 export const ALLOWED_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.avif', '.svg']);
 export const MAX_WALLPAPER_BYTES = 15 * 1024 * 1024; // 15 MiB hard circuit breaker
@@ -196,15 +197,18 @@ export function importWallpaperFromBase64({ fileName, base64 }, options = {}) {
  */
 export function importWallpaperFromPath(absPath, options = {}) {
   const src = path.resolve(String(absPath || ''));
-  if (!fs.existsSync(src) || !fs.statSync(src).isFile()) {
+  if (!fs.existsSync(src)) {
     throw new Error('源图片文件不存在');
+  }
+  const lstat = fs.lstatSync(src);
+  if (lstat.isSymbolicLink() || !lstat.isFile()) {
+    throw new Error('源图片文件不存在或为不允许的符号链接');
   }
   const { stem, ext } = sanitizeFileName(src);
   if (!ext) {
     throw new Error('仅支持静态图片格式：.png / .jpg / .jpeg / .webp / .avif / .svg');
   }
-  const stat = fs.statSync(src);
-  if (stat.size <= 0 || stat.size > MAX_WALLPAPER_BYTES) {
+  if (lstat.size <= 0 || lstat.size > MAX_WALLPAPER_BYTES) {
     throw new Error(`单张壁纸体积超出安全上限（最大 15 MiB）`);
   }
   const buf = fs.readFileSync(src);
@@ -213,9 +217,7 @@ export function importWallpaperFromPath(absPath, options = {}) {
   const hash = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 8);
   const finalName = `${stem}-${hash}${ext}`;
   const targetPath = path.join(wallpapersDir, finalName);
-  const tmpPath = `${targetPath}.tmp.${process.pid}.${Date.now()}`;
-  fs.writeFileSync(tmpPath, buf);
-  fs.renameSync(tmpPath, targetPath);
+  atomicWriteFileSafe(targetPath, buf);
 
   if (buf.length > MAX_INLINE_RAW_BYTES) {
     scheduleThumbGeneration(targetPath, options);

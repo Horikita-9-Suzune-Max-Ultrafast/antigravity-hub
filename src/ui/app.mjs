@@ -135,7 +135,7 @@ function renderAllSelects(fromPoll = false) {
   monitorStats.renderSelects?.();
   renderVaultSelects();
   monitorContext.renderContextModelSim();
-  renderSelect('popoutSizeHost', {
+  renderSelect('popoutSizeSelectHost', {
     id: 'popoutSize',
     value: state.config?.popout?.size || '460x720',
     options: getPopoutSizes(tr),
@@ -311,7 +311,7 @@ function switchModule(mod, subTab = null) {
 }
 
 function switchTab(tab) {
-  const valid = FEATURE_FLAGS.showQuotaTab
+  const valid = FEATURE_FLAGS.showQuotaUi
     ? ['context', 'calls', 'stats', 'vault', 'quota']
     : ['context', 'calls', 'stats', 'vault'];
   const next = valid.includes(tab) ? tab : 'context';
@@ -379,6 +379,9 @@ function stopLauncherStatusPoller() {
   }
 }
 
+let launcherPollInFlight = false;
+let pollEpoch = 0;
+
 function enterGlobalLauncherMode(status = null) {
   state.launcherMode = true;
   if (status) state.popoutStatus = status;
@@ -387,7 +390,8 @@ function enterGlobalLauncherMode(status = null) {
   updateLauncherUi();
   stopLauncherStatusPoller();
   launcherPollTimer = setInterval(() => {
-    if (!state.launcherMode || document.visibilityState !== 'visible') return;
+    if (!state.launcherMode || launcherPollInFlight || document.visibilityState !== 'visible') return;
+    launcherPollInFlight = true;
     void (async () => {
       try {
         const res = await callAppTool('app_config_manage', { action: 'get' });
@@ -401,6 +405,8 @@ function enterGlobalLauncherMode(status = null) {
         }
       } catch {
         /* ignore transient launcher poll errors */
+      } finally {
+        launcherPollInFlight = false;
       }
     })();
   }, 2500);
@@ -446,6 +452,7 @@ async function openPopoutWindow({ manual = false } = {}) {
 async function pollAll(force = false) {
   if (state.launcherMode || state.sizeMoveActive) return;
   if (!force && document.visibilityState !== 'visible' && !(IS_NATIVE_POPOUT && state.windowMode === 'orb')) return;
+  const epoch = ++pollEpoch;
   const svg = document.getElementById('refreshSvg');
   if (force && svg) svg.classList.add('spin-once');
   try {
@@ -458,21 +465,27 @@ async function pollAll(force = false) {
       },
       { useRevCache: !force }
     );
+    if (epoch !== pollEpoch) return;
     if (ctx) {
-      const prevConv = state.activeConversationId;
-      state.contextData = ctx;
-      if (ctx.conversationId) state.activeConversationId = ctx.conversationId;
-      if (ctx.projectDir) state.activeProjectDir = ctx.projectDir;
-      if (prevConv && ctx.conversationId && prevConv !== ctx.conversationId) resetSessionViewState(state, prevDisplay);
-      monitorContext.renderContext(!force);
-      renderSessionSelect(!force, { state, tr, getUiLang });
-      renderFollowToggle({ state, tr, getUiLang });
+      if (ctx.unchanged && state.contextData) {
+        monitorContext.syncKvCountdownUi?.();
+      } else {
+        const prevConv = state.activeConversationId;
+        state.contextData = ctx;
+        if (ctx.conversationId) state.activeConversationId = ctx.conversationId;
+        if (ctx.projectDir) state.activeProjectDir = ctx.projectDir;
+        if (prevConv && ctx.conversationId && prevConv !== ctx.conversationId) resetSessionViewState(state, prevDisplay);
+        monitorContext.renderContext(!force);
+        renderSessionSelect(!force, { state, tr, getUiLang });
+        renderFollowToggle({ state, tr, getUiLang });
+      }
     }
+    if (epoch !== pollEpoch) return;
     if (state.activeModule === 'monitor' && state.activeTab === 'calls') await monitorCalls.loadCalls(force);
     else if (state.activeModule === 'monitor' && state.activeTab === 'stats') await monitorStats.loadStats(force);
     else if (state.activeModule === 'monitor' && state.activeTab === 'vault' && force) await monitorVault.loadVault();
   } catch (err) {
-    if (force) showToast(tr('toast.syncFailed', { error: err?.message || String(err) }), 'error');
+    if (force && epoch === pollEpoch) showToast(tr('toast.syncFailed', { error: err?.message || String(err) }), 'error');
   } finally {
     if (force && svg) setTimeout(() => svg.classList.remove('spin-once'), 360);
   }

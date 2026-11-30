@@ -167,7 +167,10 @@ export function createMonitorStatsModule({ state, tr, getUiLang, callAppTool, pe
     }
   }
 
+  let statsEpoch = 0;
+
   async function loadStats(force = false) {
+    const epoch = ++statsEpoch;
     syncControls();
     try {
       const res = await callAppTool('app_get_calls', {
@@ -176,6 +179,7 @@ export function createMonitorStatsModule({ state, tr, getUiLang, callAppTool, pe
         modelFilter: state.statsModelFilter || 'all',
         force: Boolean(force),
       });
+      if (epoch !== statsEpoch) return;
       if (res) {
         state.statsData = res;
         if (state.statsModelFilter && state.statsModelFilter !== 'all' && Array.isArray(res.models) && !res.models.includes(state.statsModelFilter)) {
@@ -184,7 +188,7 @@ export function createMonitorStatsModule({ state, tr, getUiLang, callAppTool, pe
         renderStats();
       }
     } catch (err) {
-      if (force) showToast?.(tr('toast.syncFailed', { error: err?.message || String(err) }), 'error');
+      if (force && epoch === statsEpoch) showToast?.(tr('toast.syncFailed', { error: err?.message || String(err) }), 'error');
     }
   }
 

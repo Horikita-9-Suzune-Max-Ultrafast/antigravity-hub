@@ -318,29 +318,43 @@ export class App {
 
       this._pending.set(id, { resolve, reject, timer });
 
+      let onAbort = null;
+      const cleanup = () => {
+        clearTimeout(timer);
+        if (onAbort && opts.signal) {
+          opts.signal.removeEventListener('abort', onAbort);
+          onAbort = null;
+        }
+      };
+
+      const origPending = this._pending.get(id);
+      if (origPending) {
+        const origResolve = origPending.resolve;
+        const origReject = origPending.reject;
+        origPending.resolve = (v) => { cleanup(); origResolve(v); };
+        origPending.reject = (e) => { cleanup(); origReject(e); };
+      }
+
       if (opts.signal) {
         if (opts.signal.aborted) {
           this._pending.delete(id);
-          clearTimeout(timer);
+          cleanup();
           reject(new Error(`MCP App request aborted (${req.method})`));
           return;
         }
-        opts.signal.addEventListener(
-          'abort',
-          () => {
-            if (!this._pending.has(id)) return;
-            this._pending.delete(id);
-            clearTimeout(timer);
-            reject(new Error(`MCP App request aborted (${req.method})`));
-          },
-          { once: true }
-        );
+        onAbort = () => {
+          if (!this._pending.has(id)) return;
+          this._pending.delete(id);
+          cleanup();
+          reject(new Error(`MCP App request aborted (${req.method})`));
+        };
+        opts.signal.addEventListener('abort', onAbort, { once: true });
       }
 
       Promise.resolve(this.transport.send(message)).catch((err) => {
         if (!this._pending.has(id)) return;
         this._pending.delete(id);
-        clearTimeout(timer);
+        cleanup();
         reject(err);
       });
     });

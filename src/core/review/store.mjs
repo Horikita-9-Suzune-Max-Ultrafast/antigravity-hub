@@ -172,7 +172,10 @@ export function computeReviewSummary(findings = [], gates = []) {
 
 function tryExtractBalancedJsonCandidates(text) {
   const candidates = [];
-  for (let start = 0; start < text.length; start++) {
+  const MAX_CANDIDATES = 64;
+  const MAX_SCAN_STEPS = 2_000_000;
+  let steps = 0;
+  for (let start = 0; start < text.length && candidates.length < MAX_CANDIDATES && steps < MAX_SCAN_STEPS; start++) {
     const ch = text[start];
     if (ch !== '{' && ch !== '[') continue;
     const open = ch;
@@ -180,7 +183,9 @@ function tryExtractBalancedJsonCandidates(text) {
     let depth = 0;
     let inStr = false;
     let escaped = false;
-    for (let i = start; i < text.length; i++) {
+    let matched = false;
+    for (let i = start; i < text.length && steps < MAX_SCAN_STEPS; i++) {
+      steps++;
       const c = text[i];
       if (inStr) {
         if (escaped) {
@@ -201,10 +206,12 @@ function tryExtractBalancedJsonCandidates(text) {
         if (depth === 0) {
           candidates.push(text.slice(start, i + 1));
           start = i;
+          matched = true;
           break;
         }
       }
     }
+    if (!matched && depth > 0 && steps >= MAX_SCAN_STEPS) break;
   }
   return candidates;
 }
