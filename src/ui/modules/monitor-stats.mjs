@@ -18,7 +18,7 @@ export function formatStatsCurrency(usd, cur = 'CNY', rate = 7.2) {
   return `${cur === 'CNY' ? '¥' : '$'}${v.toFixed(v > 0 && v < 0.01 ? 4 : 2)}`;
 }
 
-export function createMonitorStatsModule({ state, tr, getUiLang, callAppTool, persistConfigPatch, renderCustomSelect, showToast }) {
+export function createMonitorStatsModule({ state, tr, getUiLang, callAppTool, persistConfigPatch, renderCustomSelect, showToast, onOpenCapsule }) {
   let sig = '';
   const $ = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
   const ts = (k, v) => tr(`monitor.stats.${k}`, v);
@@ -55,7 +55,8 @@ export function createMonitorStatsModule({ state, tr, getUiLang, callAppTool, pe
     syncControls();
     renderSelects();
 
-    const nextSig = `${lang}|${cur}|${rate}|${state.statsRange}|${state.statsModelFilter}|${d.updatedAt || ''}|${d.totalRequests ?? 0}|${d.totalTokens ?? 0}|${d.totalCostUsd ?? 0}|${d.cacheHitRate ?? 0}|${d.avgTps ?? 0}|${d.avgTtftMs ?? 0}|${models.length}|${byModel.length}`;
+    const audit = d.backgroundAudit || null;
+    const nextSig = `${lang}|${cur}|${rate}|${state.statsRange}|${state.statsModelFilter}|${d.updatedAt || ''}|${d.totalRequests ?? 0}|${d.totalTokens ?? 0}|${d.totalCostUsd ?? 0}|${d.cacheHitRate ?? 0}|${d.avgTps ?? 0}|${d.avgTtftMs ?? 0}|${models.length}|${byModel.length}|${audit?.liteRuns ?? 0}|${audit?.heavyRuns ?? 0}|${audit?.totalChars ?? 0}`;
     if (nextSig === sig) return;
     sig = nextSig;
 
@@ -102,6 +103,68 @@ export function createMonitorStatsModule({ state, tr, getUiLang, callAppTool, pe
           }).join('')
         : `<div class="px-4 py-6 text-center text-xs text-muted">${esc(ts('empty'))}</div>`;
     }
+
+    renderBackgroundAudit(audit, lang);
+  }
+
+  function renderBackgroundAudit(a, lang) {
+    const body = $('statsAuditBody');
+    const pill = $('statsAuditSharePill');
+    const meta = $('statsAuditMeta');
+    const bar = $('statsAuditHandoffBar');
+    const hint = $('statsAuditHandoffHint');
+    if (!body) return;
+
+    const totalRuns = (Number(a?.liteRuns) || 0) + (Number(a?.heavyRuns) || 0);
+    const share = Number(a?.shareOfUncachedInputPct) || 0;
+    if (pill) {
+      pill.textContent = ts('auditShareBadge', { pct: share.toFixed(1) });
+      pill.className = `agy-pill mono-num text-xs ${share >= 15 ? 'text-warning' : 'text-muted'}`;
+    }
+    if (meta) {
+      meta.textContent = ts('auditMeta', { cpt: a?.charsPerToken || 3.5 });
+    }
+    if (!a || totalRuns === 0) {
+      body.innerHTML = `<div class="py-2 text-center text-xs text-muted">${esc(ts('auditEmpty'))}</div>`;
+      if (bar) bar.classList.add('hidden');
+      return;
+    }
+
+    const catKey = (c) => ({
+      git: 'auditCatGit',
+      config: 'auditCatConfig',
+      command: 'auditCatCommand',
+      edit: 'auditCatEdit',
+      swarm: 'auditCatSwarm',
+      mcp: 'auditCatMcp',
+    }[c] || 'auditCatOther');
+
+    const cats = Array.isArray(a.byCategory) ? a.byCategory : [];
+    const catHtml = cats.length
+      ? `<div class="flex flex-wrap items-center gap-1.5 pt-1"><span class="text-xs text-muted">${esc(ts('auditTriggers'))}:</span>${cats
+          .map((c) => `<span class="agy-pill mono-num text-xs">${esc(ts(catKey(c.category)))} ${c.count}</span>`)
+          .join('')}</div>`
+      : '';
+
+    body.innerHTML =
+      `<div class="flex flex-wrap items-baseline justify-between gap-2">` +
+      `<span class="text-xs text-muted">${esc(ts('auditEstTokens'))}</span>` +
+      `<span class="text-base font-semibold mono-num text-fg">${esc(formatStatsTokens(a.totalEstTokens, lang))}</span>` +
+      `</div>` +
+      `<div class="space-y-1 text-xs mono-num text-muted">` +
+      `<div>${esc(ts('auditLiteRow', { runs: a.liteRuns, esc: a.liteEscalations, rate: Number(a.escalationRate || 0).toFixed(1) }))}</div>` +
+      `<div class="${a.heavyRuns > 0 ? 'text-fg' : 'text-muted'}">${esc(ts('auditHeavyRow', { runs: a.heavyRuns, avg: formatStatsTokens(a.heavyAvgChars, lang), max: formatStatsTokens(a.heavyMaxChars, lang), fp: Number(a.falsePositiveRate || 0).toFixed(1) }))}</div>` +
+      `</div>` +
+      catHtml;
+
+    if (bar && hint) {
+      if (a.suggestHandoff) {
+        hint.textContent = ts('auditHandoffHint', { max: formatStatsTokens(a.heavyMaxChars, lang) });
+        bar.classList.remove('hidden');
+      } else {
+        bar.classList.add('hidden');
+      }
+    }
   }
 
   async function loadStats(force = false) {
@@ -141,6 +204,9 @@ export function createMonitorStatsModule({ state, tr, getUiLang, callAppTool, pe
       resetCache();
       renderStats();
       void persistConfigPatch({ currency: next }).catch(() => {});
+    });
+    $('statsAuditCapsuleBtn')?.addEventListener('click', () => {
+      onOpenCapsule?.();
     });
   }
 

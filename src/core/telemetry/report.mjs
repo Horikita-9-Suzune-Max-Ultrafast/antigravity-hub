@@ -7,6 +7,7 @@ import { listConversations } from '../transcript-parser.mjs';
 import { getTimingsLogPath, registerTimingsInvalidator } from './timings-store.mjs';
 import { syncConversationTelemetry } from './sync-engine.mjs';
 import { evaluateAlerts } from './alerts.mjs';
+import { queryAuditStats } from './audit-monitor.mjs';
 
 const TELEMETRY_REPORT_TTL_MS = 1_500;
 const telemetryReportCache = createLruCache(24);
@@ -363,7 +364,7 @@ export function getUsageStats(params = {}, options = {}) {
     sinceMs = nowMs - 30 * 24 * 3600 * 1000;
   }
 
-  return withIndexDb(options, (db) => {
+  const stats = withIndexDb(options, (db) => {
     const modelRows = prepareCached(
       db,
       'SELECT DISTINCT model FROM calls WHERE ts_ms >= ? ORDER BY model ASC'
@@ -527,4 +528,7 @@ export function getUsageStats(params = {}, options = {}) {
       byModel,
     };
   });
+
+  stats.backgroundAudit = queryAuditStats(sinceMs, stats.inputTokens, options);
+  return stats;
 }

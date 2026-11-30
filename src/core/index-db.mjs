@@ -70,6 +70,28 @@ CREATE TABLE IF NOT EXISTS calls (
 CREATE INDEX IF NOT EXISTS idx_calls_root_ts ON calls(root_conversation_id, ts_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_calls_ts ON calls(ts_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_calls_group_ts ON calls(quota_group, ts_ms DESC);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+  event_uid TEXT PRIMARY KEY,
+  monitor TEXT NOT NULL,
+  tier TEXT NOT NULL,
+  model TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  ts_ms INTEGER NOT NULL,
+  chars INTEGER NOT NULL,
+  response_chars INTEGER NOT NULL,
+  est_input_tokens INTEGER NOT NULL,
+  est_output_tokens INTEGER NOT NULL,
+  triggered INTEGER NOT NULL DEFAULT 0,
+  severity REAL,
+  confidence REAL,
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  category TEXT NOT NULL DEFAULT 'other',
+  reason TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_events_ts ON audit_events(ts_ms DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_events_tier_ts ON audit_events(tier, ts_ms DESC);
 `;
 
 const DB_POOL = new Map(); // normDbPath -> { db, dbPath, timer, activeDepth }
@@ -361,6 +383,44 @@ export function upsertCallRow(db, c) {
   );
 }
 
+const UPSERT_AUDIT_EVENT_SQL = `INSERT INTO audit_events (
+      event_uid, monitor, tier, model, created_at, ts_ms,
+      chars, response_chars, est_input_tokens, est_output_tokens,
+      triggered, severity, confidence, duration_ms, category, reason
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(event_uid) DO UPDATE SET
+      chars = excluded.chars,
+      response_chars = excluded.response_chars,
+      est_input_tokens = excluded.est_input_tokens,
+      est_output_tokens = excluded.est_output_tokens,
+      triggered = excluded.triggered,
+      severity = excluded.severity,
+      confidence = excluded.confidence,
+      duration_ms = excluded.duration_ms,
+      category = excluded.category,
+      reason = excluded.reason`;
+
+export function upsertAuditEventRow(db, ev) {
+  prepareCached(db, UPSERT_AUDIT_EVENT_SQL).run(
+    ev.eventUid,
+    ev.monitor || 'unknown',
+    ev.tier || 'lite',
+    ev.model || 'unknown',
+    ev.createdAt || new Date(ev.tsMs || Date.now()).toISOString(),
+    Number(ev.tsMs) || 0,
+    Number(ev.chars) || 0,
+    Number(ev.responseChars) || 0,
+    Number(ev.estInputTokens) || 0,
+    Number(ev.estOutputTokens) || 0,
+    ev.triggered ? 1 : 0,
+    ev.severity == null ? null : Number(ev.severity),
+    ev.confidence == null ? null : Number(ev.confidence),
+    Number(ev.durationMs) || 0,
+    ev.category || 'other',
+    ev.reason || ''
+  );
+}
+
 /**
  * Wipe and losslessly rebuild SQLite WAL + FTS5 index from Markdown/JSONL truth sources.
  */
@@ -385,17 +445,24 @@ export function rebuildIndex(options = {}) {
 
   const memories = scanAllMemoryFiles(options);
   const calls = readJsonlSafe(paths.callsLogFile);
+  const auditEvents = readJsonlSafe(paths.auditEventsLogFile);
 
   withIndexDb(options, (db) => {
     db.exec('BEGIN IMMEDIATE');
     try {
       db.exec('DELETE FROM memories; DELETE FROM memories_fts; DELETE FROM calls;');
+      db.exec('DELETE FROM audit_events;');
       for (const mem of memories) {
         upsertMemoryRow(db, mem);
       }
       for (const call of calls) {
         if (call && call.callUid) {
           upsertCallRow(db, call);
+        }
+      }
+      for (const ev of auditEvents) {
+        if (ev && ev.eventUid) {
+          upsertAuditEventRow(db, ev);
         }
       }
       db.exec('COMMIT');

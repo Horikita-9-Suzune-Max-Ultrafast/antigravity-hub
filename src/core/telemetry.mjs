@@ -7,6 +7,7 @@ import {
   resyncAllHistoricalTelemetry as resyncAllHistoricalTelemetryCore,
 } from './telemetry/sync-engine.mjs';
 import { evaluateAlerts } from './telemetry/alerts.mjs';
+import { syncAuditMonitorLog, queryAuditStats } from './telemetry/audit-monitor.mjs';
 import {
   calcWeightedAvgTps,
   clearReportCache,
@@ -39,4 +40,6 @@ export {
   getUsageStats,
   formatUserMarkdownBanner,
   calcWeightedAvgTps,
+  syncAuditMonitorLog,
+  queryAuditStats,
 };
