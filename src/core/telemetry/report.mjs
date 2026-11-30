@@ -364,12 +364,21 @@ export function getUsageStats(params = {}, options = {}) {
     sinceMs = nowMs - 30 * 24 * 3600 * 1000;
   }
 
+  let allModelInputTokens = 0;
   const stats = withIndexDb(options, (db) => {
     const modelRows = prepareCached(
       db,
       'SELECT DISTINCT model FROM calls WHERE ts_ms >= ? ORDER BY model ASC'
     ).all(sinceMs);
     const models = modelRows.map((r) => r.model).filter(Boolean);
+
+    if (modelFilter !== 'all') {
+      const sumRow = prepareCached(
+        db,
+        'SELECT COALESCE(SUM(CASE WHEN input_tokens > 0 THEN input_tokens ELSE 0 END), 0) AS total_in FROM calls WHERE ts_ms >= ?'
+      ).get(sinceMs);
+      allModelInputTokens = Math.max(0, Number(sumRow?.total_in) || 0);
+    }
 
     const rows =
       modelFilter !== 'all'
@@ -507,6 +516,10 @@ export function getUsageStats(params = {}, options = {}) {
       })
       .sort((a, b) => b.totalTokens - a.totalTokens || b.requests - a.requests || a.model.localeCompare(b.model));
 
+    if (modelFilter === 'all') {
+      allModelInputTokens = inputTokens;
+    }
+
     return {
       range,
       modelFilter,
@@ -529,6 +542,6 @@ export function getUsageStats(params = {}, options = {}) {
     };
   });
 
-  stats.backgroundAudit = queryAuditStats(sinceMs, stats.inputTokens, options);
+  stats.backgroundAudit = queryAuditStats(sinceMs, allModelInputTokens, options);
   return stats;
 }

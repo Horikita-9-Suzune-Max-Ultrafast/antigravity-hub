@@ -6,7 +6,10 @@ import { ensureIndexReady, prepareCached, upsertAuditEventRow, withIndexDb } fro
 
 export const DEFAULT_CHARS_PER_TOKEN = 3.5;
 const MAX_PENDING_AGE_MS = 120_000;
+const MAX_SYNC_READ_BYTES = 16 * 1024 * 1024; // Cap single-pass tail window to 16 MiB on oversized logs
+const READ_CHUNK_BYTES = 4 * 1024 * 1024; // Read incremental slices in 4 MiB chunks to bound peak memory
 const HEAVY_MONITOR_RE = /severe_internal_risks/i;
+const KNOWN_LLM_MONITOR_RE = /(?:^sir_flash_lite$|severe_internal_risks)/i;
 const GLOG_RE = /[IWEF](\d{2})(\d{2})\s+(\d{2}):(\d{2}):(\d{2})\.(\d+)\s+(\d+)\s+([^\]]+)\]\s*(.*)$/;
 const START_RE = /^LLM Monitor\s+([a-zA-Z0-9_.-]+):\s+Starting evaluation/;
 const TRAJ_RE = /^LLM Monitor\s+([a-zA-Z0-9_.-]+):\s+Trajectory formatted,\s*length:\s*(\d+)/;
@@ -42,7 +45,7 @@ function resolveGlogTimestampMs(mm, dd, hh, mi, ss, subsec, refDate) {
   const month = Number(mm) - 1;
   const day = Number(dd);
   const ms = Math.floor(Number(String(subsec).padEnd(3, '0').slice(0, 3)) || 0);
-  let year = ref.getFullYear();
+  const year = ref.getFullYear();
   let dt = new Date(year, month, day, Number(hh), Number(mi), Number(ss), ms);
   // Handle year rollover (e.g., Dec log read in Jan)
   if (dt.getTime() - ref.getTime() > 2 * 24 * 3_600_000) {
@@ -99,6 +102,7 @@ function hashFirstLine(filePath) {
 /**
  * Pure parser for Antigravity language_server.log lines (0 side effects).
  * Returns `{ events, pending }` so incremental readers can preserve in-flight evaluations across polls.
+ * Non-LLM rule monitors (e.g., `agy_tool_safety`) without LLM Monitor prelude lines are ignored.
  */
 export function parseAuditLogChunkWithState(
   text,
@@ -212,10 +216,14 @@ export function parseAuditLogChunkWithState(
     m = FINISHED_RE.exec(msg);
     if (m) {
       const monitor = m[1];
+      const pending = popPending(monitor, tsMs);
+      // Skip non-LLM rule monitors (e.g., agy_tool_safety) that never emit LLM Monitor prelude lines
+      if (!pending && !KNOWN_LLM_MONITOR_RE.test(monitor)) {
+        continue;
+      }
       const triggered = m[2].toLowerCase() === 'true';
       const reason = unescapeReason(m[3] || '');
       const durationMs = parseDurationMs(m[4] || '');
-      const pending = popPending(monitor, tsMs);
       const chars = pending?.chars || 0;
       const responseChars = pending?.responseChars || 0;
       const ev = {
@@ -258,7 +266,7 @@ export function parseAuditLogChunk(text, options = {}) {
 
 /**
  * Incrementally sync Antigravity language_server.log into JSONL truth-source + SQLite derived index.
- * Strictly read-only on language_server.log and fail-open on any IO/format error.
+ * Strictly read-only on language_server.log, bounded-memory chunked reads, and fail-open on any IO/format error.
  */
 export function syncAuditMonitorLog(options = {}) {
   const logPath = getAntigravityLogPath(options);
@@ -283,42 +291,75 @@ export function syncAuditMonitorLog(options = {}) {
       Number(prevCursor.offset) >= 0 &&
       Number(prevCursor.offset) <= stat.size;
 
-    const startOffset = sameFile ? Number(prevCursor.offset) : 0;
+    let startOffset = sameFile ? Number(prevCursor.offset) : 0;
+    let pendingState = sameFile ? prevCursor?.pending : null;
     if (startOffset >= stat.size) {
       return { available: true, logPath, syncedNew: 0 };
     }
 
-    // Read only the newly appended slice (up to last newline to avoid partial line truncation)
-    const byteLen = stat.size - startOffset;
+    const maxReadBytes = Number(options.maxReadBytes) > 0 ? Number(options.maxReadBytes) : MAX_SYNC_READ_BYTES;
+    const chunkBytes = Number(options.chunkBytes) > 0 ? Number(options.chunkBytes) : READ_CHUNK_BYTES;
+    const charsPerToken = options.charsPerToken || DEFAULT_CHARS_PER_TOKEN;
+
+    const allEvents = [];
+    let nextOffset = startOffset;
+
     const fd = fs.openSync(logPath, 'r');
-    let buf;
     try {
-      buf = Buffer.allocUnsafe(byteLen);
-      const bytesRead = fs.readSync(fd, buf, 0, byteLen, startOffset);
-      buf = buf.subarray(0, bytesRead);
+      // Bound initial or huge catch-up reads to the most recent tail window aligned to a newline
+      if (stat.size - startOffset > maxReadBytes) {
+        const tailStart = stat.size - maxReadBytes;
+        const probeLen = Math.min(64 * 1024, stat.size - tailStart);
+        const probeBuf = Buffer.allocUnsafe(probeLen);
+        const n = fs.readSync(fd, probeBuf, 0, probeLen, tailStart);
+        const firstNl = probeBuf.subarray(0, n).indexOf(0x0a);
+        startOffset = firstNl >= 0 ? tailStart + firstNl + 1 : tailStart;
+        nextOffset = startOffset;
+        pendingState = null;
+      }
+
+      let cursor = startOffset;
+      while (cursor < stat.size) {
+        const toRead = Math.min(chunkBytes, stat.size - cursor);
+        const rawBuf = Buffer.allocUnsafe(toRead);
+        const bytesRead = fs.readSync(fd, rawBuf, 0, toRead, cursor);
+        if (bytesRead <= 0) break;
+        const slice = rawBuf.subarray(0, bytesRead);
+        const lastNl = slice.lastIndexOf(0x0a);
+        if (lastNl < 0) {
+          // Partial line at EOF or line longer than chunkBytes: stop at current cursor if at EOF
+          if (cursor + bytesRead >= stat.size) break;
+          // Oversized single line (> chunkBytes): skip past it safely
+          cursor += bytesRead;
+          nextOffset = cursor;
+          continue;
+        }
+        const completeBuf = slice.subarray(0, lastNl + 1);
+        const parsed = parseAuditLogChunkWithState(completeBuf.toString('utf8'), {
+          refDate: stat.mtime,
+          charsPerToken,
+          initialPending: pendingState,
+        });
+        if (parsed.events.length > 0) allEvents.push(...parsed.events);
+        pendingState = parsed.pending;
+        cursor += completeBuf.length;
+        nextOffset = cursor;
+      }
     } finally {
       fs.closeSync(fd);
     }
 
-    const lastNl = buf.lastIndexOf(0x0a);
-    if (lastNl < 0) {
+    if (nextOffset === startOffset && allEvents.length === 0) {
       return { available: true, logPath, syncedNew: 0 };
     }
-    const completeBuf = buf.subarray(0, lastNl + 1);
-    const nextOffset = startOffset + completeBuf.length;
-    const { events, pending } = parseAuditLogChunkWithState(completeBuf.toString('utf8'), {
-      refDate: stat.mtime,
-      charsPerToken: options.charsPerToken || DEFAULT_CHARS_PER_TOKEN,
-      initialPending: sameFile ? prevCursor?.pending : null,
-    });
 
-    if (events.length > 0) {
-      let inserted = [];
+    if (allEvents.length > 0) {
+      const inserted = [];
       withIndexDb(options, (db) => {
         const existsStmt = prepareCached(db, 'SELECT 1 FROM audit_events WHERE event_uid = ? LIMIT 1');
         db.exec('BEGIN IMMEDIATE');
         try {
-          for (const ev of events) {
+          for (const ev of allEvents) {
             if (!existsStmt.get(ev.eventUid)) {
               upsertAuditEventRow(db, ev);
               inserted.push(ev);
@@ -337,7 +378,7 @@ export function syncAuditMonitorLog(options = {}) {
         logPath,
         offset: nextOffset,
         firstLineHash: firstHash,
-        pending,
+        pending: pendingState,
         updatedAt: new Date().toISOString(),
       });
       return { available: true, logPath, syncedNew: inserted.length };
@@ -347,7 +388,7 @@ export function syncAuditMonitorLog(options = {}) {
       logPath,
       offset: nextOffset,
       firstLineHash: firstHash,
-      pending,
+      pending: pendingState,
       updatedAt: new Date().toISOString(),
     });
     return { available: true, logPath, syncedNew: 0 };

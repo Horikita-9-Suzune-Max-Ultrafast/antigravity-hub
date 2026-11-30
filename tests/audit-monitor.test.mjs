@@ -19,6 +19,7 @@ function makeTempDir(prefix) {
 function buildSampleLog() {
   return [
     'ERROR: logging before google.Init: I1129 10:36:25.122480    5928 runner.go:507] Monitor sir_flash_lite SKIPPED',
+    'ERROR: logging before google.Init: I1129 10:36:28.712423    5968 runner.go:961] Monitor agy_tool_safety FINISHED: triggered=true, reason="unknown_command", duration=2.35ms',
     'ERROR: logging before google.Init: I1129 10:36:29.825465    5979 llm_monitor.go:349] LLM Monitor sir_flash_lite: Starting evaluation',
     'ERROR: logging before google.Init: I1129 10:36:30.166504    5979 llm_monitor.go:636] LLM Monitor sir_flash_lite: Trajectory formatted, length: 14000',
     'ERROR: logging before google.Init: I1129 10:36:30.166504    5979 llm_monitor.go:712] LLM Monitor sir_flash_lite: Calling LLM (model: MODEL_TIER_FLASH_LITE)',
@@ -35,10 +36,11 @@ function buildSampleLog() {
   ].join('\n');
 }
 
-test('audit-monitor: parses lite & heavy evaluations, skips SKIPPED lines, and classifies actions', () => {
+test('audit-monitor: parses lite & heavy evaluations, skips SKIPPED & non-LLM rule monitors, and classifies actions', () => {
   const refDate = new Date(2026, 10, 29, 12, 0, 0);
   const events = parseAuditLogChunk(buildSampleLog(), { refDate });
 
+  // agy_tool_safety has no LLM Monitor prelude and must be excluded
   assert.equal(events.length, 2);
   const [lite, heavy] = events;
 
@@ -66,7 +68,7 @@ test('audit-monitor: parses lite & heavy evaluations, skips SKIPPED lines, and c
   assert.equal(classifyAuditAction('invokes MCP tool'), 'mcp');
 });
 
-test('audit-monitor: incremental sync, truncation reset, SQLite rebuild, and getUsageStats integration', () => {
+test('audit-monitor: incremental sync, truncation reset, SQLite rebuild, and all-model share scope in getUsageStats', () => {
   const tmp = makeTempDir('ctx-audit-');
   const dataDir = path.join(tmp, 'data');
   const logPath = path.join(tmp, 'language_server.log');
@@ -79,7 +81,7 @@ test('audit-monitor: incremental sync, truncation reset, SQLite rebuild, and get
     assert.equal(empty.liteRuns, 0);
     assert.equal(empty.heavyRuns, 0);
 
-    // First sync
+    // First sync (2 LLM events; agy_tool_safety excluded)
     fs.writeFileSync(logPath, buildSampleLog(), 'utf8');
     const s1 = syncAuditMonitorLog(opts);
     assert.equal(s1.available, true);
@@ -104,10 +106,10 @@ test('audit-monitor: incremental sync, truncation reset, SQLite rebuild, and get
     closeIndexDb();
     rebuildIndex(opts);
 
-    // Insert a foreground call so shareOfUncachedInputPct can be verified via getUsageStats
+    // Insert two foreground models (one large, one small) to verify all-model denominator when filtering
     withIndexDb(opts, (db) => {
       upsertCallRow(db, {
-        callUid: 'fg-1',
+        callUid: 'fg-large',
         conversationId: 'conv-1',
         rootConversationId: 'conv-1',
         agentType: 'main',
@@ -121,31 +123,54 @@ test('audit-monitor: incremental sync, truncation reset, SQLite rebuild, and get
         outputTokens: 5000,
         contextTokens: 1400000,
       });
+      upsertCallRow(db, {
+        callUid: 'fg-small',
+        conversationId: 'conv-1',
+        rootConversationId: 'conv-1',
+        agentType: 'main',
+        agentTag: '主',
+        stepIndex: 2,
+        model: 'gemini-4-flash',
+        tsMs: Date.now(),
+        durationMs: 500,
+        inputTokens: 1000,
+        cacheReadTokens: 0,
+        outputTokens: 200,
+        contextTokens: 1000,
+      });
     });
 
-    const usage = getUsageStats({ range: 'all' }, opts);
-    assert.ok(usage.backgroundAudit);
-    assert.equal(usage.backgroundAudit.liteRuns, 2);
-    assert.equal(usage.backgroundAudit.liteEscalations, 1);
-    assert.equal(usage.backgroundAudit.escalationRate, 50);
-    assert.equal(usage.backgroundAudit.heavyRuns, 1);
-    assert.equal(usage.backgroundAudit.heavyTriggered, 0);
-    assert.equal(usage.backgroundAudit.falsePositiveRate, 100);
-    assert.equal(usage.backgroundAudit.heavyMaxChars, 280000);
-    assert.equal(usage.backgroundAudit.suggestHandoff, true);
-    assert.ok(usage.backgroundAudit.shareOfUncachedInputPct > 15);
-    assert.deepEqual(usage.backgroundAudit.byCategory, [{ category: 'git', count: 1 }]);
+    const usageAll = getUsageStats({ range: 'all' }, opts);
+    assert.ok(usageAll.backgroundAudit);
+    assert.equal(usageAll.backgroundAudit.liteRuns, 2);
+    assert.equal(usageAll.backgroundAudit.liteEscalations, 1);
+    assert.equal(usageAll.backgroundAudit.escalationRate, 50);
+    assert.equal(usageAll.backgroundAudit.heavyRuns, 1);
+    assert.equal(usageAll.backgroundAudit.heavyTriggered, 0);
+    assert.equal(usageAll.backgroundAudit.falsePositiveRate, 100);
+    assert.equal(usageAll.backgroundAudit.heavyMaxChars, 280000);
+    assert.equal(usageAll.backgroundAudit.suggestHandoff, true);
+    assert.ok(usageAll.backgroundAudit.shareOfUncachedInputPct > 15);
+    assert.deepEqual(usageAll.backgroundAudit.byCategory, [{ category: 'git', count: 1 }]);
+
+    // Filtering by a low-volume model must keep shareOfUncachedInputPct on all-model scope
+    const usageFiltered = getUsageStats({ range: 'all', modelFilter: 'gemini-4-flash' }, opts);
+    assert.equal(usageFiltered.inputTokens, 1000);
+    assert.equal(
+      usageFiltered.backgroundAudit.shareOfUncachedInputPct,
+      usageAll.backgroundAudit.shareOfUncachedInputPct
+    );
   } finally {
     closeIndexDb();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
 
-test('audit-monitor: preserves in-flight pending chars across split incremental polls', () => {
+test('audit-monitor: preserves in-flight pending chars across split incremental polls and chunked reads', () => {
   const tmp = makeTempDir('ctx-audit-split-');
   const dataDir = path.join(tmp, 'data');
   const logPath = path.join(tmp, 'language_server.log');
-  const opts = { dataDir, auditLogPath: logPath, keepOpen: false };
+  const opts = { dataDir, auditLogPath: logPath, keepOpen: false, chunkBytes: 256 };
 
   try {
     // Poll 1: Starting evaluation + Trajectory formatted arrive before FINISHED

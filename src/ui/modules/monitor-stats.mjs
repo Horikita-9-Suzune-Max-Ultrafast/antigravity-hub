@@ -56,7 +56,7 @@ export function createMonitorStatsModule({ state, tr, getUiLang, callAppTool, pe
     renderSelects();
 
     const audit = d.backgroundAudit || null;
-    const nextSig = `${lang}|${cur}|${rate}|${state.statsRange}|${state.statsModelFilter}|${d.updatedAt || ''}|${d.totalRequests ?? 0}|${d.totalTokens ?? 0}|${d.totalCostUsd ?? 0}|${d.cacheHitRate ?? 0}|${d.avgTps ?? 0}|${d.avgTtftMs ?? 0}|${models.length}|${byModel.length}|${audit?.liteRuns ?? 0}|${audit?.heavyRuns ?? 0}|${audit?.totalChars ?? 0}`;
+    const nextSig = `${lang}|${cur}|${rate}|${state.statsRange}|${state.statsModelFilter}|${d.updatedAt || ''}|${d.totalRequests ?? 0}|${d.totalTokens ?? 0}|${d.totalCostUsd ?? 0}|${d.cacheHitRate ?? 0}|${d.avgTps ?? 0}|${d.avgTtftMs ?? 0}|${models.length}|${byModel.length}|${audit?.liteRuns ?? 0}|${audit?.heavyRuns ?? 0}|${audit?.totalChars ?? 0}|${audit?.shareOfUncachedInputPct ?? 0}|${audit?.suggestHandoff ? 1 : 0}`;
     if (nextSig === sig) return;
     sig = nextSig;
 
