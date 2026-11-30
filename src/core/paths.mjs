@@ -61,6 +61,8 @@ export function getDataPaths(options = {}) {
     projectsDir: path.join(dataDir, 'projects'),
     telemetryDir: path.join(dataDir, 'telemetry'),
     callsLogFile: path.join(dataDir, 'telemetry', 'calls.jsonl'),
+    auditEventsLogFile: path.join(dataDir, 'telemetry', 'audit-events.jsonl'),
+    auditCursorFile: path.join(dataDir, 'telemetry', 'audit-cursor.json'),
     cursorsFile: path.join(dataDir, 'telemetry', 'cursors.json'),
     timingsFile: path.join(dataDir, 'telemetry', 'timings.json'),
     activeSessionFile: path.join(dataDir, 'telemetry', 'active-session.json'),
@@ -127,6 +129,25 @@ export function findTranscriptPath(conversationId, options = {}) {
     if (fs.existsSync(p2)) return p2;
   }
   return null;
+}
+
+/**
+ * Locate Antigravity client language_server.log across Windows/macOS/Linux.
+ * Overridable via options.auditLogPath or ANTIGRAVITY_AUDIT_LOG_PATH env var.
+ */
+export function getAntigravityLogPath(options = {}) {
+  const override = options.auditLogPath || process.env.ANTIGRAVITY_AUDIT_LOG_PATH;
+  if (override) return path.resolve(override);
+  const home = getHomeDir();
+  if (process.platform === 'win32') {
+    const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
+    return path.join(appData, 'Antigravity', 'logs', 'language_server.log');
+  }
+  if (process.platform === 'darwin') {
+    return path.join(home, 'Library', 'Application Support', 'Antigravity', 'logs', 'language_server.log');
+  }
+  const xdgConfig = process.env.XDG_CONFIG_HOME || path.join(home, '.config');
+  return path.join(xdgConfig, 'Antigravity', 'logs', 'language_server.log');
 }
 
 /**

@@ -160,7 +160,7 @@ const nativeChrome = createNativeChromeModule({
 });
 
 const monitorCalls = createMonitorCallsModule({ state, tr, getUiLang, callAppTool, renderCallsSelects, positionIndicator });
-const monitorStats = createMonitorStatsModule({ state, tr, getUiLang, callAppTool, persistConfigPatch, renderCustomSelect: renderSelect, showToast });
+const monitorStats = createMonitorStatsModule({ state, tr, getUiLang, callAppTool, persistConfigPatch, renderCustomSelect: renderSelect, showToast, onOpenCapsule: () => monitorVault.openCapsuleModal() });
 const fitCallsTableLayout = () => {
   // Keeps col-model-full / col-model-short visibility synced with dynamic table container width
   const tbl = document.getElementById('callsTable');
