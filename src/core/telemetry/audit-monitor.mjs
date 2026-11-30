@@ -106,12 +106,12 @@ export function parseAuditLogChunkWithState(
 ) {
   const events = [];
   const pendingByMonitor = new Map(); // monitor -> Array<pendingRec>
-  const refMs = refDate instanceof Date && Number.isFinite(refDate.getTime()) ? refDate.getTime() : Date.now();
+  let lastSeenTsMs = 0;
   if (initialPending && typeof initialPending === 'object') {
     for (const [mon, list] of Object.entries(initialPending)) {
       if (!Array.isArray(list)) continue;
-      const fresh = list.filter((r) => r && typeof r === 'object' && refMs - (Number(r.tsMs) || 0) <= MAX_PENDING_AGE_MS);
-      if (fresh.length > 0) pendingByMonitor.set(mon, fresh.slice(-32));
+      const valid = list.filter((r) => r && typeof r === 'object');
+      if (valid.length > 0) pendingByMonitor.set(mon, valid.slice(-32));
     }
   }
   const lines = String(text || '').split(/\r?\n/);
@@ -155,6 +155,7 @@ export function parseAuditLogChunkWithState(
     const gm = GLOG_RE.exec(line);
     if (!gm) continue;
     const tsMs = resolveGlogTimestampMs(gm[1], gm[2], gm[3], gm[4], gm[5], gm[6], refDate);
+    if (tsMs > lastSeenTsMs) lastSeenTsMs = tsMs;
     const tid = gm[7];
     const msg = gm[9];
 
@@ -240,8 +241,9 @@ export function parseAuditLogChunkWithState(
   }
 
   const pending = {};
+  const anchorMs = lastSeenTsMs || (refDate instanceof Date && Number.isFinite(refDate.getTime()) ? refDate.getTime() : Date.now());
   for (const [mon, arr] of pendingByMonitor.entries()) {
-    const fresh = arr.filter((r) => refMs - (Number(r.tsMs) || 0) <= MAX_PENDING_AGE_MS);
+    const fresh = arr.filter((r) => anchorMs - (Number(r.tsMs) || 0) <= MAX_PENDING_AGE_MS);
     if (fresh.length > 0) pending[mon] = fresh.slice(-32);
   }
   return { events, pending };
