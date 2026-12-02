@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Antigravity Hub — Google Antigravity 的原生控制中心</title>
+<meta name="description" content="Antigravity Hub 是专为 Google Antigravity 打造的模块化零依赖原生控制中心（MCP App）：上下文监控与累计用量统计、本地代码审查、生态治理与场景预设、本地壁纸引擎、零依赖界面汉化。">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site-header" id="siteHeader">
+  <a class="brand" href="#top" aria-label="Antigravity Hub 首页">
+    <img src="assets/logo.svg" alt="" width="34" height="34">
+    <span>Antigravity Hub</span>
+  </a>
+  <nav class="main-nav" aria-label="主导航">
+    <a href="#modules">功能</a>
+    <a href="#verified">更新实测</a>
+    <a href="#changelog">更新日志</a>
+    <a href="#install">安装</a>
+    <a href="#faq">常见问题</a>
+  </nav>
+  <div class="header-actions">
+    <a class="nav-github" href="https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub" target="_blank" rel="noopener">GitHub</a>
+    <a class="btn btn-primary btn-small" data-download href="https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/download/v1.6.1/context-cache-v1.6.1-plugin.zip">下载 <span data-version>v1.6.1</span></a>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <img class="hero-logo" src="assets/logo.svg" alt="Antigravity Hub 标志" width="84" height="84">
+    <h1>看清上下文，管住每一分额度</h1>
+    <p class="hero-sub">专为 Google Antigravity 打造的模块化原生控制中心。监控、审查、治理、壁纸、汉化，五个模块，零运行时依赖。</p>
+    <div class="hero-cta">
+      <a class="btn btn-primary btn-large" data-download href="https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/download/v1.6.1/context-cache-v1.6.1-plugin.zip">下载插件包 <span data-version>v1.6.1</span></a>
+      <p class="hero-meta"><span data-size>448 KiB</span> · 免构建 · 解压即用 · 已实测兼容 Antigravity 2.36.0</p>
+    </div>
+
+    <div class="stage" aria-label="控制台界面示意">
+      <div class="window">
+        <div class="window-bar">
+          <span class="dot dot-r"></span><span class="dot dot-y"></span><span class="dot dot-g"></span>
+          <span class="window-title">Antigravity Hub — 控制台</span>
+          <span class="window-lang">简体中文 / English</span>
+        </div>
+        <div class="window-body">
+          <div class="rail" role="tablist" aria-label="模块切换示意">
+            <button class="rail-btn is-active" data-mock="monitor" role="tab" aria-selected="true" title="上下文监控与记忆库">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>
+            </button>
+            <button class="rail-btn" data-mock="review" role="tab" aria-selected="false" title="本地代码审查">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg>
+            </button>
+            <button class="rail-btn" data-mock="gov" role="tab" aria-selected="false" title="生态治理与场景预设">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="2"/></svg>
+            </button>
+            <button class="rail-btn" data-mock="wall" role="tab" aria-selected="false" title="本地壁纸引擎">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M3 17l5-4 4 3 3-2 6 4"/></svg>
+            </button>
+            <button class="rail-btn" data-mock="i18n" role="tab" aria-selected="false" title="零依赖界面汉化">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h9M8.5 4v2c0 3.5-2 7-4.5 9M6 9c1 2.5 3 5 5.5 6.5M13 20l4.5-9L22 20M14.8 16.5h5.4"/></svg>
+            </button>
+          </div>
+          <div class="mock-main">
+            <div class="mock-head">
+              <div>
+                <p class="mock-title" id="mockTitle">上下文监控与记忆库</p>
+                <p class="mock-desc" id="mockDesc">六维构成透视 · 跨会话累计用量 · 异常预警一键跳转</p>
+              </div>
+              <span class="mock-live" id="mockLive">实时</span>
+            </div>
+            <div class="ctx-bar" aria-hidden="true">
+              <span class="seg seg-a" style="width:38%"></span>
+              <span class="seg seg-b" style="width:14%"></span>
+              <span class="seg seg-c" style="width:21%"></span>
+              <span class="seg seg-d" style="width:12%"></span>
+              <span class="seg seg-e" style="width:9%"></span>
+              <span class="seg seg-f" style="width:6%"></span>
+            </div>
+            <div class="ctx-legend" id="mockLegend">
+              <span><i class="sw sw-a"></i>对话消息 38%</span>
+              <span><i class="sw sw-b"></i>系统基线 14%</span>
+              <span><i class="sw sw-c"></i>MCP 工具 21%</span>
+              <span><i class="sw sw-d"></i>技能 12%</span>
+              <span><i class="sw sw-e"></i>记忆与规则 9%</span>
+              <span><i class="sw sw-f"></i>子代理 6%</span>
+            </div>
+            <div class="mock-stats">
+              <div class="stat"><span class="stat-label" id="statLabel1">纯解码速度</span><span class="stat-value" id="statValue1">86 tok/s</span></div>
+              <div class="stat"><span class="stat-label" id="statLabel2">首字延迟 TTFT</span><span class="stat-value" id="statValue2">1.24 s</span></div>
+              <div class="stat"><span class="stat-label" id="statLabel3">KV 缓存保鲜</span><span class="stat-value" id="statValue3">12:41</span></div>
+              <div class="stat"><span class="stat-label" id="statLabel4">缓存命中率</span><span class="stat-value" id="statValue4">93.6%</span></div>
+            </div>
+            <p class="mock-note" id="mockNote">点击左侧图标切换模块示意。监控与面板交互 0 模型 Token 消耗。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="promises" aria-label="核心承诺">
+    <div class="promise"><h2>0 Token 监控</h2><p>实时监控与面板交互不消耗任何模型额度，轮询只在本地发生。</p></div>
+    <div class="promise"><h2>不写你的仓库</h2><p>对业务代码仓库严格只读探测，绝不写入任何缓存文件。</p></div>
+    <div class="promise"><h2>零运行时依赖</h2><p>部署产物没有 node_modules，纯 Node.js 24 原生能力运行。</p></div>
+    <div class="promise"><h2>更新不怕崩</h2><p>直面官方更新实测零损通关，任何异常自动 Fail-Open，支持一键无损还原。</p></div>
+  </section>
+
+  <section class="section" id="modules">
+    <h2 class="section-title">五个模块，各管一摊事</h2>
+    <p class="section-lead">宽屏自动展示左侧图标导航，窄屏自动折叠为顶部切换条；简体中文与 English 免刷新实时切换。</p>
+    <div class="tabs" role="tablist" aria-label="五大核心模块">
+      <button class="tab is-active" role="tab" aria-selected="true" data-tab="m1">上下文监控</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="m2">代码审查</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="m3">生态治理</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="m4">壁纸引擎</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="m5">界面汉化</button>
+    </div>
+
+    <div class="panel is-active" id="m1" role="tabpanel">
+      <div class="panel-grid">
+        <div>
+          <h3>对话为什么变慢，额度花在哪，一眼看清</h3>
+          <p>上下文被什么占满、缓存为什么击穿、跨会话一共花了多少，过去全是黑盒。这个模块把它们摊开给你看。</p>
+          <ul class="feature-list">
+            <li>上下文六维构成透视，已挂载资产点击穿透检视</li>
+            <li>跨会话累计用量看板：今日 / 24 小时 / 7 天 / 30 天 / 全部，人民币与美元一键切换</li>
+            <li>主与子 Agent 实时纯解码 TPS 与 TTFT，异常预警一键跳到出事的步骤</li>
+            <li>Win32 原生 120fps 透明悬浮球与灵动岛式形变迷你条</li>
+            <li>Git 感知跨会话记忆库与三源交接胶囊，换会话不丢上下文</li>
+          </ul>
+        </div>
+        <div class="panel-aside">
+          <p class="aside-label">解决的痛点</p>
+          <p>对话变慢、缓存莫名击穿、上下文被什么占满看不清、跨会话累计消耗没总账。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="m2" role="tabpanel" hidden>
+      <div class="panel-grid">
+        <div>
+          <h3>提交之前，先在本地过一遍安检</h3>
+          <p>硬编码密钥、冲突标记、空异常这类低级错误，不该等到推送之后才发现。审查全程在本地跑，不污染主对话上下文。</p>
+          <ul class="feature-list">
+            <li>零依赖 Git Diff 解析：未提交 / 已暂存 / 最近提交 / 分支对比</li>
+            <li>8 条 L1 毫秒级静态安全与质量预检，只扫新增行，不误报历史代码</li>
+            <li>原生工程门禁探测与手动触发：lint、typecheck、test、ruff、mypy、cargo、go</li>
+            <li>L2 隔离 Subagent 深度审查闭环，勾选发现项一键生成修复指令</li>
+            <li>忽略持久化与 20 份历史报告，随时回看</li>
+          </ul>
+        </div>
+        <div class="panel-aside">
+          <p class="aside-label">解决的痛点</p>
+          <p>提交前漏掉硬编码密钥与冲突标记、手动跑 lint/test 繁琐、AI 审查容易污染主对话上下文。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="m3" role="tabpanel" hidden>
+      <div class="panel-grid">
+        <div>
+          <h3>插件装多了，切场景不用一个个开关</h3>
+          <p>插件和 MCP 越装越多，每次对话都被拖慢。这个模块把整个生效栈摊开，按场景一键切换，还给健康度打分。</p>
+          <ul class="feature-list">
+            <li>Effective Harness 全景栈：工作区、全局、插件、内置四层生效关系一目了然</li>
+            <li>4 支柱连续健康评分：上下文、安全、卫生、完整性</li>
+            <li>离线三合一体检与分层修复闭环，问题在哪、怎么修都写明</li>
+            <li>多信号智能分类与可勾选场景预设，常驻核心插件自动保护</li>
+            <li>不可变快照时间机器，改错了界面或 CLI 一键回滚</li>
+          </ul>
+        </div>
+        <div class="panel-aside">
+          <p class="aside-label">解决的痛点</p>
+          <p>插件与 MCP 装多了拖慢每次对话，切场景要手动逐个开关且容易误关核心插件。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="m4" role="tabpanel" hidden>
+      <div class="panel-grid">
+        <div>
+          <h3>给客户端换上自己的壁纸，不动安装包</h3>
+          <p>默认界面偏素，但重打包客户端风险太大。壁纸引擎零新增侵入点热加载，图库、轮播、参数都在本地。</p>
+          <ul class="feature-list">
+            <li>外置本地壁纸库与 100% 只读文件夹扫描，不改动你的原图</li>
+            <li>轮播池子集与双缓冲淡入淡出，间隔可自定义</li>
+            <li>滑块实时调参：不透明度、模糊、饱和度、遮罩、毛玻璃</li>
+            <li>深色与浅色主题独立绑定壁纸</li>
+            <li>一键秒关，CLI 急救关闭随时可用</li>
+          </ul>
+        </div>
+        <div class="panel-aside">
+          <p class="aside-label">解决的痛点</p>
+          <p>默认界面偏素，想要清爽顺眼的个人壁纸，又不想重打包破坏客户端。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="m5" role="tabpanel" hidden>
+      <div class="panel-grid">
+        <div>
+          <h3>原生界面全英文，高频菜单不用猜</h3>
+          <p>纯 Node.js 流式补丁引擎原位重写资源文件，维护完整性校验；代码块、终端、路径物理免疫，绝不误翻。</p>
+          <ul class="feature-list">
+            <li>739+ 精校内置词条：原生菜单、动态界面与正则模板全覆盖</li>
+            <li>三层词典外置热加载，改词条无需重新打补丁</li>
+            <li>代码块、终端、文件路径物理免疫防误翻</li>
+            <li>真实版本防降级护栏，官方升级覆盖后自动提醒重打</li>
+            <li>一键无损还原纯净原版，随时可用</li>
+          </ul>
+        </div>
+        <div class="panel-aside">
+          <p class="aside-label">解决的痛点</p>
+          <p>原生界面全英文、高频设置与菜单不直观，又担心第三方汉化误翻代码或升级冲突。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-tint" id="verified">
+    <h2 class="section-title">官方更新会不会把它改崩？实测过</h2>
+    <p class="section-lead">在汉化与壁纸全开、悬浮窗运行的真实状态下，不卸载、不预先还原，连续经历 Antigravity 2.35.1 → 2.35.2 → 2.36.0 原地升级，六维验收全部通过。</p>
+    <div class="verify-grid">
+      <div class="verify-item"><h3>升级不锁死</h3><p>官方安装器平滑覆盖并冷启动，无白屏、无文件锁阻塞，升级后只保留唯一健康的进程树。</p></div>
+      <div class="verify-item"><h3>数据零丢失</h3><p>记忆库、调用索引、个人配置、词典与壁纸库升级前后逐项核验，全部无损保留。</p></div>
+      <div class="verify-item"><h3>备份防降级</h3><p>自动识别新版并拦截旧版备份降级，新版补丁与一键还原经字节级验收一致。</p></div>
+      <div class="verify-item"><h3>壁纸免重配</h3><p>重打汉化后原有图库、轮播计划与全部参数自动恢复，无需重新选图。</p></div>
+      <div class="verify-item"><h3>兼容全通</h3><p>Hook、Transcript 与原生数据库开箱即通，健康体检 HEALTHY，结构漂移为 0。</p></div>
+      <div class="verify-item"><h3>测试全过</h3><p>全部插件、MCP、Skills、Rules 与 Hooks 挂载完好，21 个测试文件 86 项自动化测试全部通过。</p></div>
+    </div>
+    <p class="verify-note">即使未来某次大版本改动内部字段，Hook 也会自动 Fail-Open 并熔断，绝不拖慢或卡死主对话；终端运行 <code>ctx doctor --repair</code> 即可无损重建索引。</p>
+  </section>
+
+  <section class="section" id="changelog">
+    <h2 class="section-title"><span data-version>v1.6.1</span> 更新日志</h2>
+    <p class="section-lead">发布于 <span data-date>2026 年 11 月 27 日</span>。完整历史见 <a href="https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases" target="_blank" rel="noopener">GitHub Releases</a>。</p>
+    <ul class="changelog-list">
+      <li><strong>Gemini 默认上下文窗口调整为 512K。</strong>贴合运行时实测约 512K 自动压缩红线，让 75% 警戒线与交接胶囊提醒准确触发；补充 gemini-4-carbon 上限与费率，旧配置自动无损迁移。</li>
+      <li><strong>新增「模型与参数配置」编辑窗口。</strong>双入口直达；窗口预设 256K / 512K / 1.00M 一键切换，可编辑模型上限与自定义前缀，集中调整全部预警阈值、汇率与模型费率。</li>
+      <li><strong>切模型模拟器新增 512K 档位。</strong>启用 UTF-8 与 i18n 前缀树打包优化，单文件 UI 进一步瘦身至 466.6 KiB。</li>
+      <li><strong>验证：</strong>86 / 86 项自动化测试通过；发布包为全明文源码加预编译单文件 UI，零 node_modules。</li>
+    </ul>
+  </section>
+
+  <section class="section section-tint" id="install">
+    <h2 class="section-title">下载与安装</h2>
+    <p class="section-lead">免构建插件包，3 步解压即用，零 npm install。环境要求：Node.js 24 或更高、Git、Google Antigravity。</p>
+    <div class="install-grid">
+      <div class="download-card">
+        <p class="download-name" data-asset-name>context-cache-v1.6.1-plugin.zip</p>
+        <dl class="download-meta">
+          <div><dt>版本</dt><dd data-version>v1.6.1</dd></div>
+          <div><dt>大小</dt><dd data-size>448 KiB</dd></div>
+          <div><dt>发布</dt><dd data-date>2026 年 11 月 27 日</dd></div>
+          <div><dt>许可</dt><dd>MIT 开源</dd></div>
+        </dl>
+        <div class="sha-row">
+          <span class="sha-label">SHA-256</span>
+          <code class="sha-value" data-sha>30c4f20770981d53b7dff35f91473e94ae32b3f056953bd3d0e6a25eb90a7ae0</code>
+          <button class="btn btn-ghost btn-small" data-copy-target="[data-sha]">复制</button>
+        </div>
+        <a class="btn btn-primary btn-large btn-block" data-download href="https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/download/v1.6.1/context-cache-v1.6.1-plugin.zip">下载插件包</a>
+        <p class="download-links">
+          <a data-sha-file href="https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/download/v1.6.1/context-cache-v1.6.1-plugin.zip.sha256">校验文件 .sha256</a>
+          <a href="https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases" target="_blank" rel="noopener">全部版本</a>
+          <a href="https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub" target="_blank" rel="noopener">源代码仓库</a>
+        </p>
+        <p class="download-note" id="releaseFreshness">页面会自动向 GitHub 核对最新版本，按钮始终指向最新发布包。</p>
+      </div>
+
+      <div class="steps">
+        <ol class="step-list">
+          <li>
+            <h3>下载插件包</h3>
+            <p>点左侧按钮下载 zip，全明文源码加预编译单文件 UI，零 node_modules。</p>
+          </li>
+          <li>
+            <h3>解压到插件目录</h3>
+            <p>确保目录结构为 <code>~/.gemini/config/plugins/context-cache/plugin.json</code>。</p>
+            <div class="os-toggle" role="tablist" aria-label="选择操作系统">
+              <button class="os-btn is-active" role="tab" aria-selected="true" data-os="win">Windows</button>
+              <button class="os-btn" role="tab" aria-selected="false" data-os="unix">macOS / Linux</button>
+            </div>
+            <div class="code-block" data-os-panel="win">
+              <pre><code>Expand-Archive -Path .\context-cache-v1.6.1-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force</code></pre>
+              <button class="btn btn-ghost btn-small code-copy" data-copy-code>复制</button>
+            </div>
+            <div class="code-block" data-os-panel="unix" hidden>
+              <pre><code>mkdir -p ~/.gemini/config/plugins
+unzip -o context-cache-v1.6.1-plugin.zip -d ~/.gemini/config/plugins</code></pre>
+              <button class="btn btn-ghost btn-small code-copy" data-copy-code>复制</button>
+            </div>
+          </li>
+          <li>
+            <h3>打开控制台</h3>
+            <p>Antigravity 会自动发现并加载插件，无需重启：左侧边栏点 Antigravity Hub 打开全页控制台；对话右侧边栏的 + 菜单里也能打开紧凑形态；监控页顶栏按钮可呼出独立悬浮窗。</p>
+          </li>
+        </ol>
+        <details class="source-build">
+          <summary>从源码构建（开发者）</summary>
+          <div class="code-block">
+            <pre><code>git clone https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub.git
+cd antigravity-hub
+npm install
+npm test
+npm run deploy</code></pre>
+            <button class="btn btn-ghost btn-small code-copy" data-copy-code>复制</button>
+          </div>
+          <p>开发期依赖只用于打包 UI，绝不进入部署产物；<code>npm run doctor</code> 可做健康体检。</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="risk-box" role="note">
+      <h3>使用前请读：汉化与壁纸的风险提示</h3>
+      <p>客户端界面汉化与本地壁纸共用同一套注入运行时，会修改 Antigravity 官方安装包文件并破坏完整性与数字签名校验，存在触发官方反篡改检测、账号风控或自动更新校验失败的潜在风险。因此这两项功能<strong>默认关闭</strong>，开启前需在弹窗中阅读并手动确认风险承担。控制台自身的简体中文界面不依赖注入，保持关闭不影响上下文监控、代码审查、生态治理与记忆库等全部核心功能。如已应用过补丁，「一键还原原版」始终可用，可随时无损恢复纯净官方客户端。</p>
+    </div>
+  </section>
+
+  <section class="section" id="faq">
+    <h2 class="section-title">常见问题</h2>
+    <div class="faq-list">
+      <details>
+        <summary>它收费吗？</summary>
+        <p>不收费。Antigravity Hub 是 MIT 许可的开源项目，插件包与源代码都在 GitHub 公开，下载、安装、更新都不需要付费。</p>
+      </details>
+      <details>
+        <summary>监控会消耗我的模型额度吗？</summary>
+        <p>不会。实时监控与面板交互 0 模型 Token 消耗：数据来自本地 Transcript 与本地数据库的只读解析，轮询只在本地发生。模型可见的工具只有 5 个精简工具，常驻定义约 0.6K tokens。</p>
+      </details>
+      <details>
+        <summary>它会往我的代码仓库里写文件吗？</summary>
+        <p>不会。对业务仓库只做只读探测 Git 指纹、分支与 HEAD，绝不写入任何缓存文件。记忆库与索引存放在插件自己的数据目录中，SQLite 派生索引随时可删并无损重建。</p>
+      </details>
+      <details>
+        <summary>Antigravity 官方更新后会不会崩？</summary>
+        <p>已实测连续三次官方原地升级零损通关。设计上有五层防破坏机制：零运行时依赖、外置真相源、极薄 Fail-Open Hook、版本防降级护栏与熔断。即使内部字段变化，Hook 也恒定返回空结果并熔断，绝不卡死主对话。</p>
+      </details>
+      <details>
+        <summary>为什么界面里没有额度页？</summary>
+        <p>Antigravity 暂未提供公开额度查询 API，界面默认隐藏额度页。核心代码与扩展口完整保留在源码中，待官方接口开放后可无痛启用。用量统计看板基于本地调用库，不依赖官方接口。</p>
+      </details>
+      <details>
+        <summary>怎么升级、卸载和还原？</summary>
+        <p>升级：下载新版插件包覆盖解压即可，设置维护区也支持手动检查更新与 SHA-256 强校验一键更新，失败自动回滚且不触碰用户数据。卸载：删除插件目录即可。还原：如启用过汉化或壁纸注入，点击「一键还原原版」即可字节级恢复纯净官方客户端。</p>
+      </details>
+      <details>
+        <summary>支持哪些系统？</summary>
+        <p>插件本体跨平台运行；原生悬浮窗为 Windows WebView2 实现，非 Windows 环境自动降级至 Edge 或 Chrome 的应用模式窗口。需要 Node.js 24 或更高版本。</p>
+      </details>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <img src="assets/logo.svg" alt="" width="28" height="28">
+      <span>Antigravity Hub</span>
+    </div>
+    <nav class="footer-nav" aria-label="页脚导航">
+      <a href="https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub" target="_blank" rel="noopener">GitHub 仓库</a>
+      <a href="https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases" target="_blank" rel="noopener">全部版本</a>
+      <a href="https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/issues" target="_blank" rel="noopener">问题反馈</a>
+      <a href="#install">下载安装</a>
+    </nav>
+    <p class="footer-note">MIT 开源许可 · 与 Google 无隶属关系，Antigravity 为其各自所有者的商标 · © <span id="year">2026</span> Horikita-9-Suzune-Max-Ultrafast</p>
+  </div>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>
