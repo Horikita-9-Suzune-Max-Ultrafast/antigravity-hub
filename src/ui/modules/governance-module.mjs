@@ -77,7 +77,8 @@ export function createGovernanceModule({
   const t = (key, vars = null) => (typeof tr === 'function' ? tr(key, vars) : key);
   const isEn = () => (typeof getUiLang === 'function' ? getUiLang() === 'en' : false);
   const state = {
-    activeSubTab: 'overview', // 'overview' | 'extensions' | 'harness' | 'profiles'
+    activeSubTab: 'overview', // 'overview' | 'assets' | 'profiles'
+    assetsSubView: 'extensions', // 'extensions' | 'harness'
     loaded: false,
     busy: false,
     overview: null,
@@ -93,11 +94,32 @@ export function createGovernanceModule({
 
   function positionSubNav() {
     positionIndicator('govSegNav', 'govSegIndicator');
+    if (state.activeSubTab === 'assets') {
+      positionIndicator('govAssetsSubNav', 'govAssetsSubIndicator');
+    }
+  }
+
+  function setAssetsView(view) {
+    const valid = ['extensions', 'harness'];
+    const next = valid.includes(view) ? view : 'extensions';
+    state.assetsSubView = next;
+    valid.forEach((v) => {
+      const panel = byId(`gov-panel-${v}`);
+      if (panel) panel.classList.toggle('hidden', v !== next);
+      const btn = document.querySelector(`#govAssetsSubNav [data-gov-assets-view="${v}"]`);
+      if (btn) btn.dataset.active = String(v === next);
+    });
+    requestAnimationFrame(() => positionIndicator('govAssetsSubNav', 'govAssetsSubIndicator'));
   }
 
   function setSubTab(tab) {
-    const valid = ['overview', 'extensions', 'harness', 'profiles'];
-    const next = valid.includes(tab) ? tab : 'overview';
+    let targetTab = tab;
+    if (tab === 'extensions' || tab === 'harness') {
+      targetTab = 'assets';
+      state.assetsSubView = tab;
+    }
+    const valid = ['overview', 'assets', 'profiles'];
+    const next = valid.includes(targetTab) ? targetTab : 'overview';
     state.activeSubTab = next;
     valid.forEach((t) => {
       const panel = byId(`gov-panel-${t}`);
@@ -105,6 +127,9 @@ export function createGovernanceModule({
       const btn = document.querySelector(`#govSegNav [data-gov-tab="${t}"]`);
       if (btn) btn.dataset.active = String(t === next);
     });
+    if (next === 'assets') {
+      setAssetsView(state.assetsSubView);
+    }
     requestAnimationFrame(positionSubNav);
   }
 
@@ -1184,6 +1209,9 @@ export function createGovernanceModule({
   function init() {
     document.querySelectorAll('#govSegNav [data-gov-tab]').forEach((btn) => {
       btn.addEventListener('click', () => setSubTab(btn.dataset.govTab));
+    });
+    document.querySelectorAll('#govAssetsSubNav [data-gov-assets-view]').forEach((btn) => {
+      btn.addEventListener('click', () => setAssetsView(btn.dataset.govAssetsView));
     });
 
     byId('govRefreshBtn')?.addEventListener('click', () => void loadOverview(true));

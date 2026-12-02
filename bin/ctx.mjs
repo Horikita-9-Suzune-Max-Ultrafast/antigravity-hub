@@ -2,7 +2,8 @@
 import fs from 'node:fs';
 import { buildCompactBrief, saveMemory, searchMemories } from '../src/core/vault.mjs';
 import { getTelemetryReport } from '../src/core/telemetry.mjs';
-import { getQuotaSnapshot } from '../src/core/quota.mjs';
+import { loadConfig, saveConfig } from '../src/core/config.mjs';
+import { MODULE_REGISTRY, OPTIONAL_MODULE_IDS, isModuleEnabled } from '../src/core/module-registry.mjs';
 import { runDoctor, repairLocalState, exportBackup } from '../src/core/doctor.mjs';
 import {
   getI18nStatus,
@@ -129,13 +130,46 @@ async function main() {
       print(rep, lines.join('\n'));
       break;
     }
-    case 'quota': {
-      const q = getQuotaSnapshot({}, opts);
-      const lines = q.groups.map(
-        (g) => `${g.name}: Weekly ${g.weeklyPct}% (${g.weeklyHrs}h) | 5h ${g.h5Pct == null ? 'N/A' : g.h5Pct + '%'} | Local 7d ${g.localTokens7d}`
-      );
-      print(q, lines.join('\n'));
-      break;
+    case 'modules': {
+      const sub = rest[0] || 'status';
+      if (sub === 'status') {
+        const cfg = loadConfig(opts);
+        const list = MODULE_REGISTRY.map((m) => ({
+          id: m.id,
+          tier: m.tier,
+          locked: m.locked,
+          enabled: isModuleEnabled(cfg, m.id),
+        }));
+        const lines = list.map(
+          (m) => `  ${m.id.padEnd(12)} [${m.tier.padEnd(9)}] ${m.enabled ? 'ON ' : 'OFF'}${m.locked ? ' (core)' : ''}`
+        );
+        print({ modules: list, config: cfg.modules }, `Antigravity Hub Modules:\n${lines.join('\n')}`);
+        break;
+      }
+      if (sub === 'enable' || sub === 'disable') {
+        const target = rest[1];
+        if (!OPTIONAL_MODULE_IDS.includes(target)) {
+          console.error(`Unknown or locked module "${target || ''}". Toggleable modules: ${OPTIONAL_MODULE_IDS.join(', ')}`);
+          process.exit(1);
+        }
+        const enable = sub === 'enable';
+        if (target === 'clientMods' && enable && !flags['accept-risk']) {
+          console.error('Enabling clientMods modifies app.asar and carries integrity/account risk. Re-run with --accept-risk to confirm.');
+          process.exit(1);
+        }
+        const patch = { modules: { [target]: enable } };
+        if (target === 'clientMods' && enable) {
+          patch.clientMods = { riskAcknowledgedAt: new Date().toISOString() };
+        }
+        const next = saveConfig(patch, opts);
+        print(
+          { ok: true, module: target, enabled: next.modules[target], modules: next.modules },
+          `Module "${target}" is now ${next.modules[target] ? 'ENABLED' : 'DISABLED'}.`
+        );
+        break;
+      }
+      console.error('Usage: ctx modules <status|enable <id>|disable <id>> [--accept-risk] [--json]');
+      process.exit(1);
     }
     case 'doctor': {
       if (flags['resync-telemetry']) opts.resyncTelemetry = true;
@@ -385,7 +419,7 @@ Commands:
   save      --title <text> --summary <text> [--kind <kind>] [--tags a,b]
   search    <query> [--kind <kind>] [--json]
   calls     [--session <id>] [--agent main|sub] [--drops] [--json]
-  quota     [--json]
+  modules   <status|enable <id>|disable <id>> [--accept-risk] [--json]
   doctor    [--repair] [--resync-telemetry] [--json]
   export    [--json]
   review    <scan|gates|save|list> [--scope ...] [--base <ref>] [--run <id>] [--stdin|--file <path>] [--history] [--project <dir>] [--json]

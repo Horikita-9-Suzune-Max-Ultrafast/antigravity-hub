@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getPluginDeployDir } from '../src/core/paths.mjs';
-import { buildUi } from '../src/ui/build-ui.mjs';
+import { buildUi, buildStepsUi } from '../src/ui/build-ui.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,9 +38,12 @@ export async function deployPlugin(options = {}) {
   const targetDir = path.resolve(options.targetDir || getPluginDeployDir(options));
   const pkg = JSON.parse(fs.readFileSync(path.join(SOURCE_ROOT, 'package.json'), 'utf8'));
 
-  // 1. Build self-contained single-file MCP App UI
+  // 1. Build self-contained single-file MCP App UIs
   const uiRes = await buildUi({
     outPath: path.join(SOURCE_ROOT, 'dist', 'dashboard.html'),
+  });
+  const stepsUiRes = await buildStepsUi({
+    outPath: path.join(SOURCE_ROOT, 'dist', 'steps.html'),
   });
 
   // 2. Ensure target directory exists and never contains node_modules
@@ -95,12 +98,15 @@ export async function deployPlugin(options = {}) {
     targetDir
   );
 
-  // 5. Copy compiled single-file dashboard.html
+  // 5. Copy compiled single-file dashboard.html & steps.html
   const destUiDir = path.join(targetDir, 'dist');
   fs.mkdirSync(destUiDir, { recursive: true });
   const destUiPath = path.join(destUiDir, 'dashboard.html');
   fs.copyFileSync(uiRes.outPath, destUiPath);
   manifestFiles['dist/dashboard.html'] = sha256File(destUiPath);
+  const destStepsUiPath = path.join(destUiDir, 'steps.html');
+  fs.copyFileSync(stepsUiRes.outPath, destStepsUiPath);
+  manifestFiles['dist/steps.html'] = sha256File(destStepsUiPath);
 
   // 6. Write minimal package.json with "type": "module" and ZERO dependencies
   const runtimePkg = {

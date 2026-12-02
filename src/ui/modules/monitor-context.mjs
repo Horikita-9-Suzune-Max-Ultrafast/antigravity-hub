@@ -5,6 +5,7 @@
  */
 
 import { esc, fmtK, animateNumber, pulseEl, pulseTargetEl } from '../core/dom.mjs';
+import { isModuleEnabled } from '../../core/module-registry.mjs';
 import { renderIcon, computeBrandHealthState } from '../components/icons.mjs';
 import { renderModelSimSelect } from '../components/custom-select.mjs';
 
@@ -32,6 +33,8 @@ export function createMonitorContextModule({
   let kvCountdownTimer = null;
   let lastKvSig = '';
   let lastAlertsSig = '';
+  let lastStepsSig = '';
+  let stepsCollapsed = false;
   let lastBreakdownSig = '';
   let lastDeferredSig = '';
   let lastInventorySig = '';
@@ -222,10 +225,101 @@ export function createMonitorContextModule({
     out.style.color = simPct >= 95 ? 'var(--error)' : simPct >= warnPct ? 'var(--warning)' : 'var(--success)';
   }
 
+  function formatStepsElapsed(startedAtMs, updatedAtMs) {
+    if (!startedAtMs) return '';
+    const end = updatedAtMs && updatedAtMs >= startedAtMs ? updatedAtMs : Date.now();
+    const sec = Math.max(0, Math.floor((end - startedAtMs) / 1000));
+    if (sec < 60) return `${sec}s`;
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min}m`;
+    const h = Math.floor(min / 60);
+    const remM = min % 60;
+    return remM > 0 ? `${h}h ${remM}m` : `${h}h`;
+  }
+
+  function renderStepStatusIcon(status) {
+    if (status === 'done') {
+      return '<svg class="step-ico step-ico-done" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M5.4 8.2l1.8 1.8 3.5-3.8"/></svg>';
+    }
+    if (status === 'in_progress') {
+      return '<svg class="step-ico step-ico-active" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4" width="2.4" height="8" rx="0.8"/><rect x="9.1" y="4" width="2.4" height="8" rx="0.8"/></svg>';
+    }
+    if (status === 'failed') {
+      return '<svg class="step-ico step-ico-failed" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4"/></svg>';
+    }
+    if (status === 'skipped') {
+      return '<svg class="step-ico step-ico-skipped" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M5.5 8h5"/></svg>';
+    }
+    return '<svg class="step-ico step-ico-pending" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/></svg>';
+  }
+
+  function renderStepsCard(ctx) {
+    const card = document.getElementById('ctxStepsCard');
+    if (!card) return;
+    const tracker = ctx?.stepsTracker;
+    const steps = Array.isArray(tracker?.steps) ? tracker.steps : [];
+    const focus = String(tracker?.focus || '').trim();
+    const visible = steps.length > 0 || Boolean(focus);
+    card.classList.toggle('hidden', !visible);
+    if (!visible) {
+      lastStepsSig = '';
+      return;
+    }
+
+    const doneCount = Number(tracker?.doneCount) || 0;
+    const totalCount = steps.length;
+    const elapsed = formatStepsElapsed(Number(tracker?.startedAtMs) || 0, Number(tracker?.updatedAtMs) || 0);
+    const sig = `${stepsCollapsed ? 1 : 0}|${doneCount}/${totalCount}|${elapsed}|${focus}|${steps.map((s) => `${s.status}:${s.title}`).join('\u001f')}`;
+    if (sig === lastStepsSig) return;
+    lastStepsSig = sig;
+
+    const toggleBtn = document.getElementById('ctxStepsToggle');
+    const bodyEl = document.getElementById('ctxStepsBody');
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-expanded', String(!stepsCollapsed));
+      toggleBtn.dataset.open = String(!stepsCollapsed);
+    }
+    if (bodyEl) bodyEl.classList.toggle('hidden', stepsCollapsed);
+
+    const summaryEl = document.getElementById('ctxStepsSummary');
+    if (summaryEl) {
+      summaryEl.textContent = totalCount > 0 ? `${doneCount}/${totalCount} steps` : 'Live Focus';
+    }
+    const elapsedEl = document.getElementById('ctxStepsElapsed');
+    if (elapsedEl) {
+      elapsedEl.textContent = elapsed;
+      elapsedEl.classList.toggle('hidden', !elapsed);
+    }
+    const arcEl = document.getElementById('ctxStepsRingArc');
+    if (arcEl) {
+      const circ = 50.27;
+      const ratio = totalCount > 0 ? Math.max(0, Math.min(1, doneCount / totalCount)) : 0;
+      arcEl.style.strokeDashoffset = (circ * (1 - ratio)).toFixed(2);
+      arcEl.dataset.complete = String(totalCount > 0 && doneCount >= totalCount);
+    }
+
+    const focusEl = document.getElementById('ctxStepsFocus');
+    if (focusEl) {
+      const showFocus = Boolean(focus) && (totalCount === 0 || doneCount < totalCount);
+      focusEl.textContent = showFocus ? focus : '';
+      focusEl.classList.toggle('hidden', !showFocus);
+    }
+
+    const listEl = document.getElementById('ctxStepsList');
+    if (listEl) {
+      listEl.innerHTML = steps
+        .map(
+          (item) => `<li class="step-row" data-status="${esc(item.status)}">${renderStepStatusIcon(item.status)}<span class="step-title">${esc(item.title)}</span></li>`
+        )
+        .join('');
+    }
+  }
+
   function renderContext(animated = false) {
     const ctx = state.contextData;
     if (!ctx) return;
     const lang = getUiLang();
+    renderStepsCard(ctx);
 
     const gitPill = document.getElementById('gitBadgePill');
     const gitBranchEl = document.getElementById('gitBranchLabel');
@@ -431,6 +525,25 @@ export function createMonitorContextModule({
     }
 
     const inventories = ctx.inventories || [];
+    const totalAssetsCount = inventories.reduce((sum, inv) => sum + (inv.items?.length || 0), 0);
+    const invSummaryEl = document.getElementById('inventorySummaryBadge');
+    if (invSummaryEl) {
+      invSummaryEl.textContent = String(totalAssetsCount);
+    }
+    const invGoGovBtn = document.getElementById('inventoryGoGovBtn');
+    if (invGoGovBtn) {
+      invGoGovBtn.classList.toggle('hidden', !isModuleEnabled(state.config, 'governance'));
+    }
+    const invToggleBtn = document.getElementById('inventoryCollapseBtn');
+    const invBody = document.getElementById('inventoryBody');
+    const cardOpen = Boolean(state.assetsCardOpen);
+    if (invToggleBtn) {
+      invToggleBtn.dataset.open = String(cardOpen);
+      invToggleBtn.setAttribute('aria-expanded', String(cardOpen));
+    }
+    if (invBody) {
+      invBody.dataset.open = String(cardOpen);
+    }
     const invSig = `${lang}|${state.openAccIdx}|${inventories.map((inv) => `${inv.id || inv.title}:${inv.count}:${(inv.items || []).map((it) => `${it.name}:${it.meta}:${it.size}`).join(',')}`).join('\u001f')}`;
     if (invSig !== lastInventorySig) {
       lastInventorySig = invSig;
@@ -674,6 +787,14 @@ export function createMonitorContextModule({
       const mcpIdx = invs.findIndex((g) => g.id === 'mcp_servers');
       if (mcpIdx >= 0 && (invs[mcpIdx].items?.length || 0) > 0) {
         switchTab('context');
+        state.assetsCardOpen = true;
+        const invToggle = document.getElementById('inventoryCollapseBtn');
+        const invBody = document.getElementById('inventoryBody');
+        if (invToggle) {
+          invToggle.dataset.open = 'true';
+          invToggle.setAttribute('aria-expanded', 'true');
+        }
+        if (invBody) invBody.dataset.open = 'true';
         state.openAccIdx = mcpIdx;
         document.querySelectorAll('#inventoryList .acc-trigger').forEach((b, i) => {
           b.dataset.open = String(i === state.openAccIdx);
@@ -684,8 +805,8 @@ export function createMonitorContextModule({
         requestAnimationFrame(() => {
           pulseTargetEl(document.getElementById('inventoryCard') || document.getElementById('inventoryList'));
         });
-      } else {
-        switchModule('governance', 'extensions');
+      } else if (isModuleEnabled(state.config, 'governance')) {
+        switchModule('governance', 'assets');
       }
       return;
     }
@@ -760,9 +881,38 @@ export function createMonitorContextModule({
       })();
     });
 
+    document.getElementById('ctxStepsToggle')?.addEventListener('click', () => {
+      stepsCollapsed = !stepsCollapsed;
+      lastStepsSig = '';
+      renderStepsCard(state.contextData);
+    });
+
+    document.getElementById('inventoryCollapseBtn')?.addEventListener('click', () => {
+      state.assetsCardOpen = !state.assetsCardOpen;
+      const btn = document.getElementById('inventoryCollapseBtn');
+      const body = document.getElementById('inventoryBody');
+      if (btn) {
+        btn.dataset.open = String(state.assetsCardOpen);
+        btn.setAttribute('aria-expanded', String(state.assetsCardOpen));
+      }
+      if (body) body.dataset.open = String(state.assetsCardOpen);
+    });
+
+    document.getElementById('inventoryGoGovBtn')?.addEventListener('click', () => {
+      if (isModuleEnabled(state.config, 'governance')) {
+        switchModule('governance', 'assets');
+      } else {
+        showToast(tr('toast.moduleDisabledHint', { name: tr('nav.governanceTitle') }));
+      }
+    });
+
     document.getElementById('assetGoGovBtn')?.addEventListener('click', () => {
       const srvName = state.inspectedAsset?.name || '';
       closeModal('assetInspectorModal');
+      if (!isModuleEnabled(state.config, 'governance')) {
+        showToast(tr('toast.moduleDisabledHint', { name: tr('nav.governanceTitle') }));
+        return;
+      }
       switchModule('governance', 'extensions');
       if (srvName) {
         requestAnimationFrame(() => {
@@ -779,6 +929,7 @@ export function createMonitorContextModule({
   function resetCache() {
     lastKvSig = '';
     lastAlertsSig = '';
+    lastStepsSig = '';
     lastBreakdownSig = '';
     lastDeferredSig = '';
     lastInventorySig = '';

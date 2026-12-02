@@ -722,6 +722,7 @@ export function createAppearanceModule({
     byId('appRefreshBtn')?.addEventListener('click', () => void loadStatus(true));
     byId('appSettingsBtn')?.addEventListener('click', () => onOpenSettings?.());
     byId('appGoPatchBtn')?.addEventListener('click', () => onGoI18nPatch?.());
+    byId('appGoRuntimePatchBtn')?.addEventListener('click', () => onGoI18nPatch?.());
 
     byId('appMasterSwitch')?.addEventListener('click', () => {
       const s = state.data?.state || {};

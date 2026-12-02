@@ -127,7 +127,7 @@ export function pulseTargetEl(el) {
 }
 
 /**
- * GPU-composited segmented indicator positioning (translateX + scaleX, zero width transition).
+ * Segmented indicator positioning (GPU translateX transition, crisp non-scaled width).
  */
 export function positionIndicator(navId, indId) {
   if (typeof document === 'undefined') return;
@@ -138,14 +138,8 @@ export function positionIndicator(navId, indId) {
   if (!active || active.offsetWidth === 0) return;
   const w = active.offsetWidth;
   const left = active.offsetLeft;
-  let baseW = Number(ind.dataset.baseWidth) || 0;
-  if (!baseW) {
-    baseW = w;
-    ind.dataset.baseWidth = String(baseW);
-    ind.style.width = `${baseW}px`;
-  }
-  const scaleX = baseW > 0 ? w / baseW : 1;
-  ind.style.transform = `translateX(${left}px) scaleX(${scaleX.toFixed(4)})`;
+  ind.style.width = `${w}px`;
+  ind.style.transform = `translateX(${left}px)`;
 }
 
 export function measureTextPx(text, fontSpec) {

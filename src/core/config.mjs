@@ -2,13 +2,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getDataPaths } from './paths.mjs';
 import { atomicWriteJsonObj, createLruCache, withFileLockSync } from './fs-utils.mjs';
+import {
+  CONSOLE_MODULES,
+  DEFAULT_MODULE_STATES,
+  OPTIONAL_MODULE_IDS,
+  resolveModuleTarget,
+  isModuleEnabled,
+} from './module-registry.mjs';
 
 export const VALID_POLL_INTERVALS = [3, 5, 10, 30, 60, 0];
 export const VALID_UI_LANGUAGES = ['zh-CN', 'en'];
 export const VALID_CURRENCIES = ['CNY', 'USD'];
 export const VALID_MINI_BAR_MODULES = ['context', 'cache', 'kv', 'tps', 'model'];
 export const VALID_MINI_BAR_PRESETS = ['full', 'wide', 'standard', 'compact', 'minimal', 'custom'];
-export const VALID_CONSOLE_MODULES = ['monitor', 'review', 'governance', 'appearance', 'i18n'];
+export const VALID_CONSOLE_MODULES = [...CONSOLE_MODULES];
 export const VALID_WINDOW_MODES = ['console', 'minibar', 'orb'];
 
 const CNY_TIMEZONE_RE = /^Asia\/(Shanghai|Chongqing|Harbin|Urumqi|Hong_Kong|Macau|Taipei)/i;
@@ -25,12 +32,18 @@ export function detectDefaultCurrency() {
 const configReadCache = createLruCache(16);
 
 export const DEFAULT_CONFIG = {
-  version: 2,
+  version: 3,
   uiLanguage: 'zh-CN',
   currency: detectDefaultCurrency(),
   cnyPerUsd: 7.2,
   pollIntervalSec: 5,
   auxAutoOpen: true,
+  modules: {
+    ...DEFAULT_MODULE_STATES,
+  },
+  clientMods: {
+    riskAcknowledgedAt: null,
+  },
   popout: {
     enabled: false,
     autoLaunchOnStartup: true,
@@ -52,7 +65,7 @@ export const DEFAULT_CONFIG = {
     enabled: true,
   },
   console: {
-    defaultModule: 'monitor', // 'monitor' | 'i18n'
+    defaultModule: 'monitor', // 'monitor' | 'review' | 'governance' | 'clientMods'
   },
   i18n: {
     enabled: false,
@@ -119,39 +132,6 @@ export const DEFAULT_CONFIG = {
     'o3': { input: 2.0, cacheRead: 0.5, output: 8.0 },
     default: { input: 2.0, cacheRead: 0.2, output: 10.0 },
   },
-  quotaGroups: [
-    {
-      id: 'gemini',
-      name: 'Gemini 模型',
-      desc: 'Gemini 4 Neon / Pro / Flash',
-      includePattern: 'gemini',
-      excludePattern: 'argon',
-      has5hWindow: true,
-      defaultWeeklyBudgetTokens: 15000000,
-      default5hBudgetTokens: 2500000,
-    },
-    {
-      id: 'claude_gpt',
-      name: 'Claude 与 GPT 模型',
-      desc: 'Claude Sonnet / Opus / GPT',
-      includePattern: 'claude|gpt|o1|o3|o4',
-      excludePattern: '',
-      has5hWindow: true,
-      defaultWeeklyBudgetTokens: 8000000,
-      default5hBudgetTokens: 1500000,
-    },
-    {
-      id: 'argon',
-      name: 'Gemini 4 Argon',
-      desc: '深度推理独立配额池',
-      includePattern: 'argon',
-      excludePattern: '',
-      has5hWindow: false,
-      defaultWeeklyBudgetTokens: 4000000,
-      default5hBudgetTokens: 0,
-    },
-  ],
-  quotaCalibrations: {},
 };
 
 const UNSAFE_MERGE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -240,9 +220,15 @@ function deepMerge(base, patch) {
 /**
  * Clamp user-edited config fields into safe, valid bounds.
  */
-export function sanitizeConfig(cfg) {
-  const isV1Migration = Boolean(cfg && typeof cfg === 'object' && !Array.isArray(cfg) && Number(cfg.version) === 1);
+export function sanitizeConfig(cfg, migrationHints = null) {
+  const hasRawObj = Boolean(cfg && typeof cfg === 'object' && !Array.isArray(cfg));
+  const rawVersion = hasRawObj ? Number(cfg.version) : DEFAULT_CONFIG.version;
+  const isV1Migration = hasRawObj && rawVersion === 1;
+  const isLegacyModulesMigration =
+    hasRawObj && (rawVersion < 3 || !cfg.modules || typeof cfg.modules !== 'object' || Array.isArray(cfg.modules));
   const out = deepMerge(DEFAULT_CONFIG, cfg);
+  delete out.quotaGroups;
+  delete out.quotaCalibrations;
   out.version = DEFAULT_CONFIG.version;
   if (typeof out.uiLanguage === 'string') {
     const trimmedLang = out.uiLanguage.trim();
@@ -352,14 +338,40 @@ export function sanitizeConfig(cfg) {
   out.modelLimits = sanitizeModelLimits(out.modelLimits, isV1Migration);
   out.pricing = sanitizePricing(out.pricing);
 
-  if (!VALID_CONSOLE_MODULES.includes(out.console?.defaultModule)) {
-    out.console = { defaultModule: 'monitor' };
+  const rawModules = out.modules && typeof out.modules === 'object' && !Array.isArray(out.modules) ? out.modules : {};
+  const nextModules = {};
+  for (const modId of OPTIONAL_MODULE_IDS) {
+    nextModules[modId] =
+      rawModules[modId] === undefined ? Boolean(DEFAULT_MODULE_STATES[modId]) : Boolean(rawModules[modId]);
   }
-  out.i18n.enabled = Boolean(out.i18n.enabled);
-  out.i18n.riskAcknowledgedAt =
+  if (isLegacyModulesMigration) {
+    const legacyI18nOn = Boolean(hasRawObj && cfg.i18n?.enabled);
+    const legacyAppOn = Boolean(migrationHints?.appearanceEnabled);
+    if (legacyI18nOn || legacyAppOn) {
+      nextModules.clientMods = true;
+    }
+  }
+  out.modules = nextModules;
+
+  const rawClientModsAck =
+    typeof out.clientMods?.riskAcknowledgedAt === 'string' && Number.isFinite(Date.parse(out.clientMods.riskAcknowledgedAt))
+      ? out.clientMods.riskAcknowledgedAt.trim().slice(0, 64)
+      : null;
+  const rawI18nAck =
     typeof out.i18n.riskAcknowledgedAt === 'string' && Number.isFinite(Date.parse(out.i18n.riskAcknowledgedAt))
       ? out.i18n.riskAcknowledgedAt.trim().slice(0, 64)
       : null;
+  const unifiedRiskAck = rawClientModsAck || rawI18nAck || null;
+  out.clientMods = {
+    riskAcknowledgedAt: unifiedRiskAck,
+  };
+
+  const resolvedDefaultMod = resolveModuleTarget(out.console?.defaultModule).module;
+  out.console = {
+    defaultModule: isModuleEnabled(out, resolvedDefaultMod) ? resolvedDefaultMod : 'monitor',
+  };
+  out.i18n.enabled = Boolean(out.i18n.enabled);
+  out.i18n.riskAcknowledgedAt = unifiedRiskAck;
   out.i18n.installDirOverride = typeof out.i18n.installDirOverride === 'string' ? out.i18n.installDirOverride.trim() : '';
   out.i18n.updateReminderEnabled = out.i18n.updateReminderEnabled === undefined ? true : Boolean(out.i18n.updateReminderEnabled);
   out.i18n.menuLocalizationEnabled = out.i18n.menuLocalizationEnabled === undefined ? true : Boolean(out.i18n.menuLocalizationEnabled);
@@ -383,6 +395,17 @@ export function sanitizeConfig(cfg) {
   return out;
 }
 
+function detectLegacyAppearanceEnabled(options = {}) {
+  try {
+    const { appearanceStateFile } = getDataPaths(options);
+    if (!fs.existsSync(appearanceStateFile)) return false;
+    const raw = JSON.parse(fs.readFileSync(appearanceStateFile, 'utf8'));
+    return Boolean(raw && typeof raw === 'object' && raw.enabled === true);
+  } catch {
+    return false;
+  }
+}
+
 export function loadConfig(options = {}) {
   const { configFile } = getDataPaths(options);
   const resolved = path.resolve(configFile);
@@ -393,7 +416,9 @@ export function loadConfig(options = {}) {
       return structuredClone(cached.value);
     }
     const raw = JSON.parse(fs.readFileSync(resolved, 'utf8'));
-    const sanitized = sanitizeConfig(raw);
+    const needsMigration = !raw || Number(raw.version) < 3 || !raw.modules;
+    const migrationHints = needsMigration ? { appearanceEnabled: detectLegacyAppearanceEnabled(options) } : null;
+    const sanitized = sanitizeConfig(raw, migrationHints);
     configReadCache.set(resolved, { mtimeMs: st.mtimeMs, size: st.size, value: sanitized });
     return structuredClone(sanitized);
   } catch {

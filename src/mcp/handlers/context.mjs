@@ -1,4 +1,5 @@
-import { loadConfig, VALID_CONSOLE_MODULES } from '../../core/config.mjs';
+import { loadConfig } from '../../core/config.mjs';
+import { resolveModuleTarget, isModuleEnabled } from '../../core/module-registry.mjs';
 import { inspectContext, previewContextAsset } from '../../core/context-inspector.mjs';
 import { recordActiveSession, resolveTargetSession, getSessionProjectDir } from '../../core/session-tracker.mjs';
 import { listConversations } from '../../core/transcript-parser.mjs';
@@ -34,16 +35,23 @@ export function handleOpenMonitor(args, { meta, projectDir, options, popout, inv
     options
   );
   const config = loadConfig(options);
-  const requestedTab = args.tab === 'quota' ? 'context' : args.tab || 'context';
-  const requestedModule = VALID_CONSOLE_MODULES.includes(args.module)
-    ? args.module
-    : config.console?.defaultModule || 'monitor';
+  const rawTab = args.tab === 'quota' ? 'context' : args.tab || null;
+  const resolved = args.module
+    ? resolveModuleTarget(args.module, rawTab)
+    : resolveModuleTarget(config.console?.defaultModule || 'monitor', rawTab);
+  const targetEnabled = isModuleEnabled(config, resolved.module);
+  const initialModule = targetEnabled ? resolved.module : 'monitor';
+  const initialSubTab = targetEnabled ? resolved.subTab : null;
+  const initialTab = initialModule === 'monitor' ? (rawTab || 'context') : (initialSubTab || 'context');
   const summaryText =
     `Antigravity Hub 已就绪：当前上下文 ${ctx.usedPercent}% (${Math.round(ctx.usedTokens / 1000)}K/${Math.round(ctx.limitTokens / 1000)}K)` +
     `，缓存命中 ${ctx.latestCacheHitRate.toFixed(1)}%，均速 ${ctx.avgTps.toFixed(1)} tok/s，预警 ${ctx.alerts.length} 项。`;
   return toolOk(summaryText, {
-    initialModule: requestedModule,
-    initialTab: requestedTab,
+    initialModule,
+    initialSubTab,
+    initialTab,
+    disabledRequestedModule: targetEnabled ? null : resolved.module,
+    fromLegacyAlias: resolved.fromLegacyAlias,
     explicitConversationId: Boolean(explicitConvId),
     context: ctx,
     config,

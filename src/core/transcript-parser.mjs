@@ -278,6 +278,50 @@ export function parseTranscriptIncremental(filePath, byteOffset = 0) {
   };
 }
 
+const VALID_STEP_STATUSES = new Set(['pending', 'in_progress', 'done', 'skipped', 'failed']);
+
+function unwrapJsonString(val) {
+  if (typeof val !== 'string') return val;
+  const trimmed = val.trim();
+  if (!trimmed) return '';
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || trimmed.startsWith('[') || trimmed.startsWith('{')) {
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      return trimmed;
+    }
+  }
+  return trimmed;
+}
+
+function parseStepsPayload(rawSteps) {
+  let parsed = unwrapJsonString(rawSteps);
+  if (typeof parsed === 'string') parsed = unwrapJsonString(parsed);
+  if (!Array.isArray(parsed)) return null;
+  const items = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object') continue;
+    const title = String(item.title ?? '').trim();
+    if (!title) continue;
+    const rawStatus = String(item.status ?? 'pending').trim().toLowerCase();
+    const status = VALID_STEP_STATUSES.has(rawStatus) ? rawStatus : 'pending';
+    items.push({ title, status });
+  }
+  return items;
+}
+
+function parseFocusPayload(rawFocus) {
+  let parsed = unwrapJsonString(rawFocus);
+  if (typeof parsed === 'string') {
+    const trimmed = parsed.trim();
+    if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
+      return trimmed.slice(1, -1).trim();
+    }
+    return trimmed;
+  }
+  return parsed == null ? '' : String(parsed).trim();
+}
+
 function createEmptyAccumulator() {
   return {
     msgRawTokens: 0,
@@ -293,6 +337,14 @@ function createEmptyAccumulator() {
       _touchedFileSet: new Set(),
     },
     subagentIdsByParent: new Map(),
+    stepsTracker: {
+      steps: [],
+      focus: '',
+      startedAtMs: 0,
+      updatedAtMs: 0,
+      updateCount: 0,
+      stepIndex: -1,
+    },
   };
 }
 
@@ -346,6 +398,25 @@ function accumulateStepsIntoAcc(acc, deltaSteps) {
               mb._touchedFileSet.add(base);
               if (mb.touchedFiles.length < 8) mb.touchedFiles.push(base);
             }
+          }
+        } else if (name === 'update_steps') {
+          const parsedSteps = parseStepsPayload(tc?.args?.steps);
+          if (parsedSteps) {
+            const ts = s.tsMs || 0;
+            if (!acc.stepsTracker.startedAtMs && ts > 0) {
+              acc.stepsTracker.startedAtMs = ts;
+            }
+            acc.stepsTracker.steps = parsedSteps;
+            if (ts > 0) acc.stepsTracker.updatedAtMs = ts;
+            acc.stepsTracker.updateCount += 1;
+            acc.stepsTracker.stepIndex = s.stepIndex;
+          }
+        } else if (name === 'update_focus') {
+          const focusText = parseFocusPayload(tc?.args?.focus);
+          if (focusText) {
+            acc.stepsTracker.focus = focusText;
+            const ts = s.tsMs || 0;
+            if (ts > acc.stepsTracker.updatedAtMs) acc.stepsTracker.updatedAtMs = ts;
           }
         }
       }
@@ -428,6 +499,7 @@ export function getTranscriptAnalysis(filePath, statOverride = null) {
       loadedSkillPaths: entry.acc.loadedSkillPaths,
       latestPlanner: entry.acc.latestPlanner,
       metaBase: entry.acc.metaBase,
+      stepsTracker: entry.acc.stepsTracker,
     },
   };
 }

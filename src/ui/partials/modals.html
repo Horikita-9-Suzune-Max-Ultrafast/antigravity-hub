@@ -1,0 +1,497 @@
+  <!-- 模态框 1：交接胶囊（固定高度双视图） -->
+  <div id="capsuleModal" class="modal-backdrop" data-open="false">
+    <div class="modal-card wide p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-base font-semibold" data-i18n="monitor.capsule.title">交接胶囊</span>
+        <button type="button" data-close-modal="capsuleModal" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="seg-nav" id="capsuleModeNav">
+            <div class="seg-indicator" id="capsuleModeIndicator"></div>
+            <button type="button" class="seg-tab" data-cmode="human" data-active="true" data-i18n="monitor.capsule.tabHuman">易读视图</button>
+            <button type="button" class="seg-tab" data-cmode="agent" data-active="false" data-i18n="monitor.capsule.tabAgent">Agent 原文</button>
+          </div>
+          <div class="capsule-budget-seg" id="capsuleBudgetNav" role="radiogroup" aria-label="预算档位">
+            <button type="button" class="capsule-budget-btn mono-num" data-cap-budget="compact" data-active="false" data-i18n="monitor.capsule.budgetCompact">紧凑 500t</button>
+            <button type="button" class="capsule-budget-btn mono-num" data-cap-budget="standard" data-active="true" data-i18n="monitor.capsule.budgetStandard">标准 1200t</button>
+            <button type="button" class="capsule-budget-btn mono-num" data-cap-budget="full" data-active="false" data-i18n="monitor.capsule.budgetFull">完整 2500t</button>
+          </div>
+        </div>
+        <span id="capsuleTokenBadge" class="agy-pill mono-num text-success">0 / 1200 tokens</span>
+      </div>
+
+      <div class="capsule-stage">
+        <div id="capsuleHumanView" class="h-full overflow-y-auto scroll-thin pr-1 space-y-3 panel-enter">
+          <div class="agy-subtle p-3.5 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label for="capsuleGoalInput" class="text-xs text-muted" data-i18n="monitor.capsule.goal">当前目标</label>
+              <span id="capsuleGitMeta" class="mono-num text-xs text-muted">—</span>
+            </div>
+            <input id="capsuleGoalInput" type="text" class="agy-input w-full text-xs" placeholder="输入或编辑当前目标..." data-i18n-placeholder="monitor.capsule.goalPlaceholder" />
+          </div>
+
+          <div class="agy-subtle p-3.5 space-y-1.5">
+            <label for="capsuleNextActionInput" class="text-xs text-muted block" data-i18n="monitor.capsule.nextAction">下一步行动</label>
+            <textarea id="capsuleNextActionInput" rows="2" class="agy-textarea w-full text-xs" placeholder="输入或编辑下一步行动..." data-i18n-placeholder="monitor.capsule.nextActionPlaceholder"></textarea>
+          </div>
+
+          <div class="agy-subtle p-3.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-muted" data-i18n="monitor.capsule.decisions">已敲定决策（勾选带入下个对话）</span>
+              <span id="capsuleDecCount" class="mono-num text-xs text-muted">0 / 0</span>
+            </div>
+            <div id="capsuleDecisionsList" class="space-y-1.5"></div>
+          </div>
+
+          <div class="agy-subtle p-3.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-muted" data-i18n="monitor.capsule.files">涉及文件</span>
+              <span id="capsuleFilesCount" class="mono-num text-xs text-muted">0</span>
+            </div>
+            <div id="capsuleFilesList" class="flex flex-wrap gap-1.5"></div>
+          </div>
+
+          <div id="capsuleArtifactsSection" class="agy-subtle p-3.5 space-y-2 hidden">
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-muted" data-i18n="monitor.capsule.artifacts">产物与文档链接</span>
+              <span id="capsuleArtifactsCount" class="mono-num text-xs text-muted">0</span>
+            </div>
+            <div id="capsuleArtifactsList" class="space-y-1.5"></div>
+          </div>
+        </div>
+
+        <div id="capsuleAgentView" class="hidden h-full flex flex-col gap-2 panel-enter">
+          <div class="flex items-center justify-between text-xs text-muted shrink-0">
+            <span data-i18n="monitor.capsule.agentHint">附着给 Agent 的紧凑格式</span>
+            <button id="copyCapsuleBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="monitor.capsule.copyRaw">复制原文</button>
+          </div>
+          <pre id="capsuleRawPre" class="capsule-pre agy-subtle mono-num scroll-thin"></pre>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap justify-end gap-2 pt-1">
+        <button type="button" data-close-modal="capsuleModal" class="agy-btn agy-btn-secondary" data-i18n="common.cancel">取消</button>
+        <button id="copyCapsuleFooterBtn" type="button" class="agy-btn agy-btn-secondary" data-i18n="monitor.capsule.copyRaw">复制原文</button>
+        <button id="saveCapsuleOnlyBtn" type="button" class="agy-btn agy-btn-secondary" data-i18n="monitor.capsule.saveOnly">仅存入记忆库</button>
+        <button id="attachCapsuleBtn" type="button" class="agy-btn agy-btn-primary" data-i18n="monitor.capsule.attachNext">存入并附着到下条消息</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 模态框 3：新增记忆 -->
+  <div id="addMemModal" class="modal-backdrop" data-open="false">
+    <form id="addMemForm" class="modal-card p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <span class="text-base font-semibold" data-i18n="monitor.addMem.title">新增跨会话记忆</span>
+        <button type="button" data-close-modal="addMemModal" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div class="space-y-1.5">
+          <div class="text-muted font-medium" data-i18n="monitor.addMem.kind">记忆类型</div>
+          <div class="agy-select-wrap w-full" id="newMemKindSelectHost"></div>
+        </div>
+        <label class="space-y-1.5 block">
+          <span class="text-muted font-medium block" data-i18n="monitor.addMem.titleLabel">标题</span>
+          <input id="newMemTitle" required placeholder="例如：使用自定义 Popover 替代原生 select" data-i18n-placeholder="monitor.addMem.titlePlaceholder" class="agy-input w-full" />
+        </label>
+        <label class="space-y-1.5 block">
+          <span class="text-muted font-medium block" data-i18n="monitor.addMem.bodyLabel">摘要内容（落盘前自动脱敏）</span>
+          <textarea id="newMemBody" required rows="3" placeholder="记录核心结论、权衡与约束..." data-i18n-placeholder="monitor.addMem.bodyPlaceholder" class="agy-textarea w-full"></textarea>
+        </label>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" data-close-modal="addMemModal" class="agy-btn agy-btn-secondary" data-i18n="common.cancel">取消</button>
+        <button type="submit" class="agy-btn agy-btn-primary" data-i18n="monitor.addMem.submit">保存至本地记忆库</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- 模态框 4：汉化 / 还原补丁确认 -->
+  <div id="i18nPatchConfirmModal" class="modal-backdrop" data-open="false">
+    <div class="modal-card p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <span id="i18nPatchConfirmTitle" class="text-base font-semibold">确认应用界面汉化</span>
+        <button type="button" data-close-modal="i18nPatchConfirmModal" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
+      </div>
+      <div id="i18nPatchConfirmBody" class="space-y-2.5 text-xs text-muted leading-relaxed">
+        <div id="i18nPatchRiskWarn" class="agy-subtle agy-err-border p-3 space-y-1 text-xs" style="color: var(--error);">
+          <div class="font-semibold">风险提醒：即将修改客户端 resources/app.asar</div>
+          <div class="text-muted">修改官方文件可能触发完整性校验、账号风控或更新失败，请确认自愿承担风险（随时可一键还原原版）。</div>
+        </div>
+        <p class="m-0">为释放 <span class="mono-num text-fg">app.asar</span> 文件锁，后台独立进程将短暂关闭并自动重启 Antigravity（约 3~5 秒）。</p>
+        <div id="i18nPatchConfirmMeta" class="agy-subtle p-3 space-y-1 mono-num text-xs"></div>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" data-close-modal="i18nPatchConfirmModal" class="agy-btn agy-btn-secondary">取消</button>
+        <button id="i18nPatchConfirmSubmitBtn" type="button" class="agy-btn agy-btn-primary">确认并重启生效</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 模态框 4B：客户端增强统一风险提示与开启确认 -->
+  <div id="i18nRiskModal" class="modal-backdrop" data-open="false">
+    <div class="modal-card p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-base font-semibold text-fg" data-i18n="clientMods.riskModal.title">风险提示：开启客户端增强（界面汉化 / 本地壁纸）</span>
+        <button type="button" data-close-modal="i18nRiskModal" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
+      </div>
+      <div class="space-y-3 text-xs text-muted leading-relaxed">
+        <div class="agy-subtle agy-err-border p-3.5 space-y-2">
+          <div class="font-semibold" style="color: var(--error);" data-i18n="clientMods.riskModal.lead">此模块默认关闭，启用前请务必了解以下风险：</div>
+          <ul class="m-0 pl-4 space-y-1.5">
+            <li>共用核心注入：界面汉化与本地壁纸共用 resources/app.asar 注入运行时，会破坏官方完整性与数字签名校验。</li>
+            <li>账号风控风险：修改客户端文件可能触发官方反篡改检测，存在限流、异常登出甚至账号受限风险（仅开壁纸同样面临同等风险）。</li>
+            <li>更新与稳定性：官方自动更新时可能出现校验失败、补丁失效或启动异常。</li>
+            <li>纯安全替代：Antigravity Hub 控制台已原生支持中英文，保持关闭不影响监控、审查、治理与记忆库全部核心功能。</li>
+          </ul>
+        </div>
+        <label class="flex items-start gap-2 cursor-pointer select-none text-fg">
+          <input id="i18nRiskAckCheckbox" type="checkbox" class="mt-0.5 shrink-0" />
+          <span data-i18n="clientMods.riskModal.ack">我已了解修改 app.asar 可能引发的账号风控与客户端异常风险，并自愿承担全部后果</span>
+        </label>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" data-close-modal="i18nRiskModal" class="agy-btn agy-btn-secondary" data-i18n="clientMods.riskModal.cancel">保持关闭（推荐）</button>
+        <button id="i18nRiskConfirmBtn" type="button" class="agy-btn agy-btn-danger" disabled data-i18n="clientMods.riskModal.confirm">确认承担风险并开启</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 模态框 5：新增 / 编辑词典词条 -->
+  <div id="i18nEntryModal" class="modal-backdrop" data-open="false">
+    <form id="i18nEntryForm" class="modal-card p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <span id="i18nEntryModalTitle" class="text-base font-semibold">新增 / 覆盖词条</span>
+        <button type="button" data-close-modal="i18nEntryModal" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div class="space-y-1.5">
+          <div class="text-muted font-medium">作用范围</div>
+          <div class="agy-select-wrap w-full" id="i18nEntryScopeHost"></div>
+        </div>
+        <label class="space-y-1.5 block">
+          <span class="text-muted font-medium block">英文原文（精确匹配）</span>
+          <input id="i18nEntryEnInput" required placeholder="例如：New Conversation" class="agy-input w-full mono-num" />
+        </label>
+        <label class="space-y-1.5 block">
+          <span class="text-muted font-medium block">中文译文</span>
+          <input id="i18nEntryZhInput" required placeholder="例如：新建对话" class="agy-input w-full" />
+        </label>
+        <div class="flex items-center justify-between gap-3 pt-1">
+          <span class="text-muted">禁用此词条（保留原文不翻译）</span>
+          <button id="i18nEntryDisabledSwitch" type="button" class="agy-switch" data-on="false"><span class="agy-switch-thumb"></span></button>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" data-close-modal="i18nEntryModal" class="agy-btn agy-btn-secondary">取消</button>
+        <button type="submit" class="agy-btn agy-btn-primary">保存并热更新</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- 模态框 6：导入词典 JSON -->
+  <div id="i18nImportModal" class="modal-backdrop" data-open="false">
+    <form id="i18nImportForm" class="modal-card wide p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-base font-semibold">导入词典 JSON</span>
+        <button type="button" data-close-modal="i18nImportModal" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
+      </div>
+      <p class="text-xs text-muted m-0 leading-relaxed">
+        自动兼容扁平映射 <span class="mono-num">{ "English": "中文" }</span>、分组格式 <span class="mono-num">{ ui, menu, patterns }</span> 及社区嵌套词典格式。
+      </p>
+      <div class="space-y-3 text-xs">
+        <div class="grid-2">
+          <div class="space-y-1.5">
+            <div class="text-muted font-medium">导入目标层</div>
+            <div class="agy-select-wrap w-full" id="i18nImportTargetHost"></div>
+          </div>
+          <div class="space-y-1.5">
+            <div class="text-muted font-medium">合并方式</div>
+            <div class="agy-select-wrap w-full" id="i18nImportModeHost"></div>
+          </div>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-muted font-medium">JSON 内容</span>
+          <label class="agy-link-btn cursor-pointer">
+            <span>从本地文件读取...</span>
+            <input id="i18nImportFileInput" type="file" accept=".json,application/json" class="hidden" />
+          </label>
+        </div>
+        <textarea id="i18nImportTextarea" required rows="7" placeholder='{&#10;  "New Conversation": "新建对话"&#10;}' class="agy-textarea w-full mono-num scroll-thin"></textarea>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" data-close-modal="i18nImportModal" class="agy-btn agy-btn-secondary">取消</button>
+        <button type="submit" class="agy-btn agy-btn-primary">导入并刷新词典</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- 模态框 7：生态治理 Diff 确认 -->
+  <div id="govConfirmModal" class="gov-modal-backdrop hidden">
+    <div class="modal-card wide p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <span id="govConfirmTitle" class="text-base font-semibold">确认变更</span>
+        <button id="govConfirmCloseBtn" type="button" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
+      </div>
+      <div id="govConfirmBody" class="space-y-2"></div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button id="govConfirmCancelBtn" type="button" class="agy-btn agy-btn-secondary">取消</button>
+        <button id="govConfirmOkBtn" type="button" class="agy-btn agy-btn-primary">确认并安全执行</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 模态框 8：生态治理只读脱敏文件预览 -->
+  <div id="govPreviewModal" class="gov-modal-backdrop hidden">
+    <div class="modal-card wide p-5 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <span id="govPreviewTitle" class="text-base font-semibold truncate">只读脱敏预览</span>
+        <button id="govPreviewCloseBtn" type="button" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
+      </div>
+      <div id="govPreviewPath" class="text-xs text-muted mono-num truncate"></div>
+      <pre id="govPreviewContent" class="gov-preview-pre scroll-thin"></pre>
+    </div>
+  </div>
+
+  <!-- 模态框 8b：体检项修复提示词确认与发送 -->
+  <div id="govLintFixModal" class="gov-modal-backdrop hidden">
+    <div class="modal-card wide p-5 space-y-3.5">
+      <div class="flex items-center justify-between gap-2">
+        <span id="govLintFixTitle" class="text-base font-semibold truncate">修复提示词预览</span>
+        <button id="govLintFixCloseBtn" type="button" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
+      </div>
+      <div id="govLintFixNotice" class="text-xs px-3 py-2 rounded border hidden"></div>
+      <textarea id="govLintFixPromptInput" rows="10" class="agy-input w-full text-xs mono-num leading-relaxed scroll-thin" style="resize: vertical; min-height: 160px;"></textarea>
+      <div id="govLintFixSurfaceHint" class="text-xs text-muted hidden">当前为独立全页视图，点击复制后切回任意对话粘贴发送即可。</div>
+      <div class="flex flex-wrap justify-end gap-2 pt-1">
+        <button id="govLintFixCancelBtn" type="button" class="agy-btn agy-btn-secondary">取消</button>
+        <button id="govLintFixCopyBtn" type="button" class="agy-btn agy-btn-secondary">复制提示词</button>
+        <button id="govLintFixSendBtn" type="button" class="agy-btn agy-btn-primary hidden">发送给 Agent 修复</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 模态框 9：管理壁纸轮播池 -->
+  <div id="appRotationPoolModal" class="modal-backdrop" data-open="false">
+    <div class="modal-card wide p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-base font-semibold">管理轮播池</span>
+        <button type="button" data-close-modal="appRotationPoolModal" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
+      </div>
+
+      <div class="space-y-4 text-xs">
+        <div class="space-y-2">
+          <div class="text-muted font-medium">轮播来源</div>
+          <div id="appPoolSourceGroup" class="wp-source-tabs" role="radiogroup" aria-label="轮播来源">
+            <button type="button" class="wp-source-tab" data-pool-source="all">壁纸库与文件夹</button>
+            <button type="button" class="wp-source-tab" data-pool-source="library">仅本地壁纸库</button>
+            <button type="button" class="wp-source-tab" data-pool-source="folder">仅本地文件夹</button>
+          </div>
+        </div>
+
+        <div id="appPoolLibrarySection" class="space-y-2.5 pt-2 border-t">
+          <div class="flex items-center justify-between gap-2">
+            <span id="appPoolLibraryTitle" class="text-muted font-medium">本地壁纸库</span>
+            <div class="flex items-center gap-1.5">
+              <button id="appPoolSelectAllBtn" type="button" class="wp-mini-btn">全选</button>
+              <button id="appPoolSelectNoneBtn" type="button" class="wp-mini-btn">清空</button>
+            </div>
+          </div>
+          <div id="appPoolLibraryGrid" class="wp-pool-grid scroll-thin"></div>
+        </div>
+
+        <div id="appPoolFolderSection" class="space-y-2 pt-2 border-t">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-muted font-medium">本地只读文件夹</span>
+            <button id="appClearFolderBtn" type="button" class="wp-mini-btn danger hidden">移除路径</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="appPickFolderBtn" type="button" class="agy-btn agy-btn-primary agy-btn-sm shrink-0">选择文件夹</button>
+            <input id="appFolderInput" type="text" placeholder="或输入文件夹路径" class="agy-input flex-1 mono-num" style="min-width: min(160px, 100%);" />
+            <button id="appScanFolderBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm shrink-0">扫描</button>
+          </div>
+          <div id="appFolderMeta" class="text-xs text-muted"></div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
+        <span id="appPoolModalCount" class="text-xs text-muted"></span>
+        <div class="flex items-center gap-2">
+          <button type="button" data-close-modal="appRotationPoolModal" class="agy-btn agy-btn-secondary">取消</button>
+          <button id="appSavePoolBtn" type="button" class="agy-btn agy-btn-primary">保存轮播池</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 模态框 10：重启选项（插件小重启 / Antigravity 客户端重启） -->
+  <div id="restartIdeModal" class="modal-backdrop" data-open="false">
+    <div class="modal-card p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-base font-semibold" data-i18n="monitor.restart.modalTitle">重启选项</span>
+        <button type="button" data-close-modal="restartIdeModal" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
+      </div>
+      <div class="space-y-3 text-xs leading-relaxed">
+        <div class="agy-subtle p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-sm font-semibold text-fg" data-i18n="monitor.restart.pluginTitle">重启插件（Antigravity Hub）</span>
+            <span class="agy-pill agy-pill-primary text-xs" data-i18n="monitor.restart.pluginBadge">轻重启</span>
+          </div>
+          <p class="m-0 text-muted" data-i18n="monitor.restart.pluginDesc">清空插件内存缓存并重新加载最新界面（约 0.2 秒），不影响 Antigravity 客户端与当前对话。</p>
+          <div class="flex justify-end pt-0.5">
+            <button id="restartPluginConfirmBtn" type="button" class="agy-btn agy-btn-primary agy-btn-sm" data-i18n="monitor.restart.pluginConfirm">重启插件</button>
+          </div>
+        </div>
+        <div class="agy-subtle p-3.5 space-y-2.5">
+          <div class="text-sm font-semibold text-fg" data-i18n="monitor.restart.title">重启 Antigravity 客户端</div>
+          <p class="m-0 text-muted" data-i18n="monitor.restart.desc">将安全关闭并重新启动 Antigravity 进程（约 3-5 秒），不会修改 app.asar 或影响已保存数据。</p>
+          <p class="m-0 text-muted" data-i18n="monitor.restart.detail">未保存的编辑器改动请先保存，重启期间本面板将短暂断开。</p>
+          <div class="flex justify-end pt-0.5">
+            <button id="restartIdeConfirmBtn" type="button" class="agy-btn agy-btn-warning agy-btn-sm" data-i18n="monitor.restart.confirm">重启客户端</button>
+          </div>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" data-close-modal="restartIdeModal" class="agy-btn agy-btn-secondary" data-i18n="monitor.restart.cancel">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 模态框 11：已挂载资产检视弹窗（Asset Inspector Modal） -->
+  <div id="assetInspectorModal" class="modal-backdrop" data-open="false">
+    <div class="modal-card wide p-5 space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0 space-y-1">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span id="assetInspectorTitle" class="text-base font-semibold truncate">资产检视</span>
+            <span id="assetInspectorSourcePill" class="agy-pill text-xs hidden"></span>
+            <span id="assetInspectorSizePill" class="agy-pill mono-num text-xs hidden"></span>
+          </div>
+          <div id="assetInspectorSubMeta" class="text-xs text-muted mono-num truncate"></div>
+        </div>
+        <button type="button" data-close-modal="assetInspectorModal" class="agy-btn agy-btn-secondary agy-icon-btn shrink-0"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
+      </div>
+
+      <!-- 规则 / 技能 / 子代理 只读脱敏原文视图 -->
+      <div id="assetFileView" class="space-y-3 hidden">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span id="assetFileShareLabel" class="text-xs text-muted mono-num"></span>
+          <div class="flex items-center gap-1.5">
+            <button id="assetCopyPathBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="monitor.asset.copyPath">复制路径</button>
+            <button id="assetOpenFileBtn" type="button" class="agy-btn agy-btn-primary agy-btn-sm text-xs" data-i18n="monitor.asset.openFile">打开文件</button>
+          </div>
+        </div>
+        <pre id="assetFileContent" class="gov-preview-pre scroll-thin"></pre>
+      </div>
+
+      <!-- MCP 服务工具明细视图 -->
+      <div id="assetMcpView" class="space-y-3 hidden">
+        <div id="assetMcpSummary" class="agy-subtle px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"></div>
+        <div class="agy-group overflow-hidden">
+          <div class="px-3.5 py-2 border-b flex items-center justify-between text-xs text-muted">
+            <span data-i18n="monitor.asset.mcpToolsTitle">工具明细与 Token 占比</span>
+            <span id="assetMcpToolCount" class="mono-num">0</span>
+          </div>
+          <div id="assetMcpToolsList" class="divide-y scroll-thin" style="max-height: 44vh; overflow-y: auto;"></div>
+        </div>
+        <div class="flex justify-end pt-1">
+          <button id="assetGoGovBtn" type="button" class="agy-btn agy-btn-primary" data-i18n="monitor.asset.goGovernance">前往治理页管理</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 模态框 12：粘贴导入 AI 审查报告 -->
+  <div id="reviewImportModal" class="modal-backdrop" data-open="false">
+    <form id="reviewImportForm" class="modal-card wide p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-base font-semibold" data-i18n="review.importModal.title">粘贴导入 AI 审查报告</span>
+        <button type="button" data-close-modal="reviewImportModal" class="agy-btn agy-btn-secondary agy-icon-btn" aria-label="Close"><svg width="14" height="14" class="agy-ico"><use href="#ico-close"/></svg></button>
+      </div>
+      <p class="text-xs text-muted m-0 leading-relaxed" data-i18n="review.importModal.desc">支持直接粘贴 Subagent 输出的 JSON 或 Markdown 代码块，自动清洗脱敏并入当前报告。</p>
+      <textarea id="reviewImportTextarea" required rows="8" placeholder="粘贴 JSON 报告或 ```json ... ``` 代码块..." data-i18n-placeholder="review.importModal.placeholder" class="agy-textarea w-full mono-num scroll-thin"></textarea>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" data-close-modal="reviewImportModal" class="agy-btn agy-btn-secondary" data-i18n="common.cancel">取消</button>
+        <button type="submit" class="agy-btn agy-btn-primary" data-i18n="review.importModal.submit">解析并导入</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- 模态框 13：模型上下文窗口与监控参数配置 -->
+  <div id="modelParamsModal" class="modal-backdrop" data-open="false">
+    <div class="modal-card wide param-modal-card p-5 space-y-3.5">
+      <div class="flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-base font-semibold truncate" data-i18n="paramsModal.title">模型与参数配置</span>
+          <span id="modelParamsActiveModelPill" class="agy-pill mono-num hidden truncate"></span>
+        </div>
+        <button type="button" data-close-modal="modelParamsModal" class="agy-btn agy-btn-secondary agy-icon-btn shrink-0" aria-label="Close"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
+      </div>
+
+      <div class="seg-nav seg-nav-full shrink-0" id="modelParamsTabNav" role="tablist">
+        <div class="seg-indicator" id="modelParamsTabIndicator"></div>
+        <button type="button" class="seg-tab" role="tab" data-ptab="limits" data-active="true" data-i18n="paramsModal.tab.limits">上下文窗口</button>
+        <button type="button" class="seg-tab" role="tab" data-ptab="thresholds" data-active="false" data-i18n="paramsModal.tab.thresholds">预警与阈值</button>
+        <button type="button" class="seg-tab" role="tab" data-ptab="pricing" data-active="false" data-i18n="paramsModal.tab.pricing">费率配置</button>
+      </div>
+
+      <div class="param-modal-stage scroll-thin">
+        <!-- Tab 1: 上下文窗口 -->
+        <div id="modelParamsPaneLimits" class="space-y-3">
+          <div class="agy-subtle px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span class="text-muted font-medium" data-i18n="paramsModal.limits.geminiPreset">Gemini 窗口预设</span>
+            <div id="geminiLimitPresetRow" class="param-preset-bar" role="group">
+              <button type="button" class="kv-preset-btn mono-num" data-gemini-preset="256000" data-i18n="paramsModal.limits.preset256k">256K</button>
+              <button type="button" class="kv-preset-btn mono-num" data-gemini-preset="512000" data-active="true" data-i18n="paramsModal.limits.preset512k">512K（实测）</button>
+              <button type="button" class="kv-preset-btn mono-num" data-gemini-preset="1000000" data-i18n="paramsModal.limits.preset1m">1.00M（原生）</button>
+            </div>
+          </div>
+
+          <div id="modelLimitsEditorList" class="agy-group divide-y overflow-hidden"></div>
+
+          <div class="param-add-bar">
+            <input id="modelLimitAddKey" type="text" class="agy-input param-add-key mono-num text-xs" placeholder="模型前缀，如 deepseek-r1" data-i18n-placeholder="paramsModal.limits.addPrefixPlaceholder" />
+            <div class="param-input-unit shrink-0">
+              <input id="modelLimitAddVal" type="number" class="agy-input param-num-input mono-num" min="8" max="10000" step="any" placeholder="512" data-i18n-placeholder="paramsModal.limits.addValPlaceholder" />
+              <span class="param-unit-suffix mono-num">K</span>
+            </div>
+            <button id="modelLimitAddBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm shrink-0" data-i18n="paramsModal.limits.addBtn">添加</button>
+          </div>
+        </div>
+
+        <!-- Tab 2: 预警与阈值 -->
+        <div id="modelParamsPaneThresholds" class="hidden space-y-3 text-xs">
+          <div id="modelParamsThresholdGrid" class="grid-2"></div>
+        </div>
+
+        <!-- Tab 3: 费率配置 -->
+        <div id="modelParamsPanePricing" class="hidden space-y-3 text-xs">
+          <div class="param-pricing-head text-muted">
+            <span data-i18n="paramsModal.pricing.colModel">模型前缀</span>
+            <span class="text-right" data-i18n="paramsModal.pricing.colInput">输入 ($/1M)</span>
+            <span class="text-right" data-i18n="paramsModal.pricing.colCache">缓存读 ($/1M)</span>
+            <span class="text-right" data-i18n="paramsModal.pricing.colOutput">输出 ($/1M)</span>
+            <span class="param-del-spacer" aria-hidden="true"></span>
+          </div>
+          <div id="modelPricingEditorList" class="agy-group divide-y overflow-hidden"></div>
+          <div class="param-pricing-add">
+            <input id="modelPricingAddKey" type="text" class="agy-input param-price-key-input mono-num text-xs" placeholder="模型前缀" data-i18n-placeholder="paramsModal.pricing.colModel" />
+            <input id="modelPricingAddIn" type="number" min="0" max="1000" step="any" class="agy-input param-price-input mono-num" placeholder="2.0" />
+            <input id="modelPricingAddCache" type="number" min="0" max="1000" step="any" class="agy-input param-price-input mono-num" placeholder="0.2" />
+            <input id="modelPricingAddOut" type="number" min="0" max="1000" step="any" class="agy-input param-price-input mono-num" placeholder="10" />
+            <button id="modelPricingAddBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm shrink-0" data-i18n="paramsModal.limits.addBtn">添加</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t shrink-0">
+        <button id="modelParamsResetBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm" data-i18n="paramsModal.resetTab">恢复当前页默认</button>
+        <div class="flex items-center gap-2">
+          <button type="button" data-close-modal="modelParamsModal" class="agy-btn agy-btn-secondary" data-i18n="common.cancel">取消</button>
+          <button id="modelParamsSaveBtn" type="button" class="agy-btn agy-btn-primary" data-i18n="paramsModal.saveBtn">保存并生效</button>
+        </div>
+      </div>
+    </div>
+  </div>

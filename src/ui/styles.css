@@ -994,13 +994,13 @@ body[data-win-mode="orb"] #orbView {
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .split-5, .split-2, .grid-3-sm { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .hide-narrow { display: none !important; }
-  .seg-nav-full {
+  .seg-nav.seg-nav-full {
     width: 100%;
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
   }
-  .seg-nav-full .seg-tab {
+  .seg-nav.seg-nav-full .seg-tab {
     padding: 0 6px;
     font-size: 12px;
     text-align: center;
@@ -1028,8 +1028,8 @@ body[data-win-mode="orb"] #orbView {
   .header-meta-row { gap: 6px; }
   .header-meta-row .agy-pill,
   .header-meta-row .agy-btn-sm { height: 26px; padding: 0 9px; font-size: 12px; }
-  .seg-nav-full { max-width: 100%; }
-  .seg-nav-full .seg-tab { padding: 0 4px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+  .seg-nav.seg-nav-full { max-width: 100%; }
+  .seg-nav.seg-nav-full .seg-tab { padding: 0 4px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
   .agy-group.p-5 { padding: 14px; }
   .kpi-grid { gap: 8px; }
   .kpi-grid .text-base { font-size: 14px; }
@@ -1057,6 +1057,9 @@ body[data-win-mode="orb"] #orbView {
   transform-origin: left center;
   transition: transform var(--t-base);
   pointer-events: none;
+}
+body.is-sizemove .seg-indicator {
+  transition: none;
 }
 .seg-tab {
   position: relative;
@@ -1342,6 +1345,122 @@ body[data-win-mode="orb"] #orbView {
 }
 .ctx-dimmed {
   opacity: 0.36;
+}
+
+/* ==================== Live Steps Tracker Card ==================== */
+.steps-card {
+  overflow: hidden;
+}
+.steps-card-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: transparent;
+  border: none;
+  color: var(--foreground);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color var(--t-fast);
+}
+.steps-card-head:hover {
+  background: var(--muted);
+}
+.steps-card-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.steps-card-head[data-open="true"] .acc-chevron {
+  transform: rotate(90deg);
+}
+.steps-ring {
+  transform: rotate(-90deg);
+}
+.steps-ring-track {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 2.2;
+}
+.steps-ring-arc {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  transition: stroke-dashoffset var(--t-base), stroke var(--t-fast);
+}
+.steps-ring-arc[data-complete="true"] {
+  stroke: var(--success);
+}
+.steps-card-body {
+  border-top: 1px solid var(--border);
+  padding: 8px 14px 12px;
+}
+.steps-focus-row {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  padding: 4px 8px 6px;
+  margin-bottom: 4px;
+  border-radius: var(--r-sm);
+  background: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.steps-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.step-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--foreground);
+}
+.step-row[data-status="done"] {
+  color: var(--muted-foreground);
+}
+.step-row[data-status="in_progress"] {
+  background: var(--primary-subtle);
+  font-weight: 600;
+}
+.step-row[data-status="skipped"] {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+}
+.step-row[data-status="failed"] {
+  color: var(--error);
+}
+.step-ico {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.step-ico-done {
+  color: var(--success);
+}
+.step-ico-active {
+  color: var(--primary);
+}
+.step-ico-pending,
+.step-ico-skipped {
+  color: var(--muted-foreground);
+}
+.step-ico-failed {
+  color: var(--error);
+}
+.step-title {
+  min-width: 0;
+  word-break: break-word;
 }
 
 /* ==================== Status Dots, Rings & Switches ==================== */
@@ -3294,6 +3413,13 @@ body.native-popout .agy-header { padding-top: 10px; }
 .param-price-key-input{padding:0 8px}
 .param-pricing-add{display:grid;grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(52px,.7fr)) auto;align-items:center;gap:6px}
 @media (max-width:480px){.param-modal-card .grid-2{grid-template-columns:minmax(0,1fr)}.param-pricing-head,.param-pricing-row,.param-pricing-add{grid-template-columns:minmax(0,1fr) repeat(3,minmax(46px,60px)) auto;gap:4px}}
+
+.agy-warn-border{border:1px solid color-mix(in srgb,var(--warning) 45%,var(--border))!important}
+.agy-err-border{border:1px solid color-mix(in srgb,var(--error) 45%,var(--border))!important}
+.inv-card-toggle{background:transparent;border:none;padding:0;color:var(--foreground);cursor:pointer;font:inherit}
+.inv-card-toggle .acc-chevron{transition:transform var(--t-fast);color:var(--muted-foreground)}
+.inv-card-toggle[data-open="true"] .acc-chevron{transform:rotate(90deg);color:var(--foreground)}
+#inventoryBody[data-open="false"]{border-top-color:transparent}
 
 /* ==================== Reduced Motion Safeguard ==================== */
 @media (prefers-reduced-motion: reduce) {

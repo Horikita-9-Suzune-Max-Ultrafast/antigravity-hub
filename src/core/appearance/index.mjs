@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getDataPaths } from '../paths.mjs';
+import { loadConfig } from '../config.mjs';
 import { getI18nStatus } from '../i18n/index.mjs';
 import { WALLPAPER_PRESETS, isLegacyPresetId } from './presets.mjs';
 import {
@@ -345,6 +346,7 @@ export function pickNextWallpaper(options = {}) {
 
 export function getAppearanceStatus(options = {}) {
   const state = loadAppearanceState(options);
+  const cfg = loadConfig(options);
   const { libItems, selectedLibItems, folderRes, pool } = getWallpaperPool(state, options);
   let runtimePatched = false;
   let i18nPatchStatus = 'unknown';
@@ -359,6 +361,8 @@ export function getAppearanceStatus(options = {}) {
   return {
     state,
     runtimePatched,
+    patchReady: runtimePatched,
+    clientModsEnabled: Boolean(cfg.modules?.clientMods),
     i18nPatchStatus,
     presets: WALLPAPER_PRESETS,
     library: libItems.map((it) => ({

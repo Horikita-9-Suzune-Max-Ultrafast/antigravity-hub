@@ -7,22 +7,22 @@ import { loadConfig, saveConfig } from '../core/config.mjs';
 import { PopoutServerManager } from '../core/popout-server.mjs';
 import { resolveTargetSession } from '../core/session-tracker.mjs';
 import { handleOpenMonitor, handleGetContextBreakdown } from './handlers/context.mjs';
-import { handleGetCalls, handleGetQuota, handleCalibrateQuota } from './handlers/telemetry.mjs';
+import { handleGetCalls } from './handlers/telemetry.mjs';
 import { handleCtxBrief, handleCtxSave, handleCtxSearch, handleVaultManage } from './handlers/vault.mjs';
 import { handleConfigManage } from './handlers/config.mjs';
 import { handleCtxDoctor, handleDoctorAction } from './handlers/doctor.mjs';
 import { handleI18nManage, handleGovernanceManage, handleAppearanceManage } from './handlers/extensions.mjs';
 import { dispatchReviewTool } from './handlers/review.mjs';
-import { APP_RESOURCE_URI, APP_RESOURCE_MIME, TOOL_DEFINITIONS } from './tool-definitions.mjs';
+import { APP_RESOURCE_URI, STEPS_RESOURCE_URI, APP_RESOURCE_MIME, TOOL_DEFINITIONS } from './tool-definitions.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
-export { APP_RESOURCE_URI, APP_RESOURCE_MIME, TOOL_DEFINITIONS };
+export { APP_RESOURCE_URI, STEPS_RESOURCE_URI, APP_RESOURCE_MIME, TOOL_DEFINITIONS };
 export const SERVER_INFO = {
   name: 'context-cache-server',
-  version: '1.6.1',
+  version: '1.7.0',
 };
 
 const WALLPAPER_MIME_BY_EXT = {
@@ -50,8 +50,19 @@ function resolveUiHtmlPath(options = {}) {
   return candidates[candidates.length - 1];
 }
 
-function readUiHtml(options = {}) {
-  const htmlPath = resolveUiHtmlPath(options);
+function resolveStepsUiHtmlPath(options = {}) {
+  const candidates = [
+    options.stepsUiHtmlPath,
+    process.env.CONTEXT_CACHE_STEPS_HTML,
+    path.join(ROOT_DIR, 'dist', 'steps.html'),
+  ].filter(Boolean);
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return candidates[candidates.length - 1];
+}
+
+function readHtmlCached(htmlPath, fallbackTitle) {
   try {
     const stat = fs.statSync(htmlPath);
     const cached = uiHtmlCache.get(htmlPath);
@@ -67,8 +78,16 @@ function readUiHtml(options = {}) {
     return html;
   } catch {
     uiHtmlCache.delete(htmlPath);
-    return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"/><title>Context Cache</title></head><body><div style="font-family:system-ui,sans-serif;padding:24px;"><h3>UI 尚未构建</h3><p>请在源码目录执行 <code>npm run build:ui</code> 或 <code>npm run deploy</code>。</p></div></body></html>`;
+    return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"/><title>${fallbackTitle}</title></head><body><div style="font-family:system-ui,sans-serif;padding:24px;"><h3>UI 尚未构建</h3><p>请在源码目录执行 <code>npm run build:ui</code> 或 <code>npm run deploy</code>。</p></div></body></html>`;
   }
+}
+
+function readUiHtml(options = {}) {
+  return readHtmlCached(resolveUiHtmlPath(options), 'Context Cache');
+}
+
+function readStepsUiHtml(options = {}) {
+  return readHtmlCached(resolveStepsUiHtmlPath(options), 'Antigravity Steps');
 }
 
 function resolveSafeWallpaper(rawId, options = {}) {
@@ -210,7 +229,8 @@ export function createMcpDispatcher(options = {}) {
     const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
     const meta = rpcMeta && typeof rpcMeta === 'object' ? rpcMeta : {};
     const projectDir = args.projectDir || defaultWorkspace;
-    const ctx = { meta, projectDir, defaultWorkspace, options, popout, invalidateActiveConvCache };
+    const clearUiHtmlCache = () => uiHtmlCache.clear();
+    const ctx = { meta, projectDir, defaultWorkspace, options, popout, invalidateActiveConvCache, clearUiHtmlCache };
 
     try {
       switch (name) {
@@ -228,10 +248,6 @@ export function createMcpDispatcher(options = {}) {
           return handleGetContextBreakdown(args, ctx);
         case 'app_get_calls':
           return handleGetCalls(args, ctx);
-        case 'app_get_quota':
-          return handleGetQuota(options);
-        case 'app_calibrate_quota':
-          return handleCalibrateQuota(args, options);
         case 'app_vault_manage':
           return handleVaultManage(args, ctx);
         case 'app_config_manage':
@@ -246,6 +262,8 @@ export function createMcpDispatcher(options = {}) {
           return await handleAppearanceManage(args, options);
         case 'app_review_manage':
           return await dispatchReviewTool(args, { ...options, defaultWorkspace });
+        case 'app_open_steps':
+          return handleOpenMonitor(args, ctx);
         default:
           return toolErr(`Unknown tool: ${name}`);
       }
@@ -285,22 +303,43 @@ export function createMcpDispatcher(options = {}) {
             mimeType: APP_RESOURCE_MIME,
             _meta: { ui: { prefersBorder: false } },
           },
+          {
+            uri: STEPS_RESOURCE_URI,
+            name: 'Pinned Steps Checklist',
+            description: 'Compact auxiliary side-pane checklist tracking live update_steps and update_focus progress.',
+            mimeType: APP_RESOURCE_MIME,
+            _meta: { ui: { prefersBorder: false } },
+          },
         ],
       });
     }
     if (method === 'resources/read') {
       const uri = params?.uri;
-      if (uri !== APP_RESOURCE_URI) return replyError(-32002, `Resource not found: ${uri}`);
-      return reply({
-        contents: [
-          {
-            uri: APP_RESOURCE_URI,
-            mimeType: APP_RESOURCE_MIME,
-            text: readUiHtml(options),
-            _meta: { ui: { prefersBorder: false } },
-          },
-        ],
-      });
+      if (uri === APP_RESOURCE_URI) {
+        return reply({
+          contents: [
+            {
+              uri: APP_RESOURCE_URI,
+              mimeType: APP_RESOURCE_MIME,
+              text: readUiHtml(options),
+              _meta: { ui: { prefersBorder: false } },
+            },
+          ],
+        });
+      }
+      if (uri === STEPS_RESOURCE_URI) {
+        return reply({
+          contents: [
+            {
+              uri: STEPS_RESOURCE_URI,
+              mimeType: APP_RESOURCE_MIME,
+              text: readStepsUiHtml(options),
+              _meta: { ui: { prefersBorder: false } },
+            },
+          ],
+        });
+      }
+      return replyError(-32002, `Resource not found: ${uri}`);
     }
     if (method === 'tools/list') return reply({ tools: TOOL_DEFINITIONS });
     if (method === 'tools/call') {

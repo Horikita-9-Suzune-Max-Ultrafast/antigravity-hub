@@ -1,0 +1,99 @@
+      <!-- ==================== 模块 2：本地代码审查 ==================== -->
+      <div id="module-review" class="console-module hidden">
+        <header class="agy-header space-y-2.5">
+          <div class="header-top">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-sm font-semibold text-fg truncate" data-i18n="review.title">本地代码审查</span>
+              <span id="reviewHeaderPill" class="agy-pill i18n-status-pill mono-num shrink-0" data-tone="neutral" data-i18n="review.header.idle">待预检</span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <div class="agy-select-wrap" id="reviewHistorySelectHost"></div>
+              <button id="reviewImportBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs shrink-0" data-i18n="review.action.import">导入报告</button>
+              <button id="reviewRefreshBtn" type="button" title="刷新 Diff 静态预检" data-i18n-title="review.refreshTitle" class="agy-btn agy-btn-secondary agy-icon-btn shrink-0">
+                <svg id="reviewRefreshSvg" width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-refresh"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span id="reviewGitMeta" class="text-muted mono-num truncate">—</span>
+          </div>
+        </header>
+
+        <main class="agy-main space-y-5">
+          <!-- 段 1：审查范围选择 + 预检与隔离 AI 审查 -->
+          <section class="agy-group p-5 space-y-3.5 panel-enter">
+            <div class="review-toolbar">
+              <div id="reviewScopeSeg" class="review-scope-seg" role="radiogroup">
+                <button type="button" class="review-scope-btn" data-review-scope="uncommitted" data-active="true" data-i18n="review.scope.uncommitted">未提交</button>
+                <button type="button" class="review-scope-btn" data-review-scope="staged" data-active="false" data-i18n="review.scope.staged">已暂存</button>
+                <button type="button" class="review-scope-btn" data-review-scope="last_commit" data-active="false" data-i18n="review.scope.last_commit">最近提交</button>
+                <button type="button" class="review-scope-btn" data-review-scope="branch" data-active="false" data-i18n="review.scope.branch">分支对比</button>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="reviewScanBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="review.action.scan">刷新预检</button>
+                <button id="reviewAiFastBtn" type="button" class="agy-btn agy-btn-primary agy-btn-sm text-xs" data-i18n="review.action.aiFast">AI 快速审查</button>
+                <button id="reviewAiDeepBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="review.action.aiDeep">AI 深度审查</button>
+              </div>
+            </div>
+            <div id="reviewBaseRefWrap" class="hidden">
+              <input id="reviewBaseRefInput" type="text" class="agy-input w-full mono-num text-xs" placeholder="基准分支（默认自动探测 main/master）" data-i18n-placeholder="review.baseRefPlaceholder" />
+            </div>
+          </section>
+
+          <!-- 段 2：统计概览与原生门禁手动触发条 -->
+          <section class="agy-group p-5 space-y-3.5 panel-enter">
+            <div class="review-stats-grid">
+              <div class="review-stat-card">
+                <span class="text-xs text-muted" data-i18n="review.stat.critical">严重</span>
+                <span id="reviewStatCritical" class="text-base font-semibold mono-num">0</span>
+              </div>
+              <div class="review-stat-card">
+                <span class="text-xs text-muted" data-i18n="review.stat.high">高危</span>
+                <span id="reviewStatHigh" class="text-base font-semibold mono-num">0</span>
+              </div>
+              <div class="review-stat-card">
+                <span class="text-xs text-muted" data-i18n="review.stat.medium">中危</span>
+                <span id="reviewStatMedium" class="text-base font-semibold mono-num">0</span>
+              </div>
+              <div class="review-stat-card">
+                <span class="text-xs text-muted" data-i18n="review.stat.low">提示</span>
+                <span id="reviewStatLow" class="text-base font-semibold mono-num text-muted">0</span>
+              </div>
+            </div>
+            <div id="reviewOverviewBanner" class="agy-subtle px-3.5 py-2.5 text-xs text-fg leading-relaxed hidden"></div>
+            <div class="pt-2 border-t space-y-2">
+              <div class="text-xs font-medium text-muted" data-i18n="review.gates.title">原生项目门禁（手动触发）</div>
+              <div id="reviewGatesBar" class="review-gates-bar"></div>
+            </div>
+          </section>
+
+          <!-- 段 3：Findings 严重度筛选、勾选批量修复与忽略 -->
+          <section class="agy-group p-5 space-y-3.5 panel-enter">
+            <div class="review-filter-row">
+              <div id="reviewSevFilters" class="flex flex-wrap items-center gap-1.5">
+                <button type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-review-sev="all" data-active="true" data-i18n="review.filter.all">全部</button>
+                <button type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-review-sev="critical" data-active="false" data-i18n="review.sev.critical">严重</button>
+                <button type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-review-sev="high" data-active="false" data-i18n="review.sev.high">高危</button>
+                <button type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-review-sev="medium" data-active="false" data-i18n="review.sev.medium">中危</button>
+                <button type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-review-sev="low" data-active="false" data-i18n="review.sev.low">提示</button>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button id="reviewShowIgnoredBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs hidden" data-active="false">已忽略 (0)</button>
+                <button id="reviewSelectAllBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="review.action.selectAll">全选</button>
+              </div>
+            </div>
+
+            <div id="reviewFixBar" class="review-fix-bar hidden">
+              <span id="reviewFixCountLabel" class="text-xs font-medium text-primary mono-num">已勾选 0 项问题</span>
+              <div class="flex items-center gap-2">
+                <button id="reviewClearSelectBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="review.fixBar.clear">取消选择</button>
+                <button id="reviewFixSelectedBtn" type="button" class="agy-btn agy-btn-primary agy-btn-sm text-xs" data-i18n="review.fixBar.sendBtn">一键交给 Agent 修复</button>
+              </div>
+            </div>
+
+            <div id="reviewFindingsList" class="review-finding-list">
+              <div class="review-empty" data-i18n="review.empty.noScan">点击「刷新预检」扫描本地 Git 变更（0 Token，零写入目标仓库）。</div>
+            </div>
+          </section>
+        </main>
+      </div>

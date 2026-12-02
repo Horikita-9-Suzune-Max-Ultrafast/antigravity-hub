@@ -1,5 +1,4 @@
 import { getTelemetryReport, getUsageStats } from '../../core/telemetry.mjs';
-import { getQuotaSnapshot, calibrateQuotaGroup } from '../../core/quota.mjs';
 import { resolveTargetSession } from '../../core/session-tracker.mjs';
 import { listConversations } from '../../core/transcript-parser.mjs';
 
@@ -56,12 +55,4 @@ export function handleGetCalls(args, { defaultWorkspace, options }) {
     return toolOk('unchanged', { unchanged: true, rev: report.rev });
   }
   return toolOk('ok', report);
-}
-
-export function handleGetQuota(options) {
-  return toolOk('ok', getQuotaSnapshot({}, options));
-}
-
-export function handleCalibrateQuota(args, options) {
-  return toolOk('ok', calibrateQuotaGroup(args, options));
 }

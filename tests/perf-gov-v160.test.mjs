@@ -34,6 +34,7 @@ import {
 import {
   clearTelemetryCache,
   getTelemetryReport,
+  queryCalls,
   syncConversationTelemetry,
   calcWeightedAvgTps,
   formatUserMarkdownBanner,
@@ -44,7 +45,6 @@ import {
 } from '../src/core/native-step-metrics.mjs';
 import { closeIndexDb, upsertCallRow, withIndexDb } from '../src/core/index-db.mjs';
 import { getDataPaths } from '../src/core/paths.mjs';
-import { getQuotaSnapshot } from '../src/core/quota.mjs';
 
 function makeTmpDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -614,9 +614,8 @@ test('§1.3 Native SQLite incremental decoding (idx > maxIdx), cursors 64-LRU pr
       }
       idxDb.exec('COMMIT');
     });
-    const qSnap = getQuotaSnapshot({ nowMs }, { dataDir });
-    const gemGroup = qSnap.groups.find((g) => g.id === 'gemini');
-    assert.ok(gemGroup.localCalls7d >= 2050, `Expected >= 2050 calls without 2000 cap, got ${gemGroup.localCalls7d}`);
+    const allRows = queryCalls({ unlimited: true, sinceMs: nowMs - 7 * 86_400_000 }, { dataDir });
+    assert.ok(allRows.length >= 2050, `Expected >= 2050 calls without 2000 cap, got ${allRows.length}`);
 
     // 4. calcWeightedAvgTps & formatUserMarkdownBanner without middot
     const weighted = calcWeightedAvgTps([

@@ -2,9 +2,9 @@
 
 [简体中文](./README.md) | **English**
 
-**Modular Native Control Center (MCP App) for Google Antigravity: Context Cache & Usage Stats, Local Code Review, Ecosystem & Harness Governance, Local Wallpaper Engine, and Zero-Dep Chinese Localization**
+**Modular Native Control Center (MCP App) for Google Antigravity: 3 Zero-Tamper Core Modules (Context Monitor & Vault / Local Code Review / Ecosystem Governance) + Pluggable Module Manager + Optional Client Mods (Localization & Wallpaper, Off by Default)**
 
-[![Version: v1.6.1](https://img.shields.io/badge/Version-v1.6.1-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v1.6.1)
+[![Version: v1.7.0](https://img.shields.io/badge/Version-v1.7.0-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v1.7.0)
 [![Antigravity 2.36.0 Update Verified](https://img.shields.io/badge/Antigravity%202.36.0-Update%20Verified-10b981.svg)](#battle-tested-official-update-survival-proof)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933.svg)](https://nodejs.org/)
@@ -23,9 +23,9 @@
 
 ## Quick Navigation
 
-- [Five Core Modules at a Glance](#five-core-modules-at-a-glance)
+- [Module Architecture at a Glance (3 Core + 1 Optional Client Mods)](#module-architecture-at-a-glance)
 - [Battle-Tested: Official Update Survival Proof](#battle-tested-official-update-survival-proof)
-- [What's New in v1.6.1 & v1.6.0](#whats-new-in-v161--v160)
+- [What's New in v1.7.0 & v1.6.x](#whats-new-in-v170--v16x)
 - [Quick Start (3-Step Prebuilt Bundle)](#quick-start)
 - [Key Features](#key-features)
 - [Architecture & Design Principles](#architecture--design-principles)
@@ -36,17 +36,16 @@
 
 ---
 
-## Five Core Modules at a Glance
+## Module Architecture at a Glance
 
-**Antigravity Hub** ships with a responsive dual-layout shell—a fixed `56px` left icon rail on wide viewports (`> 680px`) that collapses into a compact 5-module top bar in narrow side panes (`<= 680px`)—with **instant zh-CN / English language switching** without reloading.
+**Antigravity Hub v1.7.0** is powered by a unified `Module Registry`—showing **3 zero-tamper core modules by default** (`56px` left icon rail on wide viewports, compact 3-item top switcher on narrow panes), with live module toggling in **Settings → Module Manager** (no restart, zero data deletion) and **instant zh-CN / English switching**.
 
-| Module | Pain Point Solved | Core Capabilities |
-| :--- | :--- | :--- |
-| **1. Context Cache & Monitor** | Slow turns, unexplained prefix-cache drops, opaque context bloat, no cross-session cumulative spend view | 6-category context breakdown, **Cross-Session Cumulative Usage Stats (`Today/24h/7d/30d/All` + CNY/USD)**, click-through Asset Inspector, one-click Alert jump-to-step, main/sub-agent Decode TPS & TTFT, **Win32 120fps per-pixel alpha Orb with shared-anchor morphing Mini Bar**, unified pill Gemini KV timer, 3-source Handoff Capsule |
-| **2. Local Code Review** | Missing hardcoded secrets/merge conflicts/empty catches before commit, tedious manual lint/test, AI review polluting main chat context | Zero-dep Git diff parser (`uncommitted / staged / last_commit / branch`), **8 millisecond L1 static security & quality rules** (added lines only), whitelisted native project gates (`lint/typecheck/test/ruff/mypy/cargo/go`), **L2 isolated subagent review & one-click fix prompt**, persistent ignores & 20-report history |
-| **3. Ecosystem & Harness Governance** | Too many plugins/MCPs bloating every session; manual toggling across workflows risks disabling essentials | Effective Harness stack (`P1 Workspace` → `P4 Built-in`), **4-Pillar continuous health scoring**, offline 3-in-1 linter with tiered remediation, multi-signal classifier & interactive scenario profiles, pinned core plugins, immutable snapshots & CLI rollback |
-| **4. Local Wallpaper Engine**<br>`Appearance & Wallpaper` | Plain default UI without risking fragile ASAR repacking for visual customization | Zero-new-ASAR hot reload, external local wallpaper library (15 MiB breaker) + 100% read-only local folder scanning, custom rotation pools with dual-buffer crossfade, live slider tuning, light/dark theme bindings, instant & CLI emergency off |
-| **5. Antigravity Localization** | English-only native menus and UI; fear of third-party patches translating code or breaking updates | Pure Node.js streaming ASAR patcher (maintains 4 MiB SHA-256 integrity), 739+ curated entries, 3-layer hot-reloaded external dictionary, physical immunity zones (code/terminal/paths), true `app.asar` version anti-downgrade guard & one-click restore |
+| Module | Tier & Default | Pain Point Solved | Core Capabilities |
+| :--- | :--- | :--- | :--- |
+| **1. Context Monitor & Vault**<br>`monitor` | Core (always on) | Slow turns, prefix-cache drops, opaque context bloat, missing cumulative usage overview | 6-category context breakdown (Mounted Assets default-collapsed with quick Governance jump), **Cross-Session Cumulative Usage Stats**, click-through Asset Inspector, one-click Alert jump, main/sub-agent Decode TPS & TTFT, Win32 120fps Orb & Mini Bar, 3-source Handoff Capsule |
+| **2. Local Code Review**<br>`review` | Optional (ON) | Missing hardcoded secrets/conflicts/empty catches, tedious manual lint/test, AI review polluting chat | Zero-dep Git diff parser, **8 millisecond L1 static security rules**, whitelisted native project gates, **L2 isolated subagent review & one-click fix prompt**, persistent ignores & 20-report history |
+| **3. Ecosystem & Harness Governance**<br>`governance` | Optional (ON) | Too many plugins/MCPs bloating sessions; manual toggling risks disabling essentials | **3 streamlined tabs** (`Overview / Assets[Plugins & MCP + P1–P4 Stack] / Profiles & Snapshots`), 4-pillar continuous scoring, offline 3-in-1 linter, multi-signal profiles, immutable snapshots & CLI rollback |
+| **4. Client Mods**<br>`clientMods` | High-risk optional (OFF & hidden) | Using client localization or local wallpapers without cluttering the zero-tamper default workspace | **Unifies Localization & Local Wallpaper over one shared `app.asar` runtime**, decoupled into 3 sub-tabs (`Runtime / Localization / Wallpaper`) with independent sub-toggles (wallpaper-only mode supported); unified risk acknowledgment & always-available one-click Restore Original escape hatch |
 
 ---
 
@@ -69,7 +68,12 @@ We intentionally ran live, in-place official upgrades through **Antigravity `2.3
 
 ---
 
-## What's New in v1.6.1 & v1.6.0
+## What's New in v1.7.0 & v1.6.x
+
+- **v1.7.0 Modular Consolidation & Pluggable Module Manager**:
+  - **Cleaner Default Topology (3 Zero-Tamper Core + 1 Optional Client Mods)**: Default navigation focuses purely on `Monitor / Review / Governance` (zero client binary modification); merges the shared-`app.asar` **Localization** and **Local Wallpaper** modules into a single default-hidden **Client Mods (`clientMods`)** module with 3 decoupled sub-tabs (`Runtime / Localization / Wallpaper`) and independent `translationEnabled` control (allowing wallpaper-only mode).
+  - **Live Module Manager & Residual Patch Escape Hatch**: Added a top-level **Module Manager** section in Settings to toggle `Review / Governance / Client Mods` live without restarting or deleting data; surfaces a one-click Restore Original escape bar whenever a residual `app.asar` patch is detected while `clientMods` is off; added `ctx modules` CLI and lossless `v2 → v3` config migration with legacy `i18n`/`appearance` route aliases.
+  - **3-Tab Governance, Cleaner Context & Modular UI Build**: Consolidated Governance's `Plugins/MCP` and `Effective Stack` into one `Assets` tab (3 tabs total); defaulted Context's `Mounted Assets` card to collapsed with a quick Governance jump; split the 144 KB monolithic `index.html` into 6 per-module partials backed by a shared `module-registry.mjs`, and removed dormant `quota` dead code & unused tools.
 
 - **Gemini 512K Default Context Window & Model/Parameter Editor Modal (v1.6.1)**: Adjusted default Gemini context window to `512K` to match Antigravity's observed auto-compact threshold (added `gemini-4-carbon` limits & pricing with lossless `v1 → v2` config migration preserving custom overrides); added a dual-entry **Model & Parameter Editor** modal (from the Context `used / limit` card and Settings) with one-click Gemini `256K / 512K / 1.00M` presets, per-model limit & custom prefix editing, alert threshold & FX tuning, and a visual pricing editor; added a `512K` simulator tier and UTF-8 / i18n trie bundling, slimming the single-file UI further to **`466.6 KiB`**.
 - **New 5th Top-Level Module: Local Code Review (v1.6.0)**: Zero-dependency Git diff parser (`uncommitted / staged / last_commit / branch`, auto-folding lockfiles/dist/binaries); 8 millisecond L1 static security & quality rules (scanning added lines only); whitelisted native project gate detection & manual runner (`lint / typecheck / test / ruff / mypy / cargo / go vet`); L2 isolated subagent deep-review prompt builder, JSON report import, persistent ignores, 20-report history, and checkbox-driven targeted fix instructions.
@@ -104,7 +108,6 @@ We intentionally ran live, in-place official upgrades through **Antigravity `2.3
 > **Known Host Boundaries**
 > - **Time-to-First-Token (TTFT) & Exact Thinking Split**: Since `v1.5.5`, Antigravity Hub reads nanosecond-level TTFT, pure Decode TPS, and self-verified thinking/content token splits read-only (`node:sqlite` `{ readOnly: true }`) from Antigravity's local `conversations/<id>.db`, automatically failing open to transcript + tool-execution stripping if the DB is unavailable or changes schema.
 > - **Conversation Auto-Follow**: Whenever you start or send a message in any conversation, hooks immediately record the active session and all open monitors follow automatically along with the conversation's Git branch and vault. When passively browsing an older conversation without sending a message, picking it once in any monitor's dropdown syncs all open views.
-> - **Quota View Hidden**: Because Antigravity does not yet expose a public Quota API, the **Quota** tab is hidden from user-facing UI while preserving all core code and the pluggable `QuotaProvider` interface for future activation.
 
 ---
 
@@ -117,16 +120,16 @@ We intentionally ran live, in-place official upgrades through **Antigravity `2.3
 
 ### Option A: Prebuilt Release Bundle (Recommended, 3 Steps, Zero `npm install`)
 
-1. Download `context-cache-v1.6.1-plugin.zip` (readable `.mjs` source + pre-bundled single-file UI, zero `node_modules`) from [Releases](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest).
+1. Download `context-cache-v1.7.0-plugin.zip` (readable `.mjs` source + pre-bundled single-file UI, zero `node_modules`) from [Releases](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest).
 2. Extract into `~/.gemini/config/plugins/` so `plugin.json` lives at `~/.gemini/config/plugins/context-cache/plugin.json`:
    - **Windows PowerShell**:
      ```powershell
-     Expand-Archive -Path .\context-cache-v1.6.1-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
+     Expand-Archive -Path .\context-cache-v1.7.0-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
      ```
    - **macOS / Linux**:
      ```bash
      mkdir -p ~/.gemini/config/plugins
-     unzip -o context-cache-v1.6.1-plugin.zip -d ~/.gemini/config/plugins
+     unzip -o context-cache-v1.7.0-plugin.zip -d ~/.gemini/config/plugins
      ```
 3. Antigravity discovers and loads the plugin automatically (no restart required):
    - **Left Sidebar**: Open **`Antigravity Hub`** for the full-page console;
@@ -143,7 +146,7 @@ cd antigravity-hub
 # 2. Install dev-only UI build tools (never copied into deployed bundle)
 npm install
 
-# 3. Run full 21-file automated test suite (86 test cases, isolated temp dirs)
+# 3. Run full 23-file automated test suite (97 test cases, isolated temp dirs)
 npm test
 
 # 4. Build single-file MCP App UI and deploy to ~/.gemini/config/plugins/context-cache
@@ -216,7 +219,7 @@ npm run pack:release
 | Tier | Tools | Visibility | Model Context Impact |
 | :--- | :--- | :--- | :--- |
 | **Model-Visible (5 slim tools)** | `ctx_open_monitor`, `ctx_brief`, `ctx_save`, `ctx_search`, `ctx_doctor` | `["model", "app"]` | Minimal footprint (~`0.6K` tokens) |
-| **App-Only (11 UI private tools)** | `app_get_context_breakdown`, `app_get_calls`, `app_get_quota`, `app_calibrate_quota`, `app_vault_manage`, `app_config_manage`, `app_doctor_action`, `app_i18n_manage`, `app_governance_manage`, `app_appearance_manage`, `app_review_manage` | `["app"]` | **0 tokens** (invisible to model) |
+| **App-Only (9 private tools + Steps pane)** | `app_get_context_breakdown`, `app_get_calls`, `app_vault_manage`, `app_config_manage`, `app_doctor_action`, `app_i18n_manage`, `app_governance_manage`, `app_appearance_manage`, `app_review_manage`, `app_open_steps` | `["app"]` | **0 tokens** (invisible to model) |
 
 ### Five-Layer Anti-Fragile Design
 1. **Zero Runtime Dependencies**: Core Engine, Hooks, MCP Stdio Server, and CLI run purely on Node.js 24 native modules (`node:sqlite`, `node:http`, `node:crypto`). Deployed bundles contain **zero `node_modules`**.
@@ -241,9 +244,9 @@ node --no-warnings bin/ctx.mjs save --kind decision --title "Title" --summary "K
 # Full-text FTS5 search
 node --no-warnings bin/ctx.mjs search "cache drop"
 
-# Inspect calls/TPS or local quota reference summary
+# Inspect calls/TPS or module toggle status
 node --no-warnings bin/ctx.mjs calls
-node --no-warnings bin/ctx.mjs quota
+node --no-warnings bin/ctx.mjs modules status
 
 # Run diagnostics / self-healing repair (rebuild FTS5 index + reset circuit breaker; add --resync-telemetry to recompute historical TPS)
 node --no-warnings bin/ctx.mjs doctor
@@ -277,7 +280,7 @@ node --no-warnings bin/ctx.mjs i18n restore
 
 ### Smooth Upgrade
 - **In-App One-Click Update (v1.5.4+ Recommended)**: Open **Settings → Maintenance & Actions**, click **Check Updates**, then click **Update Now (SHA-256)** to verify checksums, atomically swap the plugin directory (auto-rollback on lock/error), and safely restart Antigravity.
-- **Prebuilt Bundle Manual Extract**: Download the latest `context-cache-v1.6.1-plugin.zip` and extract over `~/.gemini/config/plugins`. All vault memories, wallpapers, custom dictionaries, governance preferences, and snapshots live in `%USERPROFILE%\.context-cache` with **zero data loss**.
+- **Prebuilt Bundle Manual Extract**: Download the latest `context-cache-v1.7.0-plugin.zip` and extract over `~/.gemini/config/plugins`. All vault memories, wallpapers, custom dictionaries, governance preferences, and snapshots live in `%USERPROFILE%\.context-cache` with **zero data loss**.
 - **Source Users**: Run `git pull && npm run deploy`.
 
 ### Clean Uninstall & Lossless Rollback
@@ -323,8 +326,9 @@ context-cache/
 ├── bin/ctx.mjs                          # Host-agnostic CLI (vault / monitor / doctor / gov / wallpaper / i18n)
 ├── src/
 │   ├── core/                            # Zero-dependency Node.js 24 core engine
+│   │   ├── module-registry.mjs          # Shared Backend + Frontend Module Registry (3 Core + 1 Optional Client Mods)
 │   │   ├── paths.mjs                    # Cross-platform paths & external data directory resolution
-│   │   ├── config.mjs                   # Config, model limits, pricing, mini-bar layout & calibration
+│   │   ├── config.mjs                   # Config (v3 migration), module toggles, model limits, pricing & mini-bar layout
 │   │   ├── redact.mjs                   # Secret & credential redaction filter
 │   │   ├── git-context.mjs              # Read-only Git inspection (branch, changed files, recent commits)
 │   │   ├── storage.mjs                  # Atomic Markdown / JSONL truth-source I/O
@@ -335,7 +339,6 @@ context-cache/
 │   │   ├── native-step-metrics.mjs      # Zero-dep read-only native DB reader (nanosecond TTFT, decode duration & exact thinking split)
 │   │   ├── telemetry.mjs                # Multi-agent calls, Decode TPS, tool-exec stripping, cache-drop attribution & 4 alert classes
 │   │   ├── session-tracker.mjs          # Active conversation auto-follow & cross-view sync
-│   │   ├── quota.mjs                    # 5h/7d sliding window, calibration & QuotaProvider hook
 │   │   ├── popout-server.mjs            # 127.0.0.1 token-authenticated floating host server
 │   │   ├── win-floating-host.ps1        # Windows native frameless WebView2 floating window host
 │   │   ├── client-restart.mjs           # Detached safe Antigravity restart (never touches app.asar)
@@ -346,17 +349,18 @@ context-cache/
 │   │   ├── appearance/                  # Local wallpaper engine (library, read-only scan, rotation, fallback)
 │   │   └── i18n/                        # Zero-dep streaming ASAR localization engine & dictionaries
 │   ├── adapters/antigravity/            # Thin fail-open Hook adapter (5s timeout, 3-strike circuit breaker)
-│   ├── mcp/server.mjs                   # Zero-dep MCP Stdio Server (5 Model + 11 App-Only tools)
+│   ├── mcp/server.mjs                   # Zero-dep MCP Stdio Server (5 Model + 9 App-Only + Steps pane)
 │   └── ui/                              # Self-contained single-file modular console frontend
-│       ├── index.html                   # Console shell & Asset Inspector / Capsule / Settings modals
+│       ├── index.html                   # Slim console shell assembling 6 modular partials via INCLUDE
+│       ├── partials/                    # monitor / review / governance / client-mods / settings / modals HTML partials
 │       ├── styles.css                   # Light/dark Radix UI Colors theme & Mini Bar semantic chips
-│       ├── app.mjs                      # Monitor UI, alert jump-to-step & floating host integration
+│       ├── app.mjs                      # Monitor UI, live module visibility & floating host integration
 │       ├── i18n-ui.mjs                  # Zero-dep zh-CN / English UI dictionary
-│       ├── build-ui.mjs                 # esbuild single-file bundler
-│       └── modules/                     # review-module / appearance-module / governance-module / i18n-module
+│       ├── build-ui.mjs                 # esbuild + partial assembly + lossless i18n packing bundler
+│       └── modules/                     # monitor-* / review / governance / client-mods / appearance / i18n / settings
 ├── plugin/                              # Antigravity plugin manifest, hooks, rules, skills & logo
 ├── scripts/                             # deploy.mjs, pack-release.mjs & doctor.mjs
-├── tests/                               # 21 automated test suites (86 E2E / unit / resilience test cases)
+├── tests/                               # 23 automated test suites (97 E2E / unit / resilience test cases)
 ├── LICENSE                              # MIT License
 ├── README.md                            # Simplified Chinese documentation
 ├── README.en.md                         # English documentation

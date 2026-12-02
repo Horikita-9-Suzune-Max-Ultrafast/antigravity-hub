@@ -1,7 +1,7 @@
 {
   "name": "context-cache",
-  "version": "1.6.1",
-  "description": "Modular Antigravity Hub (MCP App): Context Monitor & 3-source handoff capsule, Local Code Review & Subagent Gatekeeper, Ecosystem & Harness Governance, Local Wallpaper Engine, and Zero-Dep Chinese Localization",
+  "version": "1.7.0",
+  "description": "Modular Antigravity Hub (MCP App): 3 Zero-Tamper Core Modules (Context Monitor & Vault, Local Code Review, Ecosystem Governance) + Pluggable Module Manager + Optional Client Mods (Localization & Local Wallpaper)",
   "license": "MIT",
   "type": "module",
   "private": true,

@@ -1,0 +1,411 @@
+      <!-- ==================== 模块 1：上下文监控 ==================== -->
+      <div id="module-monitor" class="console-module">
+    <header class="agy-header space-y-2.5">
+      <div class="header-top">
+        <div class="header-session-slot">
+          <div class="agy-select-wrap w-full" style="max-width: 340px;" id="sessionSelectHost"></div>
+          <button id="followToggleBtn" type="button" data-mode="auto" data-i18n-title="monitor.header.followAutoTitle" class="agy-btn agy-btn-secondary agy-icon-btn shrink-0 follow-toggle-btn">
+            <svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-target"/></svg>
+          </button>
+        </div>
+
+        <div class="header-actions-slot flex items-center gap-2 shrink-0">
+          <div class="agy-select-wrap shrink-0" id="pollIntervalHost"></div>
+
+          <button id="quickPopoutBtn" type="button" title="打开独立悬浮窗" data-i18n-title="monitor.header.popoutTitle" class="agy-btn agy-btn-secondary agy-btn-sm quick-popout-btn shrink-0">
+            <svg width="13" height="13" class="agy-ico" aria-hidden="true"><use href="#ico-popout"/></svg>
+            <span class="quick-popout-lbl" data-i18n="nav.popout">悬浮窗</span>
+          </button>
+
+          <button id="refreshBtn" type="button" title="立即刷新" data-i18n-title="monitor.header.refreshTitle" class="agy-btn agy-btn-secondary agy-icon-btn shrink-0">
+            <svg id="refreshSvg" width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-refresh"/></svg>
+          </button>
+
+          <button id="restartIdeBtn" type="button" title="重启插件或 Antigravity 客户端" data-i18n-title="monitor.header.restartTitle" data-i18n-aria="monitor.header.restartTitle" class="agy-btn agy-btn-secondary agy-icon-btn restart-ide-btn shrink-0">
+            <svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-restart"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="header-meta-row">
+        <span id="gitBadgePill" class="git-meta-pill min-w-0 max-w-full" data-nogit="false">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="git-meta-icon shrink-0">
+            <circle cx="5" cy="4" r="1.8"/><circle cx="11" cy="12" r="1.8"/><path d="M5 5.8V12M5 8.5c0-1.6 6-1.2 6 1.7"/>
+          </svg>
+          <span id="gitBranchLabel" class="git-meta-branch truncate">main</span>
+          <span id="gitHeadLabel" class="git-meta-head mono-num shrink-0"></span>
+          <span id="gitDirtyDot" class="git-dirty-dot hidden shrink-0" title="存在未提交改动" data-i18n-title="monitor.header.gitDirtyTitle"></span>
+        </span>
+
+        <div class="header-meta-right">
+          <div id="kvCountdownWrap" class="kv-pill-wrap hidden">
+            <div class="kv-pill-group" id="kvCountdownPill" data-kv-state="safe">
+              <span class="kv-pill-main mono-num">
+                <span class="kv-state-dot" aria-hidden="true"></span>
+                <span id="kvCountdownText">--:--</span>
+              </span>
+              <button id="kvHelpBtn" type="button" class="kv-help-btn" aria-label="关于 Gemini KV Cache 倒计时"><svg width="12" height="12" class="agy-ico" aria-hidden="true"><use href="#ico-help"/></svg></button>
+            </div>
+            <div id="kvHelpPopover" class="kv-help-popover hidden" role="tooltip">
+              <div class="text-xs font-semibold text-fg mb-1" data-i18n="monitor.kv.helpTitle">关于 Gemini KV Cache 倒计时</div>
+              <p class="text-xs text-muted m-0 leading-relaxed" data-i18n="monitor.kv.helpBody1"></p>
+              <p class="text-xs text-muted m-0 mt-1.5 leading-relaxed" data-i18n="monitor.kv.helpBody2"></p>
+            </div>
+          </div>
+
+          <button id="alertBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs">
+            <span id="alertDot" class="dot-sm" style="background: var(--success);"></span>
+            <span id="alertCountLabel" class="mono-num">0 项预警</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="alertsAcc" class="acc-body" data-open="false">
+        <div class="acc-inner">
+          <div class="agy-group p-3.5 mb-1 space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold text-warning" data-i18n="monitor.header.alertsTitle">异常预警</span>
+              <button id="alertsCloseBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="monitor.header.alertsCollapse">收起</button>
+            </div>
+            <div id="alertsList" class="divide-y"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pt-0.5">
+        <div class="seg-nav seg-nav-full" id="mainSegNav" role="tablist">
+          <div class="seg-indicator" id="mainSegIndicator"></div>
+          <button type="button" class="seg-tab" role="tab" data-tab="context" data-active="true" data-i18n="monitor.tab.context">上下文</button>
+          <button type="button" class="seg-tab" role="tab" data-tab="calls" data-active="false"><span data-i18n="monitor.tab.calls">明细</span> <span id="tabCallsCount" class="mono-num ml-0.5" style="opacity:0.7;">0</span></button>
+          <button type="button" class="seg-tab" role="tab" data-tab="stats" data-active="false" data-i18n="monitor.tab.stats">统计</button>
+          <button type="button" class="seg-tab" role="tab" data-tab="vault" data-active="false" data-i18n="monitor.tab.vault">记忆库</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="agy-main space-y-5">
+      <!-- ==================== 1. 上下文透视 ==================== -->
+      <section id="panel-context" class="space-y-5 panel-enter">
+        <!-- 实时任务步骤清单（自动追踪当前对话 update_steps / update_focus） -->
+        <div id="ctxStepsCard" class="agy-group steps-card hidden">
+          <button id="ctxStepsToggle" type="button" class="steps-card-head" aria-expanded="true">
+            <span class="steps-card-head-left min-w-0">
+              <svg class="steps-ring shrink-0" width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
+                <circle class="steps-ring-track" cx="10" cy="10" r="8"/>
+                <circle id="ctxStepsRingArc" class="steps-ring-arc" cx="10" cy="10" r="8" stroke-dasharray="50.27" stroke-dashoffset="50.27"/>
+              </svg>
+              <span id="ctxStepsSummary" class="text-xs font-semibold text-fg mono-num truncate">0/0 steps</span>
+              <span id="ctxStepsElapsed" class="text-xs text-muted mono-num shrink-0 hidden"></span>
+            </span>
+            <svg class="acc-chevron shrink-0" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 4l4 4-4 4"/>
+            </svg>
+          </button>
+          <div id="ctxStepsBody" class="steps-card-body">
+            <div id="ctxStepsFocus" class="steps-focus-row hidden"></div>
+            <ul id="ctxStepsList" class="steps-list"></ul>
+          </div>
+        </div>
+
+        <div class="agy-group p-5 space-y-4">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div class="text-xs font-medium text-muted" data-i18n="monitor.ctx.title">上下文占用</div>
+              <div class="flex items-baseline gap-2.5 mt-1 flex-wrap">
+                <span id="ctxPctBig" class="text-3xl font-semibold mono-num tracking-tight">0.0%</span>
+                <span class="inline-flex items-center gap-1.5">
+                  <span id="ctxRatioLabel" class="text-sm mono-num text-muted">0 / 512.0K</span>
+                  <button id="ctxLimitEditBtn" type="button" class="ctx-limit-edit-btn shrink-0" title="修改上下文窗口与监控参数" data-i18n-title="monitor.ctx.editParamsTitle" data-i18n-aria="monitor.ctx.editParamsTitle">
+                    <svg width="13" height="13" class="agy-ico" aria-hidden="true"><use href="#ico-sliders"/></svg>
+                  </button>
+                </span>
+                <span id="ctxHoverHint" class="agy-pill mono-num ctx-hover-hint" data-show="false"></span>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="openCapsuleFromCtxBtn" type="button" class="agy-btn agy-btn-primary">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <rect x="2" y="4.2" width="12" height="7.6" rx="3.8"/><path d="M8 4.2v7.6"/>
+                </svg>
+                <span data-i18n="monitor.ctx.generateCapsule">生成交接胶囊</span>
+              </button>
+              <span class="help-tip-wrap">
+                <button type="button" class="help-tip-btn" aria-label="什么是交接胶囊？" data-i18n-aria="monitor.ctx.capsuleHelpAria"><svg width="12" height="12" class="agy-ico" aria-hidden="true"><use href="#ico-help"/></svg></button>
+                <span class="help-tip-pop" role="tooltip">
+                  <strong data-i18n="monitor.ctx.capsuleHelpTitle">交接胶囊</strong><br/>
+                  <span data-i18n="monitor.ctx.capsuleHelpBody">将当前分支核心决策与状态压缩为紧凑交接包，新开对话可一键注入上下文。</span>
+                </span>
+              </span>
+            </div>
+          </div>
+
+          <div class="ctx-bar-wrap">
+            <div id="ctxSegBar" class="ctx-seg-bar"></div>
+            <div id="ctxThresholdLine" class="ctx-threshold-line" style="left: 75%;">
+              <span id="ctxThresholdLabel" class="ctx-threshold-label mono-num">75%</span>
+            </div>
+          </div>
+
+          <div class="kpi-grid pt-2 border-t">
+            <div class="space-y-0.5">
+              <div class="text-xs text-muted" data-i18n="monitor.ctx.kpiCache">缓存命中</div>
+              <div id="kpiCache" class="text-base font-semibold mono-num text-success">0.0%</div>
+            </div>
+            <div class="space-y-0.5">
+              <div class="text-xs text-muted" data-i18n="monitor.ctx.kpiTps">输出速度</div>
+              <div id="kpiTps" class="text-base font-semibold mono-num">0.0 tok/s</div>
+            </div>
+            <div class="space-y-0.5">
+              <div class="text-xs text-muted" data-i18n="monitor.ctx.kpiFree">剩余空间</div>
+              <div id="kpiFree" class="text-base font-semibold mono-num">0</div>
+            </div>
+            <div class="space-y-0.5">
+              <div class="text-xs text-muted" data-i18n="monitor.ctx.kpiCost">估算费用</div>
+              <div id="kpiCost" class="text-base font-semibold mono-num">$0.000</div>
+            </div>
+          </div>
+
+          <div id="ctxModelSimBar" class="ctx-sim-bar pt-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-muted shrink-0" data-i18n="monitor.ctx.modelSimLabel">切模型模拟</span>
+              <div class="agy-select-wrap" id="ctxModelSimSelectHost"></div>
+            </div>
+            <span id="ctxModelSimResult" class="mono-num text-muted" data-i18n="monitor.ctx.modelSimHint">选择目标窗口预览占比</span>
+          </div>
+        </div>
+
+        <div class="agy-group px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-start gap-2.5 flex-1" style="min-width: min(220px, 100%);">
+            <span class="dot-sm mt-1.5" style="background: var(--primary);"></span>
+            <div class="text-xs leading-relaxed">
+              <span class="font-semibold text-fg" data-i18n="monitor.ctx.attributionLabel">构成与缓存：</span>
+              <span id="ctxAttribution" class="text-muted" data-i18n="monitor.ctx.attributionLoading">正在加载会话数据...</span>
+            </div>
+          </div>
+          <button id="jumpCallsBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs shrink-0" data-i18n="monitor.ctx.viewCalls">查看调用明细 →</button>
+        </div>
+
+        <div class="split-5">
+          <div id="ctxBreakdownCard" class="agy-group p-5 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b">
+              <span class="text-sm font-semibold" data-i18n="monitor.ctx.breakdownTitle">已激活上下文构成</span>
+              <span class="text-xs mono-num text-muted">Tokens / %</span>
+            </div>
+            <div id="ctxBreakdownList" class="space-y-0.5"></div>
+
+            <div class="pt-3 border-t space-y-1.5">
+              <div class="text-xs font-medium text-muted" data-i18n="monitor.ctx.deferredTitle">延迟加载</div>
+              <div id="ctxDeferredList" class="space-y-1"></div>
+            </div>
+          </div>
+
+          <div id="inventoryCard" class="agy-group overflow-hidden flex flex-col">
+            <div class="px-5 py-3 flex items-center justify-between gap-2">
+              <button id="inventoryCollapseBtn" type="button" class="inv-card-toggle flex items-center gap-2 min-w-0 flex-1 text-left" data-open="false" aria-expanded="false">
+                <svg class="acc-chevron shrink-0" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <path d="M6 3.5L10.5 8L6 12.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span class="text-sm font-semibold truncate" data-i18n="monitor.ctx.mountedAssetsTitle">已挂载资产</span>
+                <span id="inventorySummaryBadge" class="agy-pill mono-num text-xs shrink-0">0</span>
+              </button>
+              <button id="inventoryGoGovBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs shrink-0" data-i18n="monitor.ctx.goGovAssets">前往治理 →</button>
+            </div>
+            <div id="inventoryBody" class="acc-body border-t" data-open="false">
+              <div class="acc-inner">
+                <div id="inventoryList" class="divide-y"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 2. 调用明细 & TPS ==================== -->
+      <section id="panel-calls" class="hidden space-y-4 panel-enter">
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+          <div class="seg-nav" id="callsModeNav">
+            <div class="seg-indicator" id="callsModeIndicator"></div>
+            <button type="button" class="seg-tab" data-mode="step" data-active="true" data-i18n="monitor.calls.modeStep">按步查看</button>
+            <button type="button" class="seg-tab" data-mode="summary" data-active="false" data-i18n="monitor.calls.modeSummary">总汇总</button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="agy-select-wrap" id="agentSelectHost"></div>
+            <div class="agy-select-wrap" id="modelSelectHost"></div>
+            <button id="onlyDropBtn" type="button" class="agy-btn agy-btn-secondary text-xs">
+              <span id="onlyDropDot" class="dot-sm" style="background: var(--border);"></span>
+              <span data-i18n="monitor.calls.onlyDrop">仅看缓存击穿</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="callsHeroSummary" class="calls-hero-strip agy-group">
+          <div class="calls-hero-item">
+            <span class="calls-hero-label" data-i18n="monitor.calls.heroSteps">调用步数</span>
+            <span id="callsHeroSteps" class="calls-hero-val mono-num">0 步</span>
+          </div>
+          <div class="calls-hero-sep" aria-hidden="true"></div>
+          <div class="calls-hero-item">
+            <span class="calls-hero-label" data-i18n="monitor.calls.heroAvgTps">平均速度</span>
+            <span id="callsHeroTps" class="calls-hero-val mono-num text-primary">0.0 tok/s</span>
+          </div>
+          <div class="calls-hero-sep" aria-hidden="true"></div>
+          <div class="calls-hero-item">
+            <span class="calls-hero-label" data-i18n="monitor.calls.heroCost">累计费用</span>
+            <span id="callsHeroCost" class="calls-hero-val mono-num text-fg">$0.000</span>
+          </div>
+          <div class="calls-hero-sync">
+            <span id="callsHeroModel" class="calls-hero-model mono-num hidden" title="当前模型" data-i18n-title="titlebar.modelTitle"></span>
+            <span id="lastUpdatedLabel" class="mono-num text-xs text-muted" data-i18n="monitor.calls.waitingSync">等待同步</span>
+          </div>
+        </div>
+
+        <div id="callsStepWrap" class="agy-group overflow-hidden">
+          <div class="overflow-x-auto scroll-thin">
+            <table class="calls-table">
+              <colgroup>
+                <col class="col-step" />
+                <col class="col-model" />
+                <col class="col-tps" />
+                <col class="col-dur" />
+                <col class="col-tok" />
+                <col class="col-cache" />
+                <col class="col-cost" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th data-i18n="monitor.calls.colStep">步序</th>
+                  <th data-i18n="monitor.calls.colModel">模型</th>
+                  <th class="text-right"><span class="col-full-lbl" data-i18n="monitor.calls.colTpsFull">有效</span><span data-i18n="monitor.calls.colTps">速度</span></th>
+                  <th class="text-right" title="单步模型耗时（支持 TTFT 时自动切换）" data-i18n-title="monitor.calls.colDurTitle"><span class="col-full-lbl" data-i18n="monitor.calls.colDurFull">模型</span><span data-i18n="monitor.calls.colDur">耗时</span> <svg width="12" height="12" class="agy-ico inline-block align-middle opacity-70" aria-hidden="true"><use href="#ico-info"/></svg></th>
+                  <th class="text-right" data-i18n="monitor.calls.colTokens">上下文 / 思考 / 正文</th>
+                  <th class="text-right"><span class="col-full-lbl" data-i18n="monitor.calls.colCacheFull">缓存</span><span data-i18n="monitor.calls.colCache">命中</span></th>
+                  <th class="text-right"><span class="col-full-lbl" data-i18n="monitor.calls.colCostFull">估算</span><span data-i18n="monitor.calls.colCost">费用</span></th>
+                </tr>
+              </thead>
+              <tbody id="callsTbody"></tbody>
+            </table>
+          </div>
+          <div class="px-4 py-2 border-t flex flex-wrap items-center justify-between gap-2 text-xs text-muted" style="background: var(--background);">
+            <span data-i18n="monitor.calls.footerHint">点击行展开单步解剖与归因</span>
+            <span id="callsFooterStats" class="mono-num text-fg font-medium"></span>
+          </div>
+        </div>
+
+        <div id="callsSummaryWrap" class="hidden split-2 panel-enter">
+          <div class="agy-group overflow-hidden">
+            <div class="px-5 py-3.5 border-b text-sm font-semibold" data-i18n="monitor.calls.summaryByAgent">按主 / 子 Agent 汇总</div>
+            <div id="summaryAgentList" class="divide-y"></div>
+          </div>
+          <div class="agy-group overflow-hidden">
+            <div class="px-5 py-3.5 border-b text-sm font-semibold" data-i18n="monitor.calls.summaryByModel">按模型汇总</div>
+            <div id="summaryModelList" class="divide-y"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 2.5. 跨会话累计统计 ==================== -->
+      <section id="panel-stats" class="hidden space-y-4 panel-enter">
+        <div class="stats-toolbar">
+          <div id="statsRangeNav" class="stats-range-seg" role="tablist">
+            <button type="button" class="stats-range-btn" data-stats-range="today" data-active="true" data-i18n="monitor.stats.rangeToday">今天</button>
+            <button type="button" class="stats-range-btn" data-stats-range="24h" data-i18n="monitor.stats.range24h">24 小时</button>
+            <button type="button" class="stats-range-btn" data-stats-range="7d" data-i18n="monitor.stats.range7d">7 天</button>
+            <button type="button" class="stats-range-btn" data-stats-range="30d" data-i18n="monitor.stats.range30d">30 天</button>
+            <button type="button" class="stats-range-btn" data-stats-range="all" data-i18n="monitor.stats.rangeAll">全部</button>
+          </div>
+          <div class="stats-toolbar-right">
+            <div class="agy-select-wrap" id="statsModelSelectHost"></div>
+            <button id="statsCurrencyBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm mono-num" data-i18n-title="monitor.stats.currencyTitle">¥ CNY</button>
+          </div>
+        </div>
+        <div class="stats-bento-grid">
+          <div class="agy-group stats-card">
+            <div class="stats-lbl" data-i18n="monitor.stats.totalTokens">累计 Token</div>
+            <div id="statsTotalTokens" class="stats-kpi-val mono-num">0</div>
+            <div id="statsTokensSub" class="stats-sub-row mono-num text-xs text-muted"></div>
+          </div>
+          <div class="agy-group stats-card">
+            <div class="stats-lbl" data-i18n="monitor.stats.requests">请求次数</div>
+            <div id="statsTotalRequests" class="stats-kpi-val mono-num">0</div>
+            <div id="statsCacheDropSub" class="text-xs text-muted" data-i18n="monitor.stats.noCacheDrop">无缓存击穿</div>
+          </div>
+          <div class="agy-group stats-card">
+            <div class="stats-lbl" data-i18n="monitor.stats.estCost">估算费用</div>
+            <div id="statsTotalCost" class="stats-kpi-val mono-num text-success">¥0.00</div>
+            <div class="text-xs text-muted" data-i18n="monitor.stats.costNote">本地费率估算</div>
+          </div>
+          <div class="agy-group stats-card">
+            <div class="stats-lbl" data-i18n="monitor.stats.cacheHitRate">缓存命中率</div>
+            <div id="statsCacheHitRate" class="stats-kpi-val mono-num">0.00%</div>
+            <div class="stats-hit-track"><div id="statsCacheHitFill" class="stats-hit-fill" style="transform:scaleX(0)"></div></div>
+          </div>
+          <div class="agy-group stats-card stats-card-wide">
+            <div class="stats-lbl" data-i18n="monitor.stats.outputSpeed">输出速度</div>
+            <div class="flex items-baseline gap-2.5 flex-wrap">
+              <span id="statsAvgTps" class="stats-kpi-val mono-num">—</span>
+              <span id="statsTimedCount" class="text-xs mono-num text-muted"></span>
+            </div>
+            <div id="statsTtftSub" class="text-xs text-muted mono-num" data-i18n="monitor.stats.ttftNone">暂无首字计时数据</div>
+          </div>
+        </div>
+        <div class="agy-group overflow-hidden">
+          <div class="px-4 py-3 border-b flex items-center justify-between gap-2">
+            <span class="text-sm font-semibold" data-i18n="monitor.stats.byModelTitle">按模型统计</span>
+            <span id="statsByModelCount" class="text-xs mono-num text-muted"></span>
+          </div>
+          <div id="statsByModelList" class="divide-y"></div>
+        </div>
+        <div id="statsAuditCard" class="agy-group overflow-hidden">
+          <div class="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-sm font-semibold" data-i18n="monitor.stats.auditTitle">后台安全审计（估算）</span>
+              <span id="statsAuditSharePill" class="agy-pill mono-num text-xs">0%</span>
+            </div>
+            <span id="statsAuditMeta" class="text-xs mono-num text-muted"></span>
+          </div>
+          <div id="statsAuditBody" class="p-4 space-y-3"></div>
+          <div id="statsAuditHandoffBar" class="hidden px-4 py-2.5 border-t flex flex-wrap items-center justify-between gap-2">
+            <span id="statsAuditHandoffHint" class="text-xs text-warning"></span>
+            <button id="statsAuditCapsuleBtn" type="button" class="agy-btn agy-btn-primary agy-btn-sm text-xs" data-i18n="monitor.stats.auditHandoffBtn">生成交接胶囊</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 4. 记忆库 ==================== -->
+      <section id="panel-vault" class="hidden space-y-5 panel-enter">
+        <div class="agy-group overflow-hidden">
+          <div class="p-5 pb-4 border-b space-y-3">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-sm font-semibold" data-i18n="monitor.vault.title">跨会话工作记忆库</span>
+                  <span id="vaultStaleBadge" class="hidden agy-pill mono-num text-warning" style="border-color: var(--warning);"></span>
+                </div>
+                <div id="vaultPathLabel" class="text-xs text-muted mt-1 mono-num">%USERPROFILE%\.context-cache</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <div class="flex items-center gap-1">
+                  <button id="openCapsuleFromVaultBtn" type="button" class="agy-btn agy-btn-secondary" data-i18n="monitor.vault.capsuleBtn">交接胶囊</button>
+                  <span class="help-tip-wrap">
+                    <button type="button" class="help-tip-btn" aria-label="什么是交接胶囊？" data-i18n-aria="monitor.ctx.capsuleHelpAria"><svg width="12" height="12" class="agy-ico" aria-hidden="true"><use href="#ico-help"/></svg></button>
+                    <span class="help-tip-pop" role="tooltip">
+                      <strong data-i18n="monitor.ctx.capsuleHelpTitle">交接胶囊</strong><br/>
+                      <span data-i18n="monitor.ctx.capsuleHelpBody">将当前分支核心决策与状态压缩为紧凑交接包，新开对话可一键注入上下文。</span>
+                    </span>
+                  </span>
+                </div>
+                <button id="openAddMemBtn" type="button" class="agy-btn agy-btn-primary" data-i18n="monitor.vault.addBtn">+ 新增记忆</button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="vaultSearch" type="text" placeholder="全文搜索决策、架构、踩坑或标签..." data-i18n-placeholder="monitor.vault.searchPlaceholder" class="agy-input flex-1" style="min-width: min(200px, 100%);" />
+              <div class="agy-select-wrap" id="vaultKindSelectHost"></div>
+            </div>
+          </div>
+
+          <div id="vaultList" class="divide-y"></div>
+        </div>
+      </section>
+    </main>
+      </div>

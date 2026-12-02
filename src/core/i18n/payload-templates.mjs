@@ -86,6 +86,7 @@ export function buildRendererRuntimeSource(bundleSnapshot, bundleFilePath = '', 
     bundleSnapshot || {
       version: 1,
       config: {
+        translationEnabled: true,
         brandMode: 'original',
         customBrandText: 'Antigravity',
         menuLocalizationEnabled: true,
@@ -249,6 +250,7 @@ export function buildRendererRuntimeSource(bundleSnapshot, bundleFilePath = '', 
       }
 
       state.config = cfg;
+      state.translationEnabled = cfg.translationEnabled === undefined ? true : Boolean(cfg.translationEnabled);
       state.exactMap = exact;
       state.patterns = compiledPatterns;
       state.brandMode = brandMode;
@@ -302,6 +304,7 @@ export function buildRendererRuntimeSource(bundleSnapshot, bundleFilePath = '', 
     }
 
     function translateString(raw) {
+      if (state.translationEnabled === false) return null;
       if (typeof raw !== 'string' || raw.length === 0 || raw.length > 500) return null;
       if (!ASCII_LETTER_RE.test(raw)) return null;
 
@@ -526,7 +529,7 @@ export function buildRendererRuntimeSource(bundleSnapshot, bundleFilePath = '', 
     }
 
     function walkSubtree(root) {
-      if (!root) return;
+      if (!root || state.translationEnabled === false) return;
       if (root.nodeType === 3) {
         processTextNode(root, false);
         return;
@@ -555,6 +558,7 @@ export function buildRendererRuntimeSource(bundleSnapshot, bundleFilePath = '', 
     }
 
     function syncDocumentTitle() {
+      if (state.translationEnabled === false) return;
       if (typeof document === 'undefined' || !document.title) return;
       var curTitle = document.title;
       if (curTitle === lastTitle) return;
@@ -1615,6 +1619,7 @@ export function buildMainRuntimeSource(bundleSnapshot, bundleFilePath = '') {
     bundleSnapshot || {
       version: 1,
       config: {
+        translationEnabled: true,
         brandMode: 'original',
         customBrandText: 'Antigravity',
         menuLocalizationEnabled: true,
@@ -1905,7 +1910,7 @@ export function buildMainRuntimeSource(bundleSnapshot, bundleFilePath = '') {
         try {
           var bundle = getLiveBundle();
           var cfg = (bundle && bundle.config) || {};
-          if (cfg.menuLocalizationEnabled === false) {
+          if (cfg.translationEnabled === false || cfg.menuLocalizationEnabled === false) {
             return origBuildFromTemplate(template);
           }
           var localized = localizeMenuItems(template, bundle);

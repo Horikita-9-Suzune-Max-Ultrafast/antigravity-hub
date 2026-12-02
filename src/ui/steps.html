@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Steps</title>
+  <style>
+/* INLINE_STYLES */
+  </style>
+</head>
+<body>
+  <div class="steps-pane">
+    <header class="steps-pane-header">
+      <div class="steps-pane-head-row">
+        <div class="steps-pane-title-wrap">
+          <svg class="steps-ring" width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
+            <circle class="steps-ring-track" cx="10" cy="10" r="8"/>
+            <circle id="stepsRingArc" class="steps-ring-arc" cx="10" cy="10" r="8" stroke-dasharray="50.27" stroke-dashoffset="50.27"/>
+          </svg>
+          <span id="stepsCountLabel" class="steps-pane-count">0/0 steps</span>
+          <span id="stepsElapsedLabel" class="steps-pane-elapsed hidden"></span>
+        </div>
+        <div class="steps-pane-actions">
+          <button id="followBtn" type="button" class="steps-icon-btn" data-active="true" title="自动跟随活跃对话">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.8"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2"/>
+            </svg>
+          </button>
+          <button id="refreshBtn" type="button" class="steps-icon-btn" title="立即刷新">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/><path d="M13.5 2.8v2.7h-2.7"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="steps-pane-session-row">
+        <select id="sessionSelect" class="steps-session-select" aria-label="选择对话"></select>
+      </div>
+    </header>
+
+    <main class="steps-pane-main">
+      <div id="stepsFocusBanner" class="steps-focus-banner hidden"></div>
+      <ul id="stepsList" class="steps-pane-list"></ul>
+      <div id="stepsEmptyState" class="steps-empty">
+        <div class="steps-empty-title">当前对话暂无步骤清单</div>
+        <div class="steps-empty-sub">当 Agent 创建或更新任务步骤时，这里会自动同步并固定显示。</div>
+      </div>
+    </main>
+  </div>
+  <script>
+/* INLINE_SCRIPT */
+  </script>
+</body>
+</html>

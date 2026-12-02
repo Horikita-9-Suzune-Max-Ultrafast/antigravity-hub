@@ -1,7 +1,6 @@
 import { clearNativeStepMetricsCache } from './native-step-metrics.mjs';
 import { clearTimingsCache, recordHookTiming } from './telemetry/timings-store.mjs';
 import {
-  resolveQuotaGroup,
   syncConversationTelemetry,
   queryCalls,
   resyncAllHistoricalTelemetry as resyncAllHistoricalTelemetryCore,
@@ -31,7 +30,6 @@ export function resyncAllHistoricalTelemetry(options = {}) {
 }
 
 export {
-  resolveQuotaGroup,
   recordHookTiming,
   syncConversationTelemetry,
   queryCalls,

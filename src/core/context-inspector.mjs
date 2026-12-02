@@ -427,6 +427,27 @@ export function inspectContext(params = {}, options = {}) {
 
   const isTurnActive = Boolean(matchedSession?.isActive && target.activeSession?.event === 'PreInvocation');
 
+  const rawSteps = analysis?.acc?.stepsTracker || null;
+  const stepsList = Array.isArray(rawSteps?.steps) ? rawSteps.steps : [];
+  let stepsDoneCount = 0;
+  let stepsInProgressCount = 0;
+  for (const st of stepsList) {
+    if (st.status === 'done') stepsDoneCount += 1;
+    else if (st.status === 'in_progress') stepsInProgressCount += 1;
+  }
+  const stepsTracker = {
+    hasSteps: stepsList.length > 0,
+    steps: stepsList,
+    focus: String(rawSteps?.focus || ''),
+    doneCount: stepsDoneCount,
+    inProgressCount: stepsInProgressCount,
+    totalCount: stepsList.length,
+    startedAtMs: Number(rawSteps?.startedAtMs) || 0,
+    updatedAtMs: Number(rawSteps?.updatedAtMs) || 0,
+    updateCount: Number(rawSteps?.updateCount) || 0,
+    stepIndex: Number(rawSteps?.stepIndex ?? -1),
+  };
+
   // Deterministic 12-hex revision digest for lastRev short-circuiting (§1.3 #3)
   const revSeed = [
     isAggregateAll ? '__active_all__' : convId || '',
@@ -443,6 +464,9 @@ export function inspectContext(params = {}, options = {}) {
     telemetry.rev || '',
     latestCallTsMs,
     isTurnActive ? 1 : 0,
+    stepsTracker.updateCount,
+    stepsTracker.updatedAtMs,
+    stepsTracker.focus,
     git.branch || '',
     git.head || '',
     git.dirty ? 1 : 0,
@@ -494,6 +518,7 @@ export function inspectContext(params = {}, options = {}) {
     deferred,
     inventories,
     alerts,
+    stepsTracker,
   };
 }
 

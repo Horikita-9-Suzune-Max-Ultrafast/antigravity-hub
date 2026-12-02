@@ -5,7 +5,10 @@
 
 import { App, applyDocumentTheme, applyHostStyleVariables, applyHostFonts, getDocumentTheme } from './core/mcp-app-client.mjs';
 import {
-  APP_VERSION, VALID_CONSOLE_MODULES, FEATURE_FLAGS, createUiState, createPrevDisplay,
+  OPTIONAL_MODULE_IDS, isModuleEnabled, resolveModuleTarget,
+} from '../core/module-registry.mjs';
+import {
+  APP_VERSION, VALID_CONSOLE_MODULES, createUiState, createPrevDisplay,
   resetSessionViewState, isPopoutOpen, isPopoutClosed, detectCurrentTheme, parseSizeDimensions,
 } from './core/store.mjs';
 import {
@@ -28,6 +31,7 @@ import { createReviewModule } from './modules/review-module.mjs';
 import { createGovernanceModule } from './modules/governance-module.mjs';
 import { createAppearanceModule } from './modules/appearance-module.mjs';
 import { createI18nModule } from './modules/i18n-module.mjs';
+import { createClientModsModule } from './modules/client-mods-module.mjs';
 import { createSettingsModule } from './modules/settings-module.mjs';
 import { createModelParamsModalModule } from './modules/model-params-modal.mjs';
 import { createNativeChromeModule, postHostWindowMsg } from './modules/native-chrome.mjs';
@@ -58,29 +62,16 @@ let autoPopoutTimer = null;
 const rpc = createRpcClient({ getMcpApp: () => mcpApp, popoutToken: POPOUT_TOKEN });
 const callAppTool = (name, args = {}, options = {}) => rpc.callAppTool(name, args, options);
 
-const modalCtrl = createModalController({
-  onClose: (id) => {
-    if (id === 'appRotationPoolModal') appearanceModule.onPoolModalClosed?.();
-  },
-});
-
+const modalCtrl = createModalController({ onClose: (id) => { if (id === 'appRotationPoolModal') appearanceModule.onPoolModalClosed?.(); } });
 const renderSelect = (hostId, cfg) => renderCustomSelect(hostId, cfg, { state, tr });
 const renderCallsSelects = () => renderCallsSelectsBase({ state, tr });
 const renderVaultSelects = () => renderVaultSelectsBase({ state, tr });
-
-function closeSelectMenus() {
-  if (!state.openSelectId) return;
-  state.openSelectId = null;
-  renderAllSelects();
-}
+const closeSelectMenus = () => { if (state.openSelectId) { state.openSelectId = null; renderAllSelects(); } };
 
 function closeKvPopovers() {
   for (const id of ['kvHelpPopover', 'settingsKvHelpPopover']) {
     const el = document.getElementById(id);
-    if (el) {
-      el.dataset.open = 'false';
-      el.classList.add('hidden');
-    }
+    if (el) { el.dataset.open = 'false'; el.classList.add('hidden'); }
   }
 }
 
@@ -92,29 +83,19 @@ function toggleKvPopover(popoverId, anchorEl) {
   if (!next) return;
   pop.classList.remove('hidden');
   pop.dataset.open = 'true';
-  positionFloatingLayer(pop, anchorEl, {
-    alignRight: popoverId === 'kvHelpPopover',
-    maxWidthCap: 300,
-    maxHeightCap: 260,
-    gap: 8,
-    pad: 10,
-    matchTriggerMinWidth: false,
-  });
+  positionFloatingLayer(pop, anchorEl, { alignRight: popoverId === 'kvHelpPopover', maxWidthCap: 300, maxHeightCap: 260, gap: 8, pad: 10, matchTriggerMinWidth: false });
 }
 
 const canSendToAgent = () => !IS_POPOUT && Boolean(mcpApp && (state.canSendMessage || state.canUpdateModelContext));
-
 async function sendToAgent(text) {
-  if (!text) return { mode: 'clipboard' };
-  if (!IS_POPOUT && mcpApp) {
-    if (state.canSendMessage && typeof mcpApp.sendMessage === 'function') {
-      await mcpApp.sendMessage({ role: 'user', content: [{ type: 'text', text }] });
-      return { mode: 'sent' };
-    }
-    if (state.canUpdateModelContext && typeof mcpApp.updateModelContext === 'function') {
-      await mcpApp.updateModelContext({ content: [{ type: 'text', text }] });
-      return { mode: 'attached' };
-    }
+  if (!text || IS_POPOUT || !mcpApp) return { mode: 'clipboard' };
+  if (state.canSendMessage && typeof mcpApp.sendMessage === 'function') {
+    await mcpApp.sendMessage({ role: 'user', content: [{ type: 'text', text }] });
+    return { mode: 'sent' };
+  }
+  if (state.canUpdateModelContext && typeof mcpApp.updateModelContext === 'function') {
+    await mcpApp.updateModelContext({ content: [{ type: 'text', text }] });
+    return { mode: 'attached' };
   }
   return { mode: 'clipboard' };
 }
@@ -124,6 +105,7 @@ async function persistConfigPatch(patch) {
   if (res?.config) state.config = res.config;
   if (res?.defaults) state.configDefaults = res.defaults;
   if (res?.popoutStatus) state.popoutStatus = res.popoutStatus;
+  if (res?.patchSummary) state.patchSummary = res.patchSummary;
   return res;
 }
 
@@ -135,13 +117,7 @@ function renderAllSelects(fromPoll = false) {
   monitorStats.renderSelects?.();
   renderVaultSelects();
   monitorContext.renderContextModelSim();
-  renderSelect('popoutSizeSelectHost', {
-    id: 'popoutSize',
-    value: state.config?.popout?.size || '460x720',
-    options: getPopoutSizes(tr),
-    fullWidth: true,
-    skipIfOpen: fromPoll,
-  });
+  renderSelect('popoutSizeSelectHost', { id: 'popoutSize', value: state.config?.popout?.size || '460x720', options: getPopoutSizes(tr), fullWidth: true, skipIfOpen: fromPoll });
   reviewModule.renderSelects?.();
   i18nModule.renderSelects?.();
   appearanceModule.renderSelects?.();
@@ -155,7 +131,12 @@ const nativeChrome = createNativeChromeModule({
   state, tr, getUiLang, isNativePopout: IS_NATIVE_POPOUT, popoutToken: POPOUT_TOKEN, popoutClientId: POPOUT_CLIENT_ID,
   persistConfigPatch, showToast,
   onSessionFollowSwitch: (convId) => { state.activeConversationId = convId; resetSessionViewState(state, prevDisplay); rpc.invalidateRev(); void pollAll(true); },
-  onSizeMoveChange: (active) => { state.sizeMoveActive = Boolean(active); if (!active) resizeScheduler.schedule(); },
+  onSizeMoveChange: (active) => {
+    const isActive = Boolean(active);
+    state.sizeMoveActive = isActive;
+    document.body?.classList?.toggle('is-sizemove', isActive);
+    if (!isActive) resizeScheduler.schedule();
+  },
   onModeChanged: (mode) => { if (mode === 'console') resizeScheduler.schedule(); },
 });
 
@@ -202,25 +183,24 @@ const governanceModule = createGovernanceModule({
 const appearanceModule = createAppearanceModule({
   callAppTool, esc, showToast, openModal: modalCtrl.openModal, closeModal: modalCtrl.closeModal,
   positionIndicator, renderCustomSelect: renderSelect, onOpenSettings: () => openSettingsPage(),
-  onGoI18nPatch: () => switchModule('i18n', 'status'), popoutToken: POPOUT_TOKEN,
+  onGoI18nPatch: () => switchModule('clientMods', 'runtime'), popoutToken: POPOUT_TOKEN,
 });
 const i18nModule = createI18nModule({
   callAppTool, esc, showToast, openModal: modalCtrl.openModal, closeModal: modalCtrl.closeModal,
   positionIndicator, renderCustomSelect: renderSelect,
-  onStatusChange: (data) => {
-    if (data?.config && state.config) {
-      state.config.i18n = { ...(state.config.i18n || {}), ...data.config };
-      settingsModule.renderSettings();
-    }
-    const dot = document.getElementById('railI18nAlertDot');
-    const i18nOn = Boolean(data?.config?.enabled ?? state.config?.i18n?.enabled);
-    const shouldAlert = (i18nOn && data?.status === 'outdated_after_update') || data?.status === 'patched_by_other';
-    if (dot) dot.classList.toggle('hidden', !shouldAlert);
-  },
+  isClientModsEnabled: () => isModuleEnabled(state.config, 'clientMods'),
+  onStatusChange: (data) => clientModsModule.handleI18nStatusChange(data, () => settingsModule.renderSettings()),
   onOpenSettings: () => openSettingsPage(),
 });
+const clientModsModule = createClientModsModule({
+  state, tr, callAppTool, persistConfigPatch, i18nModule, appearanceModule,
+  positionIndicator, showToast, openModal: modalCtrl.openModal, closeModal: modalCtrl.closeModal,
+  onOpenRuntime: () => switchModule('clientMods', 'runtime'),
+  onModulesChanged: () => { syncModuleVisibility(); settingsModule.renderSettings(); },
+});
 const settingsModule = createSettingsModule({
-  state, tr, getUiLang, normalizeUiLang, defaultUiLang: DEFAULT_UI_LANG, isNativePopout: IS_NATIVE_POPOUT,
+  state, tr, getUiLang, normalizeUiLang, defaultUiLang: DEFAULT_UI_LANG,
+  isPopout: IS_POPOUT, isNativePopout: IS_NATIVE_POPOUT, getDocumentTheme,
   callAppTool, getMcpApp: () => mcpApp, persistConfigPatch, applyUiLanguage, restartPollTimer,
   renderContext: (anim) => monitorContext.renderContext(anim), syncKvCountdownUi: () => monitorContext.syncKvCountdownUi(),
   renderNativePinButton: () => nativeChrome.renderNativePinButton(),
@@ -234,28 +214,40 @@ const settingsModule = createSettingsModule({
   },
   onOpenPopout: () => void openPopoutWindow({ manual: true }),
   onSetSharedWidth: (w) => nativeChrome.setSharedWidth(w),
-  onRequestEnableI18n: () => i18nModule.openRiskModal(),
-  onI18nConfigChanged: () => void i18nModule.loadStatus(false),
+  onRequestEnableClientMods: () => clientModsModule.openRiskModal(),
+  onRequestRestorePatch: () => void clientModsModule.openRestoreConfirm(),
+  onModulesChanged: () => {
+    syncModuleVisibility();
+    monitorContext.renderContext(false);
+  },
   onOpenModelParams: (tab) => modelParamsModal.open(tab),
-  onAfterConfigReset: async () => { rpc.invalidateRev(); await pollAll(true); },
+  onAfterConfigReset: async () => { rpc.invalidateRev(); syncModuleVisibility(); await pollAll(true); },
+  onSoftReload: async () => {
+    rpc.invalidateRev();
+    monitorContext.resetCache();
+    monitorCalls.resetCache();
+    monitorStats.resetCache();
+    monitorVault.resetCache();
+    nativeChrome.resetCache();
+    await hydrateInitialConfig();
+    await pollAll(true);
+    resizeScheduler.schedule();
+  },
   showToast, openModal: modalCtrl.openModal, closeModal: modalCtrl.closeModal,
 });
 
-const resizeScheduler = createResizeScheduler(() => {
-  if (state.sizeMoveActive) return;
+function repositionActiveIndicators() {
   if (state.activeModule === 'monitor') {
     positionIndicator('mainSegNav', 'mainSegIndicator');
-    if (state.activeTab === 'calls') {
-      positionIndicator('callsModeNav', 'callsModeIndicator');
-      fitCallsTableLayout();
-    }
-  } else if (state.activeModule === 'governance') {
-    governanceModule.positionSubNav?.();
-  } else if (state.activeModule === 'appearance') {
-    appearanceModule.positionSubNav?.();
-  } else if (state.activeModule === 'i18n') {
-    i18nModule.positionSubNav?.();
-  }
+    if (state.activeTab === 'calls') positionIndicator('callsModeNav', 'callsModeIndicator');
+  } else if (state.activeModule === 'governance') governanceModule.positionSubNav?.();
+  else if (state.activeModule === 'clientMods') clientModsModule.positionSubNav?.();
+}
+
+const resizeScheduler = createResizeScheduler(() => {
+  repositionActiveIndicators();
+  if (state.sizeMoveActive) return;
+  if (state.activeModule === 'monitor' && state.activeTab === 'calls') fitCallsTableLayout();
   clampOpenSelectMenus();
   clampOpenKvPopovers();
   nativeChrome.fitNativeTitleBar();
@@ -264,19 +256,22 @@ const resizeScheduler = createResizeScheduler(() => {
 // =========================================================================
 // Navigation, Settings & i18n
 // =========================================================================
+function syncModuleVisibility() {
+  for (const modId of OPTIONAL_MODULE_IDS) {
+    const enabled = isModuleEnabled(state.config, modId);
+    document.querySelectorAll(`#consoleRail [data-module="${modId}"], #consoleTopBar [data-module="${modId}"]`).forEach((btn) => btn.classList.toggle('hidden', !enabled));
+  }
+  if (!isModuleEnabled(state.config, state.activeModule)) state.activeModule = 'monitor';
+  if (!isModuleEnabled(state.config, 'clientMods')) document.getElementById('i18nUpdateBanner')?.classList.add('hidden');
+  syncNavState();
+}
+
 function syncNavState() {
   const activeKey = state.settingsOpen ? 'settings' : state.activeModule;
-  for (const mod of VALID_CONSOLE_MODULES) {
-    document.getElementById(`module-${mod}`)?.classList.toggle('hidden', state.settingsOpen || state.activeModule !== mod);
-  }
+  for (const mod of VALID_CONSOLE_MODULES) document.getElementById(`module-${mod}`)?.classList.toggle('hidden', state.settingsOpen || state.activeModule !== mod);
   document.getElementById('module-settings')?.classList.toggle('hidden', !state.settingsOpen);
-  document.querySelectorAll('#consoleRail [data-module], #consoleTopBar [data-module]').forEach((btn) => {
-    btn.dataset.active = String(btn.dataset.module === activeKey);
-  });
-  for (const id of ['railSettingsBtn', 'topBarSettingsBtn']) {
-    const btn = document.getElementById(id);
-    if (btn) btn.dataset.active = String(state.settingsOpen);
-  }
+  document.querySelectorAll('#consoleRail [data-module], #consoleTopBar [data-module]').forEach((btn) => { btn.dataset.active = String(btn.dataset.module === activeKey); });
+  for (const id of ['railSettingsBtn', 'topBarSettingsBtn']) { const btn = document.getElementById(id); if (btn) btn.dataset.active = String(state.settingsOpen); }
 }
 
 function openSettingsPage() {
@@ -291,32 +286,38 @@ function openSettingsPage() {
 function closeSettingsPage() {
   state.settingsOpen = false;
   state.inSettings = false;
+  if (!isModuleEnabled(state.config, state.activeModule)) state.activeModule = 'monitor';
   syncNavState();
   resizeScheduler.schedule();
 }
 
-function switchModule(mod, subTab = null) {
-  const next = VALID_CONSOLE_MODULES.includes(mod) ? mod : 'monitor';
+function switchModule(mod, subTab = null, nestedTab = null) {
+  const resolved = resolveModuleTarget(mod, subTab);
+  const next = resolved.module;
+  const targetSub = resolved.subTab;
+  const targetNested = nestedTab || resolved.nestedTab;
+  if (!isModuleEnabled(state.config, next)) {
+    openSettingsPage();
+    showToast(tr('toast.moduleDisabledOpenSettings'));
+    return;
+  }
   state.settingsOpen = false;
   state.inSettings = false;
   state.activeModule = next;
   syncNavState();
   if (next === 'monitor') {
-    if (subTab) switchTab(subTab);
+    if (targetSub) switchTab(targetSub);
     else resizeScheduler.schedule();
   } else if (next === 'review') void reviewModule.activate();
-  else if (next === 'governance') void governanceModule.activate(subTab);
-  else if (next === 'appearance') void appearanceModule.activate(subTab);
-  else if (next === 'i18n') void i18nModule.activate(subTab);
+  else if (next === 'governance') void governanceModule.activate(targetSub);
+  else if (next === 'clientMods') void clientModsModule.activate(targetSub, targetNested);
 }
 
 function switchTab(tab) {
-  const valid = FEATURE_FLAGS.showQuotaUi
-    ? ['context', 'calls', 'stats', 'vault', 'quota']
-    : ['context', 'calls', 'stats', 'vault'];
+  const valid = ['context', 'calls', 'stats', 'vault'];
   const next = valid.includes(tab) ? tab : 'context';
   state.activeTab = next;
-  for (const t of ['context', 'calls', 'stats', 'vault', 'quota']) {
+  for (const t of valid) {
     document.getElementById(`panel-${t}`)?.classList.toggle('hidden', t !== next);
   }
   document.querySelectorAll('#mainSegNav .seg-tab').forEach((b) => {
@@ -511,6 +512,8 @@ async function hydrateInitialConfig() {
     if (res?.config) state.config = res.config;
     if (res?.defaults) state.configDefaults = res.defaults;
     if (res?.popoutStatus) state.popoutStatus = res.popoutStatus;
+    if (res?.patchSummary) state.patchSummary = res.patchSummary;
+    syncModuleVisibility();
     applyUiLanguage(state.config?.uiLanguage || DEFAULT_UI_LANG);
     state.windowPinned = state.config?.popout?.alwaysOnTop !== false;
     nativeChrome.renderNativePinButton();
@@ -528,7 +531,12 @@ async function hydrateInitialConfig() {
       }
     }
     const defMod = state.config?.console?.defaultModule;
-    if (defMod && VALID_CONSOLE_MODULES.includes(defMod) && defMod !== state.activeModule) switchModule(defMod);
+    if (defMod && VALID_CONSOLE_MODULES.includes(defMod) && isModuleEnabled(state.config, defMod) && defMod !== state.activeModule) {
+      switchModule(defMod);
+    }
+    if (isModuleEnabled(state.config, 'clientMods') && state.patchSummary?.outdated && !state.i18nBannerDismissed && state.config?.i18n?.updateReminderEnabled !== false) {
+      document.getElementById('i18nUpdateBanner')?.classList.remove('hidden');
+    }
   } catch {
     applyUiLanguage(DEFAULT_UI_LANG);
   }
@@ -546,6 +554,7 @@ async function bootstrap() {
   governanceModule.init();
   appearanceModule.init();
   i18nModule.init();
+  clientModsModule.init();
   settingsModule.bindEvents();
   modelParamsModal.bindEvents();
   bindGlobalUiEvents({
@@ -555,7 +564,9 @@ async function bootstrap() {
     closeSelectMenus, closeKvPopovers, toggleKvPopover, switchModule, switchTab, openSettingsPage, closeSettingsPage,
     openPopoutWindow, exitGlobalLauncherMode, pollAll, restartPollTimer,
   });
-  syncNavState();
+  syncModuleVisibility();
+  resizeScheduler.observe(document.getElementById('appShell'));
+  resizeScheduler.observe(document.getElementById('mainSegNav'));
 
   const initialTheme = urlParams.get('theme');
   applyDocumentTheme(initialTheme === 'light' || initialTheme === 'dark' ? initialTheme : getDocumentTheme());
@@ -579,8 +590,18 @@ async function bootstrap() {
         if (sc.context.projectDir) state.activeProjectDir = sc.context.projectDir;
         monitorContext.renderContext(false);
       }
-      if (sc.initialModule && VALID_CONSOLE_MODULES.includes(sc.initialModule)) switchModule(sc.initialModule, sc.initialTab || null);
-      else if (sc.initialTab) switchTab(sc.initialTab);
+      if (sc.config) {
+        state.config = sc.config;
+        syncModuleVisibility();
+      }
+      if (sc.disabledRequestedModule) {
+        openSettingsPage();
+        showToast(tr('toast.moduleDisabledOpenSettings'));
+      } else if (sc.initialModule) {
+        switchModule(sc.initialModule, sc.initialSubTab || sc.initialTab || null);
+      } else if (sc.initialTab) {
+        switchTab(sc.initialTab);
+      }
     };
     try {
       await mcpApp.connect();

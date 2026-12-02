@@ -2,16 +2,14 @@
  * Centralized UI state, defaults, and lightweight reactive helpers.
  */
 
-export const APP_VERSION = '1.6.1';
+import { CONSOLE_MODULES, DEFAULT_MODULE_STATES } from '../../core/module-registry.mjs';
+
+export const APP_VERSION = '1.7.0';
 export const CALLS_INITIAL_RENDER_LIMIT = 120;
 export const MINI_BAR_DEFAULT_ORDER = ['context', 'cache', 'kv', 'tps', 'model'];
 export const SHARED_WIDTH_PRESETS = [380, 460, 640];
-export const VALID_CONSOLE_MODULES = ['monitor', 'review', 'governance', 'appearance', 'i18n'];
+export const VALID_CONSOLE_MODULES = [...CONSOLE_MODULES];
 export const VALID_WINDOW_MODES = ['console', 'minibar', 'orb'];
-
-export const FEATURE_FLAGS = {
-  showQuotaUi: false,
-};
 
 export function createDefaultUiConfig(defaultLang = 'zh-CN') {
   return {
@@ -20,6 +18,12 @@ export function createDefaultUiConfig(defaultLang = 'zh-CN') {
     cnyPerUsd: 7.2,
     pollIntervalSec: 5,
     auxAutoOpen: true,
+    modules: {
+      ...DEFAULT_MODULE_STATES,
+    },
+    clientMods: {
+      riskAcknowledgedAt: null,
+    },
     popout: {
       enabled: false,
       autoLaunchOnStartup: true,
@@ -83,8 +87,9 @@ export function createUiState({ defaultLang = 'zh-CN', initialPinned = true, isP
       port: null,
       activeClients: 0,
     },
-    activeModule: 'monitor', // 'monitor' | 'review' | 'governance' | 'appearance' | 'i18n'
+    activeModule: 'monitor', // 'monitor' | 'review' | 'governance' | 'clientMods'
     i18nStatus: null,
+    patchSummary: null,
     i18nBannerDismissed: false,
     activeTab: 'context',
     callsMode: 'step',
@@ -97,12 +102,12 @@ export function createUiState({ defaultLang = 'zh-CN', initialPinned = true, isP
     statsModelFilter: 'all',
     statsData: null,
     vaultKind: 'all',
-    calGroup: 'gemini',
     newMemKind: 'decision',
     capsuleMode: 'human',
     capsuleBudgetPreset: 'standard',
     modelSimLimit: '',
     inspectedAsset: null,
+    assetsCardOpen: false,
     inSettings: false,
     openSelectId: null,
     openAccIdx: 0,
@@ -117,7 +122,6 @@ export function createUiState({ defaultLang = 'zh-CN', initialPinned = true, isP
     userClosedPopoutSession: false,
     contextData: null,
     callsData: null,
-    quotaData: null,
     vaultData: null,
     capsuleData: null,
     reviewData: null,

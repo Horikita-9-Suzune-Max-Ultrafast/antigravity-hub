@@ -31,38 +31,6 @@ const TIMING_SOURCE_PRIORITY = {
   native_db: 4,
 };
 
-const QUOTA_REGEX_CACHE = new Map();
-
-function compileSafeRegex(pattern) {
-  if (!pattern || typeof pattern !== 'string') return null;
-  if (QUOTA_REGEX_CACHE.has(pattern)) return QUOTA_REGEX_CACHE.get(pattern);
-  let re = null;
-  try {
-    re = new RegExp(pattern, 'i');
-  } catch {
-    re = null;
-  }
-  if (QUOTA_REGEX_CACHE.size > 128) QUOTA_REGEX_CACHE.clear();
-  QUOTA_REGEX_CACHE.set(pattern, re);
-  return re;
-}
-
-/**
- * Resolve quota group id for a model name based on config.quotaGroups.
- */
-export function resolveQuotaGroup(modelName, config) {
-  const name = String(modelName || '').toLowerCase();
-  const groups = config?.quotaGroups || [];
-  for (const g of groups) {
-    const inc = compileSafeRegex(g.includePattern);
-    const exc = compileSafeRegex(g.excludePattern);
-    if (inc && inc.test(name) && (!exc || !exc.test(name))) {
-      return g.id;
-    }
-  }
-  return groups[0]?.id || 'gemini';
-}
-
 export function rowToCall(r) {
   return {
     callUid: r.call_uid,
@@ -564,7 +532,7 @@ export function buildCallsFromSteps({
       effectiveTps,
       cacheHitRate,
       estimatedCostUsd,
-      quotaGroup: resolveQuotaGroup(step.model, config),
+      quotaGroup: 'default',
       toolCallCount: Array.isArray(step.toolCalls) ? step.toolCalls.length : 0,
       hasMedia: hasRecentMedia,
     };

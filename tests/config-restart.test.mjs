@@ -53,10 +53,19 @@ test('config uiLanguage defaults, validation, persistence, defaultModule, and pr
     }
     assert.equal(sanitizeConfig({ uiLanguage: 'EN' }).uiLanguage, 'en');
 
-    // console.defaultModule allows all 5 modules
-    for (const mod of ['monitor', 'review', 'governance', 'appearance', 'i18n']) {
+    // console.defaultModule allows enabled modules and resolves legacy aliases when clientMods is enabled
+    for (const mod of ['monitor', 'review', 'governance']) {
       assert.equal(sanitizeConfig({ console: { defaultModule: mod } }).console.defaultModule, mod);
     }
+    assert.equal(
+      sanitizeConfig({ modules: { clientMods: true }, console: { defaultModule: 'clientMods' } }).console.defaultModule,
+      'clientMods'
+    );
+    assert.equal(
+      sanitizeConfig({ modules: { clientMods: true }, console: { defaultModule: 'appearance' } }).console.defaultModule,
+      'clientMods'
+    );
+    assert.equal(sanitizeConfig({ console: { defaultModule: 'appearance' } }).console.defaultModule, 'monitor');
     assert.equal(sanitizeConfig({ console: { defaultModule: 'unknown' } }).console.defaultModule, 'monitor');
 
     // Prototype pollution guard
@@ -65,12 +74,12 @@ test('config uiLanguage defaults, validation, persistence, defaultModule, and pr
     assert.equal(clean.uiLanguage, 'en');
     assert.equal(({}).polluted, undefined);
 
-    // v1 -> v2 migration upgrades legacy Gemini 1M defaults to 512K, while preserving explicit v2 overrides
+    // v1 -> v3 migration upgrades legacy Gemini 1M defaults to 512K, while preserving explicit overrides
     const migrated = sanitizeConfig({
       version: 1,
       modelLimits: { 'gemini-4-neon': 1000000, 'gemini-4-pro': 256000, 'claude-4': 200000 },
     });
-    assert.equal(migrated.version, 2);
+    assert.equal(migrated.version, 3);
     assert.equal(migrated.modelLimits['gemini-4-neon'], 512000);
     assert.equal(migrated.modelLimits['gemini-4-pro'], 256000);
 
@@ -180,7 +189,7 @@ test('MCP app_config_manage handles uiLanguage persistence, restart_antigravity,
 
   const dispatcher = createMcpDispatcher({ dataDir, projectDir: root });
   try {
-    assert.equal(SERVER_INFO.version, '1.6.1');
+    assert.equal(SERVER_INFO.version, '1.7.0');
 
     // Default config get
     const rGet = await dispatcher.callTool('app_config_manage', { action: 'get' });
@@ -213,6 +222,16 @@ test('MCP app_config_manage handles uiLanguage persistence, restart_antigravity,
     assert.ok(!rMiss.isError);
     assert.equal(rMiss.structuredContent.ok, false);
     assert.equal(rMiss.structuredContent.status, 'not_found');
+
+    // restart_plugin clears caches and returns reload mode cleanly
+    const rPlugin = await dispatcher.callTool('app_config_manage', {
+      action: 'restart_plugin',
+      dryRun: true,
+    });
+    assert.ok(!rPlugin.isError);
+    assert.equal(rPlugin.structuredContent.ok, true);
+    assert.equal(rPlugin.structuredContent.clearedCaches, true);
+    assert.equal(rPlugin.structuredContent.mode, 'reload');
 
     // restart_antigravity with fake installDir + dryRun -> ok
     const rDry = await dispatcher.callTool('app_config_manage', {

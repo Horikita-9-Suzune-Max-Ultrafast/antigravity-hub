@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { buildUi } from '../src/ui/build-ui.mjs';
+import { buildUi, buildStepsUi } from '../src/ui/build-ui.mjs';
 import { PopoutServerManager } from '../src/core/popout-server.mjs';
 
 const SERVER_SCRIPT = path.resolve('src/mcp/server.mjs');
@@ -64,9 +64,11 @@ test('MCP App Stdio Server serves ui:// single-file HTML, exposes 5 model + 11 a
   const appDataDir = path.join(root, 'antigravity');
   const workspaceDir = path.join(root, 'workspace');
   const uiOut = path.join(root, 'dashboard.html');
+  const stepsUiOut = path.join(root, 'steps.html');
 
   fs.mkdirSync(workspaceDir, { recursive: true });
   await buildUi({ outPath: uiOut });
+  await buildStepsUi({ outPath: stepsUiOut });
 
   const child = spawn(process.execPath, ['--no-warnings', SERVER_SCRIPT], {
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -77,6 +79,7 @@ test('MCP App Stdio Server serves ui:// single-file HTML, exposes 5 model + 11 a
       ANTIGRAVITY_APP_DATA_DIR: appDataDir,
       CONTEXT_CACHE_WORKSPACE: workspaceDir,
       CONTEXT_CACHE_APP_HTML: uiOut,
+      CONTEXT_CACHE_STEPS_HTML: stepsUiOut,
     },
   });
 
@@ -90,17 +93,22 @@ test('MCP App Stdio Server serves ui:// single-file HTML, exposes 5 model + 11 a
       clientInfo: { name: 'test-harness', version: '1.0.0' },
     });
     assert.equal(initResp.result.serverInfo.name, 'context-cache-server');
-    assert.equal(initResp.result.serverInfo.version, '1.6.1');
+    assert.equal(initResp.result.serverInfo.version, '1.7.0');
     assert.ok(initResp.result.capabilities.tools);
     assert.ok(initResp.result.capabilities.resources);
     client.notify('notifications/initialized', {});
 
     // 2. resources/list & resources/read
     const resList = await client.request('resources/list');
-    assert.equal(resList.result.resources.length, 1);
+    assert.equal(resList.result.resources.length, 2);
     assert.equal(resList.result.resources[0].uri, 'ui://context-cache/dashboard.html');
+    assert.equal(resList.result.resources[1].uri, 'ui://context-cache/steps.html');
     assert.equal(resList.result.resources[0].mimeType, 'text/html;profile=mcp-app');
     assert.equal(resList.result.resources[0]._meta.ui.prefersBorder, false);
+
+    const stepsResRead = await client.request('resources/read', { uri: 'ui://context-cache/steps.html' });
+    assert.equal(stepsResRead.result.contents[0].mimeType, 'text/html;profile=mcp-app');
+    assert.ok(stepsResRead.result.contents[0].text.includes('stepsCountLabel'), 'Steps UI HTML must render checklist container');
 
     const resRead = await client.request('resources/read', { uri: 'ui://context-cache/dashboard.html' });
     const html = resRead.result.contents[0].text;
@@ -108,7 +116,7 @@ test('MCP App Stdio Server serves ui:// single-file HTML, exposes 5 model + 11 a
     assert.ok(html.length > 5000 && Buffer.byteLength(html, 'utf8') < 10 * 1024 * 1024);
     assert.ok(!/<(?:script|link)\b[^>]+(?:src|href)\s*=\s*["']https?:\/\//i.test(html), 'UI HTML must have zero external script/link URLs');
     assert.ok(!html.includes('runLiveChangeDemo'), 'Formal UI must remove temporary preview demo controls');
-    assert.match(html, /class="seg-tab hidden"[^>]*data-tab="quota"/, 'Quota tab must be hidden from user-facing UI');
+    assert.equal(html.includes('data-tab="quota"'), false, 'Legacy quota tab must be completely removed from UI');
     assert.ok(html.includes('globalLauncherView'), 'Left-sidebar floating launcher view must exist');
     assert.ok(html.includes('followToggleBtn'), 'Auto-follow toggle button must exist');
     assert.ok(html.includes('nativeTitleBar') && html.includes('winPinBtn'), 'Custom frameless titlebar and Always-on-Top pin button must exist');
@@ -118,15 +126,16 @@ test('MCP App Stdio Server serves ui:// single-file HTML, exposes 5 model + 11 a
     assert.ok(scriptMatch && scriptMatch[1].length > 1000, 'Inline script must exist');
     assert.doesNotThrow(() => new Function(scriptMatch[1]), 'Inline script must be syntactically valid JavaScript');
 
-    // 3. tools/list — verify exact 5 model-visible + 11 app-only isolation (16 total)
+    // 3. tools/list — verify exact 5 model-visible + 10 app-only isolation (15 total)
     const toolsResp = await client.request('tools/list');
     const tools = toolsResp.result.tools;
-    assert.equal(tools.length, 16);
+    assert.equal(tools.length, 15);
 
     const modelVisible = tools.filter((t) => t._meta?.ui?.visibility?.includes('model'));
     const appOnly = tools.filter((t) => JSON.stringify(t._meta?.ui?.visibility) === JSON.stringify(['app']));
     assert.equal(modelVisible.length, 5);
-    assert.equal(appOnly.length, 11);
+    assert.equal(appOnly.length, 10);
+    assert.ok(appOnly.some((t) => t.name === 'app_open_steps'));
     assert.ok(appOnly.some((t) => t.name === 'app_i18n_manage'));
     assert.ok(appOnly.some((t) => t.name === 'app_governance_manage'));
     assert.ok(appOnly.some((t) => t.name === 'app_appearance_manage'));
@@ -220,17 +229,6 @@ test('MCP App Stdio Server serves ui:// single-file HTML, exposes 5 model + 11 a
     assert.ok(!aCallsUnchanged.result.isError);
     assert.equal(aCallsUnchanged.result.structuredContent.unchanged, true);
     assert.equal(aCallsUnchanged.result.structuredContent.rev, aCalls.result.structuredContent.rev);
-
-    const aQuota = await client.request('tools/call', { name: 'app_get_quota', arguments: {} });
-    assert.ok(!aQuota.result.isError);
-    assert.equal(aQuota.result.structuredContent.groups.length, 3);
-
-    const aCal = await client.request('tools/call', {
-      name: 'app_calibrate_quota',
-      arguments: { groupId: 'gemini', weeklyPct: 82, weeklyHrs: 120, h5Pct: 95, h5Mins: 240 },
-    });
-    assert.ok(!aCal.result.isError);
-    assert.equal(aCal.result.structuredContent.groups.find((g) => g.id === 'gemini').weeklyPct, 82);
 
     const aVaultCap = await client.request('tools/call', {
       name: 'app_vault_manage',
@@ -421,11 +419,11 @@ test('PopoutServerManager binds strictly to 127.0.0.1 with token auth, tracks he
     const apiResp = await fetch(`http://127.0.0.1:${st.port}/api/tool?token=${token}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'app_get_quota', arguments: {} }),
+      body: JSON.stringify({ name: 'app_get_calls', arguments: {} }),
     });
     assert.equal(apiResp.status, 200);
     const json = await apiResp.json();
-    assert.equal(json.structuredContent.echoed, 'app_get_quota');
+    assert.equal(json.structuredContent.echoed, 'app_get_calls');
 
     // Heartbeat registers live client
     const hbResp = await fetch(`http://127.0.0.1:${st.port}/api/popout/heartbeat?token=${token}`, {

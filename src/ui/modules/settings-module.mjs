@@ -6,6 +6,7 @@
  */
 
 import { esc } from '../core/dom.mjs';
+import { isModuleEnabled } from '../../core/module-registry.mjs';
 import {
   APP_VERSION,
   MINI_BAR_DEFAULT_ORDER,
@@ -23,7 +24,9 @@ export function createSettingsModule({
   getUiLang,
   normalizeUiLang,
   defaultUiLang = 'zh-CN',
+  isPopout = false,
   isNativePopout = false,
+  getDocumentTheme = () => 'light',
   callAppTool,
   getMcpApp,
   persistConfigPatch,
@@ -36,15 +39,18 @@ export function createSettingsModule({
   onOpenPopout,
   onSetSharedWidth,
   onOpenModelParams,
-  onRequestEnableI18n,
-  onI18nConfigChanged,
+  onRequestEnableClientMods,
+  onRequestRestorePatch,
+  onModulesChanged,
   onAfterConfigReset,
+  onSoftReload,
   showToast,
   openModal,
   closeModal,
 }) {
   let miniBarSelectedMod = null;
   let lastMiniBarSig = '';
+  let restartPluginBusy = false;
   let restartIdeBusy = false;
   let updateCheckBusy = false;
   let updateApplyBusy = false;
@@ -405,14 +411,28 @@ export function createSettingsModule({
     const bannerSwitch = document.getElementById('bannerSwitch');
     if (bannerSwitch) bannerSwitch.dataset.on = String(bannerOn);
 
-    const i18nEnabled = Boolean(cfg.i18n?.enabled);
-    const i18nSwitch = document.getElementById('settingsI18nEnabledSwitch');
-    if (i18nSwitch) i18nSwitch.dataset.on = String(i18nEnabled);
-    const i18nBadge = document.getElementById('settingsI18nEnabledBadge');
-    if (i18nBadge) {
-      i18nBadge.textContent = i18nEnabled ? tr('settings.i18nRisk.enabled') : tr('settings.i18nRisk.closed');
-      i18nBadge.style.color = i18nEnabled ? 'var(--error)' : 'var(--muted-foreground)';
-      i18nBadge.style.borderColor = i18nEnabled ? 'var(--error)' : 'var(--border)';
+    // Module Manager switches
+    const reviewOn = isModuleEnabled(cfg, 'review');
+    const reviewSw = document.getElementById('settingsModReviewSwitch');
+    if (reviewSw) reviewSw.dataset.on = String(reviewOn);
+
+    const govOn = isModuleEnabled(cfg, 'governance');
+    const govSw = document.getElementById('settingsModGovernanceSwitch');
+    if (govSw) govSw.dataset.on = String(govOn);
+
+    const clientModsOn = isModuleEnabled(cfg, 'clientMods');
+    const cmSw = document.getElementById('settingsModClientModsSwitch');
+    if (cmSw) cmSw.dataset.on = String(clientModsOn);
+    const cmBadge = document.getElementById('settingsClientModsBadge');
+    if (cmBadge) {
+      cmBadge.textContent = clientModsOn ? tr('settings.i18nRisk.enabled') : tr('settings.i18nRisk.closed');
+      cmBadge.style.color = clientModsOn ? 'var(--error)' : 'var(--muted-foreground)';
+      cmBadge.style.borderColor = clientModsOn ? 'var(--error)' : 'var(--border)';
+    }
+    const restoreBanner = document.getElementById('settingsClientModsRestoreBanner');
+    if (restoreBanner) {
+      const showResidualRestore = !clientModsOn && Boolean(state.patchSummary?.patched);
+      restoreBanner.classList.toggle('hidden', !showResidualRestore);
     }
     const preview = document.getElementById('bannerPreview');
     if (preview) {
@@ -654,6 +674,47 @@ export function createSettingsModule({
       })();
     });
 
+    document.getElementById('restartPluginConfirmBtn')?.addEventListener('click', () => {
+      if (restartPluginBusy) return;
+      restartPluginBusy = true;
+      const btn = document.getElementById('restartPluginConfirmBtn');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = tr('monitor.restart.pluginRestarting');
+      }
+      void (async () => {
+        try {
+          const relaunchPopout = !isPopout && isPopoutOpen(state.popoutStatus);
+          try {
+            await callAppTool('app_config_manage', {
+              action: 'restart_plugin',
+              relaunchPopout,
+              theme: getDocumentTheme(),
+            });
+          } catch (rpcErr) {
+            const errMsg = String(rpcErr?.message || rpcErr || '');
+            if (!/unsupported|unknown|enum|invalid/i.test(errMsg)) throw rpcErr;
+          }
+          closeModal('restartIdeModal');
+          if (isPopout && typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
+            showToast(tr('monitor.restart.pluginReloading'), 'info');
+            setTimeout(() => window.location.reload(), 120);
+          } else {
+            await onSoftReload?.();
+            showToast(tr('monitor.restart.pluginSuccess'), 'success');
+          }
+        } catch (err) {
+          showToast(tr('monitor.restart.pluginFailed', { error: err?.message || String(err) }), 'error');
+        } finally {
+          restartPluginBusy = false;
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = tr('monitor.restart.pluginConfirm');
+          }
+        }
+      })();
+    });
+
     document.getElementById('restartIdeConfirmBtn')?.addEventListener('click', () => {
       if (restartIdeBusy) return;
       restartIdeBusy = true;
@@ -814,21 +875,54 @@ export function createSettingsModule({
         });
     });
 
-    document.getElementById('settingsI18nEnabledSwitch')?.addEventListener('click', () => {
-      const currentlyOn = Boolean(state.config.i18n?.enabled);
-      if (!currentlyOn) {
-        onRequestEnableI18n?.();
-        return;
-      }
-      void persistConfigPatch({ i18n: { enabled: false } })
+    document.getElementById('settingsModReviewSwitch')?.addEventListener('click', () => {
+      const next = !isModuleEnabled(state.config, 'review');
+      void persistConfigPatch({ modules: { review: next } })
         .then(() => {
-          onI18nConfigChanged?.();
-          showToast(tr('toast.i18nDisabled'));
+          onModulesChanged?.();
+          renderSettings();
+          showToast(tr(next ? 'toast.moduleEnabled' : 'toast.moduleDisabled', { name: tr('nav.reviewTitle') }));
         })
         .catch((err) => {
           renderSettings();
           showToast(tr('toast.syncFailed', { error: err?.message || String(err) }), 'error');
         });
+    });
+
+    document.getElementById('settingsModGovernanceSwitch')?.addEventListener('click', () => {
+      const next = !isModuleEnabled(state.config, 'governance');
+      void persistConfigPatch({ modules: { governance: next } })
+        .then(() => {
+          onModulesChanged?.();
+          renderSettings();
+          showToast(tr(next ? 'toast.moduleEnabled' : 'toast.moduleDisabled', { name: tr('nav.governanceTitle') }));
+        })
+        .catch((err) => {
+          renderSettings();
+          showToast(tr('toast.syncFailed', { error: err?.message || String(err) }), 'error');
+        });
+    });
+
+    document.getElementById('settingsModClientModsSwitch')?.addEventListener('click', () => {
+      const currentlyOn = isModuleEnabled(state.config, 'clientMods');
+      if (!currentlyOn) {
+        onRequestEnableClientMods?.();
+        return;
+      }
+      void persistConfigPatch({ modules: { clientMods: false } })
+        .then(() => {
+          onModulesChanged?.();
+          renderSettings();
+          showToast(tr('toast.clientModsDisabled'));
+        })
+        .catch((err) => {
+          renderSettings();
+          showToast(tr('toast.syncFailed', { error: err?.message || String(err) }), 'error');
+        });
+    });
+
+    document.getElementById('settingsClientModsRestoreBtn')?.addEventListener('click', () => {
+      void onRequestRestorePatch?.();
     });
 
     document.getElementById('cfgBudgetInput')?.addEventListener('change', (e) => {

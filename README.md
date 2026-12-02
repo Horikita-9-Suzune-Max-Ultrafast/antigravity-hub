@@ -2,9 +2,9 @@
 
 **简体中文** | [English](./README.en.md)
 
-**专为 Google Antigravity 打造的模块化原生控制中心（MCP App）：集上下文监控与累计用量统计、本地代码审查、生态治理与场景预设、本地壁纸引擎、零依赖界面汉化于一体**
+**专为 Google Antigravity 打造的模块化原生控制中心（MCP App）：3 大纯安全核心模块（上下文监控与记忆库 / 本地代码审查 / 生态治理）+ 可插拔模块管理 + 可选客户端增强（界面汉化与本地壁纸，默认关闭）**
 
-[![Version: v1.6.1](https://img.shields.io/badge/Version-v1.6.1-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v1.6.1)
+[![Version: v1.7.0](https://img.shields.io/badge/Version-v1.7.0-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v1.7.0)
 [![Antigravity 2.36.0 Update Verified](https://img.shields.io/badge/Antigravity%202.36.0-Update%20Verified-10b981.svg)](#实测验证官方更新防破坏实录)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933.svg)](https://nodejs.org/)
@@ -23,9 +23,9 @@
 
 ## 快速导航
 
-- [五大核心模块一览](#五大核心模块一览)
+- [模块架构一览（3 核心 + 1 可选增强）](#模块架构一览)
 - [实测验证：官方更新防破坏实录](#实测验证官方更新防破坏实录)
-- [v1.6.1 / v1.6.0 新版亮点](#v161--v160-新版亮点)
+- [v1.7.0 / v1.6.x 新版亮点](#v170--v16x-新版亮点)
 - [零门槛快速上手（3 步解压即用）](#快速开始)
 - [核心功能详解](#核心特性)
 - [架构与安全设计](#架构与设计原则)
@@ -36,17 +36,16 @@
 
 ---
 
-## 五大核心模块一览
+## 模块架构一览
 
-**Antigravity Hub** 采用响应式双形态外壳——宽屏（`> 680px`）自动展示 `56px` 左侧图标导航栏，窄屏（`<= 680px`）自动折叠为顶部紧凑 5 模块切换条，支持 **简体中文 / English 免刷新实时切换**。
+**Antigravity Hub v1.7.0** 采用统一的 `Module Registry` 可插拔模块架构——默认仅展示 **3 个零篡改安全核心模块**（宽屏 `56px` 左侧图标栏 / 窄屏顶部 3 项切换条），在 **「设置 → 模块管理」** 中可免重启自由显隐可选模块（关闭仅隐藏并停止扫描，绝不删数据），支持 **简体中文 / English 免刷新实时切换**。
 
-| 模块 | 解决什么痛点 | 核心能力 |
-| :--- | :--- | :--- |
-| **1. 上下文监控与记忆库**<br>`Context Cache & Monitor` | 对话变慢、缓存莫名击穿、上下文被什么占满看不清、跨会话累计消耗没总账 | 上下文 6 维构成透视、**跨会话累计用量统计看板（今日/24h/7d/30d/全部 + 人民币/美元）**、已挂载资产点击穿透检视、异常预警一键跳步骤、主/子 Agent 实时纯解码 TPS 与 TTFT、**Win32 原生 120fps 透明悬浮球与共享焦点连续形变迷你条**、统一药丸风格 Gemini KV 倒计时、三源交接胶囊 |
-| **2. 本地代码审查**<br>`Local Code Review` | 提交前漏掉硬编码密钥/冲突标记/空异常、手动跑 lint/test 繁琐、AI 审查容易污染主对话上下文 | 零依赖 Git Diff 解析（未提交/已暂存/最近提交/分支对比）、**8 条 L1 毫秒级静态安全与质量预检**（仅扫新增行）、原生工程门禁白名单探测与手动触发（lint/typecheck/test/ruff/mypy/cargo/go）、**L2 隔离 Subagent 深度审查闭环与勾选一键修复**、忽略持久化与 20 份历史报告 |
-| **3. 生态治理与场景预设**<br>`Ecosystem & Harness Governance` | 插件/MCP 装多了拖慢每次对话，切场景要手动一个个开关且容易误关核心插件 | Effective Harness 全景栈（P1 工作区 → P4 内置）、**4 支柱连续递减健康评分**（上下文/安全/卫生/完整性）、离线三合一体检与分层修复闭环、多信号智能分类 + 可勾选场景预设、常驻核心保护、不可变快照时间机器 + CLI 回滚 |
-| **4. 本地壁纸引擎**<br>`Appearance & Wallpaper` | 默认界面偏素，想要清爽顺眼的个人壁纸且不想重打包破坏客户端 | 零新增 ASAR 侵入点热加载、外置本地壁纸库（15 MiB 熔断）+ 100% 只读本地文件夹扫描、轮播池子集与双缓冲淡入淡出、滑块实时调参（不透明度/模糊/饱和度/遮罩/毛玻璃）、深浅主题独立绑定、一键秒关与 CLI 急救 |
-| **5. 零依赖界面汉化**<br>`Antigravity Localization` | 原生界面全英文、高频设置与菜单不直观，担心第三方汉化误翻代码或升级冲突 | 纯 Node.js 流式 ASAR 补丁引擎（维护 4 MiB SHA-256 校验）、739+ 精校内置词条（原生菜单 + 动态界面 + 正则模板）、三层词典外置热加载、代码块/终端/路径物理免疫防误翻、真实 `app.asar` 版本防降级护栏与一键无损还原 |
+| 模块 | 层级与默认状态 | 解决什么痛点 | 核心能力 |
+| :--- | :--- | :--- | :--- |
+| **1. 上下文监控与记忆库**<br>`monitor` | 核心常驻 | 对话变慢、缓存莫名击穿、上下文被什么占满看不清、跨会话累计消耗没总账 | 上下文 6 维构成透视（已挂载资产默认折叠降噪 + 一键前往治理）、**跨会话累计用量统计看板**、异常预警一键跳步骤、主/子 Agent 实时纯解码 TPS 与 TTFT、Win32 原生 120fps 透明悬浮球与连续形变迷你条、三源交接胶囊 |
+| **2. 本地代码审查**<br>`review` | 可插拔（默认开启） | 提交前漏掉硬编码密钥/冲突标记/空异常、手动跑 lint/test 繁琐、AI 审查容易污染主对话上下文 | 零依赖 Git Diff 解析、**8 条 L1 毫秒级静态安全与质量预检**（仅扫新增行）、原生工程门禁白名单探测与手动触发、**L2 隔离 Subagent 深度审查闭环与勾选一键修复**、忽略持久化与 20 份历史报告 |
+| **3. 生态治理与场景预设**<br>`governance` | 可插拔（默认开启） | 插件/MCP 装多了拖慢每次对话，切场景要手动一个个开关且容易误关核心插件 | **精简 3 标签**（`总览体检 / 资产管理[插件与MCP开关 + P1–P4生效栈] / 场景与快照`）、4 支柱连续健康评分、离线三合一体检与分层修复、多信号智能分类 + 场景预设、不可变快照时间机器 + CLI 回滚 |
+| **4. 客户端增强**<br>`clientMods` | 高风险扩展（默认关闭且隐藏） | 希望使用界面汉化或本地壁纸，但不想污染默认安全工作台或反复跨页打补丁 | **整合原「界面汉化」与「本地壁纸」共用 `app.asar` 底盘**，3 子标签解耦（`运行时与总览 / 界面汉化 / 本地壁纸`），支持仅开壁纸不汉化；开启前走统一风险确认，关闭态若检测本机残留补丁仍直接提供一键还原原版 |
 
 ---
 
@@ -69,9 +68,14 @@
 
 ---
 
-## v1.6.1 / v1.6.0 新版亮点
+## v1.7.0 / v1.6.x 新版亮点
 
-如果你是从旧版本升级或刚了解本项目，以下为 `v1.6.1` 与 `v1.6.0` 核心升级内容：
+如果你是从旧版本升级或刚了解本项目，以下为 `v1.7.0` 与 `v1.6.x` 核心升级内容：
+
+- **v1.7.0 模块化架构整合与体验优化**：
+  - **顶层拓扑收拢（3 安全核心 + 1 可选聚合增强）**：默认侧栏仅展示 `监控 / 审查 / 治理`（100% 零篡改纯安全）；将共用 `app.asar` 运行时的「界面汉化」与「本地壁纸」整合为默认关闭且隐藏的 **「客户端增强（`clientMods`）」**，内部解耦为 `运行时与总览 / 界面汉化 / 本地壁纸` 3 子标签并支持 `translationEnabled` 独立子开关（可仅开壁纸不汉化）。
+  - **设置页重组与免重启「模块管理」**：在设置顶部新增独立 **「模块管理」** 区，支持免重启自由显隐 `审查 / 治理 / 客户端增强`（关闭不删数据）；当 `clientMods` 关闭但本机残留旧 `app.asar` 补丁时自动提供一键还原逃生条；新增 `ctx modules` CLI 与配置 `v2 → v3` 无损迁移（兼容旧版 `module: 'i18n' | 'appearance'` 路由别名）。
+  - **治理 3 标签收敛 + 上下文降噪 + 工程模块化**：生态治理合并「插件/MCP」与「生效栈」为 **「资产管理」**（收敛为 3 标签）；监控上下文页默认折叠「已挂载资产」卡片并直连治理页；拆解 144 KB 单体 `index.html` 为 6 个按模块 HTML Partials + 前后端共享 `module-registry.mjs` 真源，并彻底清理沉睡的 `quota` 死代码与旧工具。
 
 - **Gemini 默认 512K 上下文窗口与「模型与参数配置」编辑弹窗（v1.6.1）**：将 Gemini 系列默认上下文上限调整为 `512K` 以贴合 Antigravity 运行时实测压缩红线（补充 `gemini-4-carbon` 上限与费率，旧版 `v1` 配置自动无损迁移至 `v2` 并保留手动覆盖）；新增双入口（上下文卡片 `used / limit` 旁快捷按钮 + 插件设置页）「模型与参数配置」弹窗，支持一键切换 Gemini `256K / 512K / 1.00M` 预设、编辑模型上限与自定义前缀、集中调整全部预警阈值与汇率以及可视化编辑模型费率；切模型模拟器新增 `512K` 档位，启用 UTF-8 与 i18n 前缀树优化后单文件 UI 进一步瘦身至 **`466.6 KiB`**。
 - **全新第 5 一级模块：本地代码审查（v1.6.0）**：纯 Node.js 零依赖 Git Diff 解析引擎（支持 `未提交 / 已暂存 / 最近提交 / 分支对比`，自动折叠 lockfile/dist/二进制）；内置 8 条 L1 毫秒级确定性安全与质量规则（仅扫描新增行，杜绝历史旧代码误报）；支持白名单探测并手动执行项目原生门禁（`lint / typecheck / test / ruff / mypy / cargo / go vet`）；提供 L2 隔离 Subagent 深度审查 Prompt 构造、报告落盘导入与勾选发现项一键生成精准修复指令。
@@ -106,7 +110,6 @@
 > **已知宿主边界说明**
 > - **首字延迟（TTFT）与精确思考拆分**：`v1.5.5` 起通过零依赖只读模式（`node:sqlite` `{ readOnly: true }`）从 Antigravity 本地 `conversations/<id>.db` 提取每步纳秒级 TTFT、纯解码速度与精确思考/正文 Token 拆分；若未来宿主变更库结构或本地库不可用，自动 Fail-Open 回退至 Transcript + 工具耗时剥离估算，绝不影响使用。
 > - **多对话自动跟随**：只要在任意对话新建或发送消息，Hook 会第一时间记录活跃会话并让侧边栏与独立悬浮窗自动切换（同步对齐对应项目 Git 分支与记忆库）；若仅鼠标点选旧对话浏览（未发消息），在任一面板顶部下拉框点选即可让所有视图同步联动。
-> - **额度模块**：由于 Antigravity 暂未提供公开额度查询 API，界面默认隐藏「额度」页（核心代码与 `QuotaProvider` 扩展口仍完整保留在源码中，待官方接口开放后可无痛启用）。
 
 ---
 
@@ -119,16 +122,16 @@
 
 ### 方式一：下载 Release 免构建插件包（推荐，3 步解压即用，零 `npm install`）
 
-1. 前往 [Releases 页面](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest) 下载 `context-cache-v1.6.1-plugin.zip`（全明文 `.mjs` 源码 + 预编译单文件 UI，零 `node_modules`）。
+1. 前往 [Releases 页面](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest) 下载 `context-cache-v1.7.0-plugin.zip`（全明文 `.mjs` 源码 + 预编译单文件 UI，零 `node_modules`）。
 2. 解压至 Antigravity 本地插件目录，确保目录结构为 `~/.gemini/config/plugins/context-cache/plugin.json`：
    - **Windows PowerShell**：
      ```powershell
-     Expand-Archive -Path .\context-cache-v1.6.1-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
+     Expand-Archive -Path .\context-cache-v1.7.0-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
      ```
    - **macOS / Linux**：
      ```bash
      mkdir -p ~/.gemini/config/plugins
-     unzip -o context-cache-v1.6.1-plugin.zip -d ~/.gemini/config/plugins
+     unzip -o context-cache-v1.7.0-plugin.zip -d ~/.gemini/config/plugins
      ```
 3. Antigravity 会自动发现并加载插件（无需重启）：
    - **左侧边栏**：点击 **`Antigravity Hub`** 打开全页控制台（带左侧窄图标导航栏）；
@@ -145,7 +148,7 @@ cd antigravity-hub
 # 2. 安装开发期 UI 打包依赖（仅 devDependencies，绝不进入部署产物）
 npm install
 
-# 3. 运行全套 21 个自动化测试文件（86 项用例，完全隔离临时目录，零真实数据污染）
+# 3. 运行全套 23 个自动化测试文件（97 项用例，完全隔离临时目录，零真实数据污染）
 npm test
 
 # 4. 构建单文件 MCP App UI 并幂等部署至 ~/.gemini/config/plugins/context-cache
@@ -218,7 +221,7 @@ npm run pack:release
 | 层级 | 工具清单 | 可见性 | 对模型上下文的影响 |
 | :--- | :--- | :--- | :--- |
 | **Model-Visible（5 个精简工具）** | `ctx_open_monitor`、`ctx_brief`、`ctx_save`、`ctx_search`、`ctx_doctor` | `["model", "app"]` | 常驻定义极简（约 `0.6K` tokens） |
-| **App-Only（11 个 UI 私有工具）** | `app_get_context_breakdown`、`app_get_calls`、`app_get_quota`、`app_calibrate_quota`、`app_vault_manage`、`app_config_manage`、`app_doctor_action`、`app_i18n_manage`、`app_governance_manage`、`app_appearance_manage`、`app_review_manage` | `["app"]` | **0 tokens**（模型不可见、不触发推理） |
+| **App-Only（9 个私有工具 + 步骤面板）** | `app_get_context_breakdown`、`app_get_calls`、`app_vault_manage`、`app_config_manage`、`app_doctor_action`、`app_i18n_manage`、`app_governance_manage`、`app_appearance_manage`、`app_review_manage`、`app_open_steps` | `["app"]` | **0 tokens**（模型不可见、不触发推理） |
 
 ### 五层抗 Antigravity 破坏性更新设计
 1. **零运行时依赖**：Core Engine、Hooks、MCP Server、CLI 纯基于 Node.js 24 原生能力（含 `node:sqlite`）；仅开发期使用 `@modelcontextprotocol/ext-apps` + `esbuild` 打包单一零外链静态 HTML，部署产物**零 `node_modules`**。
@@ -243,9 +246,9 @@ node --no-warnings bin/ctx.mjs save --kind decision --title "标题" --summary "
 # FTS5 全文检索记忆库
 node --no-warnings bin/ctx.mjs search "缓存击穿"
 
-# 查看会话调用明细与 TPS / 额度参考统计
+# 查看会话调用明细与模块开关状态
 node --no-warnings bin/ctx.mjs calls
-node --no-warnings bin/ctx.mjs quota
+node --no-warnings bin/ctx.mjs modules status
 
 # 健康体检 / 一键自愈（重建 SQLite FTS5 索引 + 复位熔断器；可选 --resync-telemetry 重算历史 TPS）
 node --no-warnings bin/ctx.mjs doctor
@@ -279,7 +282,7 @@ node --no-warnings bin/ctx.mjs i18n restore
 
 ### 平滑升级到最新版
 - **插件内一键更新（v1.5.4+ 推荐）**：进入 **「插件设置 → 维护与操作」** 点击 **「检查更新」**，发现新版后点击 **「一键更新（SHA-256 校验）」** 即可完成强校验下载、原子目录切换与安全重启引导（如遇网络超时或文件占用自动回滚并可跳转 Release 手动下载）。
-- **Release 包手动覆盖**：也可直接下载新版 `context-cache-v1.6.1-plugin.zip` 并覆盖解压到 `~/.gemini/config/plugins`。你的记忆库、壁纸库、汉化词典、治理偏好与配置快照全部存放在 `%USERPROFILE%\.context-cache`，**升级零数据丢失**。
+- **Release 包手动覆盖**：也可直接下载新版 `context-cache-v1.7.0-plugin.zip` 并覆盖解压到 `~/.gemini/config/plugins`。你的记忆库、壁纸库、汉化词典、治理偏好与配置快照全部存放在 `%USERPROFILE%\.context-cache`，**升级零数据丢失**。
 - **源码用户**：在仓库目录执行 `git pull && npm run deploy`。
 
 ### 完整卸载与无损还原
@@ -331,8 +334,9 @@ context-cache/
 ├── bin/ctx.mjs                          # 宿主无关 CLI（记忆 / 监控 / 体检 / 治理 / 壁纸 / 汉化）
 ├── src/
 │   ├── core/                            # Node.js 24 零依赖核心引擎
+│   │   ├── module-registry.mjs          # 前后端共享模块注册表真源（3 安全核心 + 1 可选增强 + 旧别名映射）
 │   │   ├── paths.mjs                    # 跨平台路径与外置数据目录解析
-│   │   ├── config.mjs                   # 配置、模型窗口、价目表、悬浮条偏好与校准
+│   │   ├── config.mjs                   # 配置（v3 自动迁移）、模块开关、模型窗口、价目表与悬浮条偏好
 │   │   ├── redact.mjs                   # 敏感凭据脱敏过滤器
 │   │   ├── git-context.mjs              # 目标仓库只读 Git 探测（分支/变更文件/近期提交）
 │   │   ├── storage.mjs                  # Markdown / JSONL 真相源原子读写
@@ -343,7 +347,6 @@ context-cache/
 │   │   ├── native-step-metrics.mjs      # 零依赖只读原生会话库（纳秒级 TTFT、纯解码耗时与精确思考拆分）
 │   │   ├── telemetry.mjs                # 多 Agent 调用明细、Decode TPS、工具耗时剥离、缓存击穿与 4 类预警
 │   │   ├── session-tracker.mjs          # 活跃对话自动跟随、跨视图联动与工作区对齐
-│   │   ├── quota.mjs                    # 5h/7d 滑动窗口、基线校准与 QuotaProvider 扩展口
 │   │   ├── popout-server.mjs            # 127.0.0.1 令牌鉴权悬浮小窗服务、握手与自动降级
 │   │   ├── win-floating-host.ps1        # Windows 原生无框 WebView2 置顶/迷你条/最小化悬浮窗宿主
 │   │   ├── client-restart.mjs           # 脱离进程安全重启 Antigravity（不触碰 app.asar）
@@ -357,17 +360,18 @@ context-cache/
 │   │   ├── normalize.mjs                # 多版本字段归一化与脱敏漂移录制
 │   │   ├── circuit-breaker.mjs          # 3 次异常熔断 5 分钟
 │   │   └── hook.mjs                     # 统一 Hook 入口（5s 硬超时）
-│   ├── mcp/server.mjs                   # 零依赖 MCP Stdio Server（5 Model + 11 App-Only）
+│   ├── mcp/server.mjs                   # 零依赖 MCP Stdio Server（5 Model + 9 App-Only + Steps 面板）
 │   └── ui/                              # 单文件自包含模块化控制台前端
-│       ├── index.html                   # 控制台壳层与资产检视/交接胶囊/设置弹窗
+│       ├── index.html                   # 轻量控制台外壳（通过 INCLUDE 拼装 6 个模块 partials）
+│       ├── partials/                    # monitor / review / governance / client-mods / settings / modals 局部模板
 │       ├── styles.css                   # Radix UI Colors 深浅自适应主题与悬浮条语义色框
-│       ├── app.mjs                      # 主监控交互、预警精准跳转与悬浮窗联动
+│       ├── app.mjs                      # 主监控交互、模块显隐调度与悬浮窗联动
 │       ├── i18n-ui.mjs                  # 零依赖中英双语前端词典
-│       ├── build-ui.mjs                 # esbuild 单文件零外链打包脚本
-│       └── modules/                     # review-module / appearance-module / governance-module / i18n-module
+│       ├── build-ui.mjs                 # esbuild + partials 拼装与无损词典压缩单文件构建脚本
+│       └── modules/                     # monitor-* / review / governance / client-mods / appearance / i18n / settings
 ├── plugin/                              # Antigravity 插件清单、Hooks、Rules、Skills 与图标
 ├── scripts/                             # deploy.mjs、pack-release.mjs 与 doctor.mjs
-├── tests/                               # 21 个自动化测试文件（86 项端到端 / 单元 / 韧性用例）
+├── tests/                               # 23 个自动化测试文件（97 项端到端 / 单元 / 韧性用例）
 ├── LICENSE                              # MIT License
 ├── README.md                            # 简体中文文档
 ├── README.en.md                         # English documentation

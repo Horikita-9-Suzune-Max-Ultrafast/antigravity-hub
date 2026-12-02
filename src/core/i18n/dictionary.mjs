@@ -339,6 +339,7 @@ export function compileRuntimeBundle(options = {}) {
     version: 1,
     compiledAt: new Date().toISOString(),
     config: {
+      translationEnabled: Boolean(i18nCfg.enabled),
       brandMode: i18nCfg.brandMode || 'original',
       customBrandText: i18nCfg.customBrandText || 'Antigravity',
       menuLocalizationEnabled: i18nCfg.menuLocalizationEnabled !== false,

@@ -7,12 +7,43 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
 
-export const MAX_UI_BUNDLE_BYTES = 501_760; // 490 KiB hard gate (v1.6.1)
+export const MAX_UI_BUNDLE_BYTES = 501_760; // 490 KiB hard gate (v1.6.1+)
+
+const HTML_INCLUDE_RE = /<!--\s*INCLUDE:([a-zA-Z0-9._/-]+)\s*-->/g;
+
+export function resolveHtmlIncludes(html, baseDir, seen = new Set()) {
+  const rootDir = path.resolve(baseDir);
+  return String(html || '').replace(HTML_INCLUDE_RE, (_, rawRel) => {
+    const relPath = String(rawRel || '').trim();
+    const resolved = path.resolve(rootDir, relPath);
+    const relCheck = path.relative(rootDir, resolved);
+    if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+      throw new Error(`Unsafe HTML include path outside UI root: ${relPath}`);
+    }
+    if (seen.has(resolved)) {
+      throw new Error(`Circular HTML include detected: ${relPath}`);
+    }
+    if (!fs.existsSync(resolved)) {
+      throw new Error(`Missing HTML partial: ${relPath}`);
+    }
+    const nextSeen = new Set(seen);
+    nextSeen.add(resolved);
+    return resolveHtmlIncludes(fs.readFileSync(resolved, 'utf8'), path.dirname(resolved), nextSeen);
+  });
+}
 
 function minifyHtmlTemplate(html) {
   const preserved = [];
-  const masked = html.replace(/<(pre|textarea|script|style|svg)\b[^>]*>[\s\S]*?<\/\1>/gi, (match) => {
-    const idx = preserved.push(match) - 1;
+  const masked = html.replace(/<(pre|textarea|script|style|svg)\b[^>]*>[\s\S]*?<\/\1>/gi, (match, tag) => {
+    const cleaned =
+      tag.toLowerCase() === 'svg'
+        ? match
+            .replace(/<!--[\s\S]*?-->/g, '')
+            .replace(/>\s+</g, '><')
+            .replace(/\s{2,}/g, ' ')
+            .trim()
+        : match;
+    const idx = preserved.push(cleaned) - 1;
     return `\u0000PRESERVE_${idx}\u0000`;
   });
 
@@ -27,10 +58,13 @@ function minifyHtmlTemplate(html) {
       // Strip redundant self-closing slash on HTML void elements (SVGs are already masked)
       t = t.replace(/^<(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)\b([^>]*?)\s*\/>$/i, '<$1$2>');
       // HTML5 unquoted single-token attribute values (keep id/data-*/aria-* quoted for test/selector compatibility)
-      t = t.replace(/(\s(?:type|role|name|value|for|target|rel|width|height|min|max|step|tabindex|autocomplete|spellcheck|viewBox|fill|stroke|stroke-width|stroke-linecap|stroke-linejoin|rows|cols|maxlength|minlength))="([A-Za-z0-9._:-]+)"/g, '$1=$2');
+      t = t.replace(/(\s(?:class|type|role|name|value|for|target|rel|width|height|min|max|step|tabindex|autocomplete|spellcheck|viewBox|fill|stroke|stroke-width|stroke-linecap|stroke-linejoin|rows|cols|maxlength|minlength))="([A-Za-z0-9._:-]+)"/g, '$1=$2');
+      t = t.replace(/\s+data-i18n="([A-Za-z0-9._-]+)"/g, ' data-i18n=$1');
+      t = t.replace(/\s+data-i18n-(title|placeholder|aria)="([A-Za-z0-9._-]+)"/g, ' data-i18n-$1=$2');
+      t = t.replace(/\s+aria-hidden="true"/g, ' aria-hidden=true');
       return t;
     })
-    .replace(/(<[^>]*\bdata-i18n=(?:"[^"]+"|[A-Za-z0-9._:-]+)[^>]*>)[^<]+(<\/(?:span|div|button|p|h[1-6]|th|label|option|strong)>)/g, '$1$2')
+    .replace(/(<[^>]*\bdata-i18n=(?:"[^"]+"|[A-Za-z0-9._:-]+)[^>]*>)[^<]+(<\/(?:span|div|button|p|h[1-6]|th|label|option|strong|li|a)>)/g, '$1$2')
     .replace(/>[ \t]*\r?\n[ \t]*</g, '><')
     .replace(/>[ \t]*\r?\n[ \t]*/g, '>')
     .replace(/[ \t]*\r?\n[ \t]*</g, '<')
@@ -166,10 +200,12 @@ export async function buildUi(options = {}) {
           for (const seg of segments) {
             if (seg.raw) {
               out += seg.text
+                .replace(/<!--[\s\S]*?-->/g, '')
                 .replace(/>[ \t]*\r?\n[ \t]*</g, '><')
                 .replace(/>[ \t]*\r?\n[ \t]+/g, '>')
                 .replace(/[ \t]*\r?\n[ \t]+</g, '<')
-                .replace(/[ \t]*\r?\n[ \t]+/g, ' ');
+                .replace(/[ \t]*\r?\n[ \t]+/g, ' ')
+                .replace(/[ \t]{2,}/g, ' ');
             } else {
               out += compactHtmlTemplateQuasis(seg.text);
             }
@@ -197,12 +233,66 @@ export async function buildUi(options = {}) {
           const mod = await import(`${pathToFileURL(args.path).href}?v=${Date.now()}`);
           const dicts = mod.UI_DICTIONARIES;
           if (dicts?.['zh-CN'] && dicts?.en) {
-            const tree = {};
+            // Build-time greedy lossless phrase-dictionary compression for the prefix-packed bilingual tree.
+            // Uses up to 336 unescaped Latin Extended-A/B chars (U+0100..U+024F, 2 UTF-8 bytes each) unused in zh-CN/en UI strings.
             const allKeys = [...new Set([...Object.keys(dicts['zh-CN']), ...Object.keys(dicts.en)])];
-            for (const k of allKeys) {
+            const rawLeaves = allKeys.map((k) => {
               const zh = dicts['zh-CN'][k] ?? dicts.en[k];
               const en = dicts.en[k] ?? dicts['zh-CN'][k];
-              const leaf = zh === en ? zh : `${zh}\b${en}`;
+              return zh === en ? zh : `${zh}\b${en}`;
+            });
+            const corpusHasMarker = rawLeaves.some((s) => /[\u0100-\u024f]/.test(s));
+            const TOKENS = [];
+            let working = rawLeaves.slice();
+            if (!corpusHasMarker) {
+              const MAX_TOKENS = 320;
+              for (let slot = 0; slot < MAX_TOKENS; slot++) {
+                const counts = new Map();
+                for (const s of working) {
+                  const n = s.length;
+                  for (let i = 0; i < n; i++) {
+                    const ch = s.charCodeAt(i);
+                    if (ch === 8 || (ch >= 0x0100 && ch <= 0x024f)) continue;
+                    const maxLen = Math.min(20, n - i);
+                    for (let len = 2; len <= maxLen; len++) {
+                      const endCh = s.charCodeAt(i + len - 1);
+                      if (endCh === 8 || (endCh >= 0x0100 && endCh <= 0x024f)) break;
+                      const sub = s.slice(i, i + len);
+                      counts.set(sub, (counts.get(sub) || 0) + 1);
+                    }
+                  }
+                }
+                let bestSub = '';
+                let bestGain = 0;
+                for (const [sub, cnt] of counts) {
+                  if (cnt < 2) continue;
+                  const bLen = Buffer.byteLength(sub, 'utf8');
+                  if (bLen <= 3) continue;
+                  const gain = (bLen - 2) * cnt - (bLen + 3);
+                  if (gain > bestGain) {
+                    bestGain = gain;
+                    bestSub = sub;
+                  }
+                }
+                if (!bestSub || bestGain <= 4) break;
+                const code = String.fromCharCode(0x0100 + TOKENS.length);
+                TOKENS.push(bestSub);
+                working = working.map((s) => (s.includes(bestSub) ? s.split(bestSub).join(code) : s));
+              }
+            }
+            // Verify 100% lossless round-trip at build time
+            if (TOKENS.length > 0) {
+              const decodeCheck = (s) => s.replace(/[\u0100-\u024f]/g, (c) => TOKENS[c.charCodeAt(0) - 256]);
+              for (let idx = 0; idx < working.length; idx++) {
+                if (decodeCheck(working[idx]) !== rawLeaves[idx]) {
+                  throw new Error(`i18n token packing round-trip mismatch at key ${allKeys[idx]}`);
+                }
+              }
+            }
+            const tree = {};
+            for (let kIdx = 0; kIdx < allKeys.length; kIdx++) {
+              const k = allKeys[kIdx];
+              const leaf = working[kIdx];
               const parts = k.split('.');
               let cur = tree;
               for (let idx = 0; idx < parts.length - 1; idx++) {
@@ -211,10 +301,20 @@ export async function buildUi(options = {}) {
               }
               cur[parts[parts.length - 1]] = leaf;
             }
+            const serializeTree = (node) => {
+              if (typeof node === 'string') return JSON.stringify(node);
+              const parts = [];
+              for (const [k, v] of Object.entries(node)) {
+                const key = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k) ? k : JSON.stringify(k);
+                parts.push(`${key}:${serializeTree(v)}`);
+              }
+              return `{${parts.join(',')}}`;
+            };
             const packedCode =
-              `const _P=${JSON.stringify(tree)};` +
+              `const _T=${JSON.stringify(TOKENS)},_P=${serializeTree(tree)};` +
               `const ZH_CN={},EN={};` +
-              `(function u(o,p){for(const k in o){const v=o[k],f=p?p+'.'+k:k;if(typeof v==='string'){const i=v.indexOf('\\b');if(i<0){ZH_CN[f]=EN[f]=v}else{ZH_CN[f]=v.slice(0,i);EN[f]=v.slice(i+1)}}else u(v,f)}})(_P,'');`;
+              `const _d=(s)=>s.replace(/[\\u0100-\\u024f]/g,(c)=>_T[c.charCodeAt(0)-256]);` +
+              `(function u(o,p){for(const k in o){const v=o[k],f=p?p+'.'+k:k;if(typeof v==='string'){const d=_d(v),i=d.indexOf('\\b');if(i<0){ZH_CN[f]=EN[f]=d}else{ZH_CN[f]=d.slice(0,i);EN[f]=d.slice(i+1)}}else u(v,f)}})(_P,'');`;
             return { contents: src.replace(m[0], () => packedCode), loader: 'js' };
           }
         }
@@ -257,11 +357,12 @@ export async function buildUi(options = {}) {
 
   const rawCss = fs.readFileSync(options.cssPath || path.join(uiDir, 'styles.css'), 'utf8');
   const cssCode = esbuild
-    .transformSync(rawCss, { loader: 'css', minify: true })
+    .transformSync(rawCss, { loader: 'css', minify: true, target: ['chrome120'] })
     .code.replace(/(--[a-z0-9-]+):\s+/gi, '$1:')
     .replace(/<\/style>/gi, '<\\/style>');
 
-  const rawTemplate = fs.readFileSync(options.htmlPath || path.join(uiDir, 'index.html'), 'utf8');
+  const htmlPath = options.htmlPath || path.join(uiDir, 'index.html');
+  const rawTemplate = resolveHtmlIncludes(fs.readFileSync(htmlPath, 'utf8'), path.dirname(htmlPath));
   const template = minifyHtmlTemplate(rawTemplate);
 
   const html = template
@@ -314,10 +415,27 @@ export async function buildUi(options = {}) {
   };
 }
 
+export async function buildStepsUi(options = {}) {
+  const uiDir = options.uiDir || path.join(PROJECT_ROOT, 'src', 'ui');
+  return buildUi({
+    ...options,
+    uiDir,
+    entryPoint: options.entryPoint || path.join(uiDir, 'steps-app.mjs'),
+    htmlPath: options.htmlPath || path.join(uiDir, 'steps.html'),
+    cssPath: options.cssPath || path.join(uiDir, 'steps.css'),
+    outPath: options.outPath || path.join(PROJECT_ROOT, 'dist', 'steps.html'),
+    maxBytes: options.maxBytes ?? 65_536,
+  });
+}
+
 const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 if (isMain) {
   const res = await buildUi();
+  const stepsRes = await buildStepsUi();
   console.log(
     `Built single-file MCP App UI: ${res.outPath} (${(res.byteSize / 1024).toFixed(1)} KiB; JS ${(res.jsBytes / 1024).toFixed(1)} KiB, CSS ${(res.cssBytes / 1024).toFixed(1)} KiB)`
+  );
+  console.log(
+    `Built standalone Steps UI: ${stepsRes.outPath} (${(stepsRes.byteSize / 1024).toFixed(1)} KiB; JS ${(stepsRes.jsBytes / 1024).toFixed(1)} KiB, CSS ${(stepsRes.cssBytes / 1024).toFixed(1)} KiB)`
   );
 }

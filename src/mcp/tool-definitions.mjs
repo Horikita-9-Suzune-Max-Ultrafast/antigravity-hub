@@ -1,7 +1,8 @@
-import { VALID_CONSOLE_MODULES } from '../core/config.mjs';
+import { ACCEPTED_MODULE_INPUTS } from '../core/module-registry.mjs';
 import { APP_REVIEW_TOOL_DEF } from './handlers/review.mjs';
 
 export const APP_RESOURCE_URI = 'ui://context-cache/dashboard.html';
+export const STEPS_RESOURCE_URI = 'ui://context-cache/steps.html';
 export const APP_RESOURCE_MIME = 'text/html;profile=mcp-app';
 
 const APP_ONLY_META = { ui: { visibility: ['app'] } };
@@ -12,14 +13,14 @@ export const TOOL_DEFINITIONS = [
     name: 'ctx_open_monitor',
     title: 'Antigravity Hub',
     description:
-      'Open the modular Antigravity Hub (Context Monitor, Local Code Review, Ecosystem Governance, Wallpaper, and Client Localization).',
+      'Open the modular Antigravity Hub (Context Monitor & Vault, Local Code Review, Ecosystem Governance, and optional Client Mods).',
     inputSchema: {
       type: 'object',
       properties: {
         conversationId: { type: 'string', description: 'Optional conversation ID to inspect' },
         projectDir: { type: 'string', description: 'Optional workspace directory' },
-        module: { type: 'string', enum: [...VALID_CONSOLE_MODULES], description: 'Initial console module' },
-        tab: { type: 'string', enum: ['context', 'calls', 'vault', 'settings'], description: 'Initial view tab' },
+        module: { type: 'string', enum: [...ACCEPTED_MODULE_INPUTS], description: 'Initial console module (legacy i18n/appearance aliases map to clientMods)' },
+        tab: { type: 'string', enum: ['context', 'calls', 'stats', 'vault', 'settings'], description: 'Initial view tab' },
       },
       additionalProperties: false,
     },
@@ -99,7 +100,7 @@ export const TOOL_DEFINITIONS = [
     _meta: { ui: { visibility: ['model', 'app'] } },
   },
 
-  // ==================== 11 App-Only Private Tools (0 LLM Tokens) ====================
+  // ==================== 9 App-Only Private Tools (+ Steps Pane) (0 LLM Tokens) ====================
   {
     name: 'app_get_context_breakdown',
     title: 'App: Get Context Breakdown',
@@ -135,31 +136,6 @@ export const TOOL_DEFINITIONS = [
         onlyDrop: { type: 'boolean' },
         lastRev: { type: 'string' },
         force: { type: 'boolean' },
-      },
-      additionalProperties: false,
-    },
-    _meta: APP_ONLY_META,
-  },
-  {
-    name: 'app_get_quota',
-    title: 'App: Get Quota Windows',
-    description: 'Private UI tool returning 5h/7d sliding window usage and calibrated remaining quotas per model group.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    _meta: APP_ONLY_META,
-  },
-  {
-    name: 'app_calibrate_quota',
-    title: 'App: Calibrate Quota Baseline',
-    description: 'Private UI tool to store user-calibrated remaining quota baseline and reset window.',
-    inputSchema: {
-      type: 'object',
-      required: ['groupId'],
-      properties: {
-        groupId: { type: 'string' },
-        weeklyPct: { type: 'number' },
-        weeklyHrs: { type: 'number' },
-        h5Pct: { type: 'number' },
-        h5Mins: { type: 'number' },
       },
       additionalProperties: false,
     },
@@ -208,13 +184,14 @@ export const TOOL_DEFINITIONS = [
           type: 'string',
           enum: [
             'get', 'update', 'open_popout', 'close_popout',
-            'set_active_session', 'restart_antigravity', 'check_update', 'apply_update',
+            'set_active_session', 'restart_plugin', 'restart_antigravity', 'check_update', 'apply_update',
           ],
         },
         patch: { type: 'object' },
         conversationId: { type: 'string' },
         projectDir: { type: 'string' },
         forceNew: { type: 'boolean' },
+        relaunchPopout: { type: 'boolean' },
         force: { type: 'boolean' },
         theme: { type: 'string', enum: ['light', 'dark'] },
         dryRun: { type: 'boolean' },
@@ -303,4 +280,27 @@ export const TOOL_DEFINITIONS = [
     _meta: APP_ONLY_META,
   },
   APP_REVIEW_TOOL_DEF,
+  {
+    name: 'app_open_steps',
+    title: '步骤清单',
+    description: 'Standalone pinned Steps checklist panel for the auxiliary side pane (auto-tracks update_steps and update_focus).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        conversationId: { type: 'string', description: 'Optional conversation ID to track' },
+      },
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: {
+        resourceUri: STEPS_RESOURCE_URI,
+        visibility: ['app'],
+      },
+      'com.google.antigravity/ui': {
+        entrypoints: [
+          { type: 'aux_pane', title: '步骤清单' },
+        ],
+      },
+    },
+  },
 ];

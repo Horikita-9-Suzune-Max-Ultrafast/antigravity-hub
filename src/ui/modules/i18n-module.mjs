@@ -101,9 +101,10 @@ export function createI18nModule({
   renderCustomSelect,
   onStatusChange,
   onOpenSettings,
+  isClientModsEnabled = () => true,
 }) {
   const st = {
-    activeSubTab: 'status', // 'status' | 'dict' | 'rules'
+    activeSubTab: 'dict', // 'dict' | 'rules' (runtime status lives in clientMods runtime tab)
     statusData: null,
     dictData: null,
     dictQuery: '',
@@ -246,17 +247,12 @@ export function createI18nModule({
     const cfg = getI18nConfig();
 
     const headerPill = document.getElementById('i18nHeaderStatusPill');
+    const modsEnabled = Boolean(isClientModsEnabled());
     if (headerPill) {
-      const showClosedPill = !cfg.enabled && (code === 'unpatched' || code === 'not_found');
-      headerPill.textContent = showClosedPill ? '已关闭 (默认)' : meta.pill;
+      headerPill.textContent = meta.pill;
       headerPill.className = 'agy-pill i18n-status-pill shrink-0';
-      headerPill.dataset.tone = showClosedPill ? 'warning' : meta.tone;
+      headerPill.dataset.tone = meta.tone;
     }
-
-    const riskGateCard = document.getElementById('i18nRiskGateCard');
-    if (riskGateCard) riskGateCard.classList.toggle('hidden', cfg.enabled);
-    const riskActiveNotice = document.getElementById('i18nRiskActiveNotice');
-    if (riskActiveNotice) riskActiveNotice.classList.toggle('hidden', !cfg.enabled);
 
     const heroPill = document.getElementById('i18nStatusPill');
     if (heroPill) {
@@ -319,9 +315,9 @@ export function createI18nModule({
             tpDesc.textContent = `已检测到同版本纯净原版备份（${matchingCleanBak.name}）。点击「隔离替换」将自动把纯净原版收归 Hub 托管、把第三方旧备份归档隔离至 ~/.context-cache/i18n/quarantine/（不硬删），再基于纯净原版重打 Hub 汉化与壁纸运行时，绝不叠加冲突。`;
           }
           if (tpReplaceBtn) {
-            tpReplaceBtn.disabled = st.busyPatch || jobRunning || !cfg.enabled;
-            if (!cfg.enabled) {
-              tpReplaceBtn.title = '客户端汉化默认已关闭，请先阅读风险提示并手动开启';
+            tpReplaceBtn.disabled = st.busyPatch || jobRunning || !modsEnabled;
+            if (!modsEnabled) {
+              tpReplaceBtn.title = '客户端增强默认已关闭，请先在「设置 → 模块管理」阅读风险提示并开启';
             } else {
               tpReplaceBtn.removeAttribute?.('title');
             }
@@ -362,13 +358,13 @@ export function createI18nModule({
     const restoreBtn = document.getElementById('i18nRestoreBtn');
     if (applyBtn) {
       applyBtn.disabled =
-        !cfg.enabled ||
+        !modsEnabled ||
         st.busyPatch ||
         jobRunning ||
         code === 'not_found' ||
         (code === 'patched_by_other' && (!data?.hasCleanBackup || !hasMatchingCleanBackup));
-      applyBtn.title = !cfg.enabled
-        ? '客户端汉化默认已关闭（修改 app.asar 存在风控风险），请先阅读风险提示并手动开启'
+      applyBtn.title = !modsEnabled
+        ? '客户端增强默认已关闭（修改 app.asar 存在风控风险），请先在「设置 → 模块管理」阅读风险提示并手动开启'
         : jobRunning
           ? '后台补丁任务正在执行，请稍候...'
           : code === 'not_found'
@@ -377,15 +373,15 @@ export function createI18nModule({
               ? '检测到第三方补丁且缺少纯净原版备份，为防叠加损坏已锁定'
               : code === 'patched_by_other' && !hasMatchingCleanBackup
                 ? '检测到第三方补丁，但已有原版备份版本与当前客户端不匹配，已锁定替换以防误覆盖降级'
-                : '自动备份纯净原版 app.asar 并注入热加载运行时';
+                : '自动备份纯净原版 app.asar 并注入共享热加载运行时';
       applyBtn.textContent =
         code === 'patched_by_console'
-          ? '重新应用汉化'
+          ? '重新应用运行时补丁'
           : code === 'outdated_after_update'
-            ? '重新应用汉化'
+            ? '重新应用运行时补丁'
             : code === 'patched_by_other'
-              ? '隔离替换并应用 Hub 汉化'
-              : '一键应用汉化';
+              ? '隔离替换并应用 Hub 运行时'
+              : '应用共享运行时补丁';
     }
     if (restoreBtn) {
       restoreBtn.disabled =
@@ -731,9 +727,9 @@ export function createI18nModule({
 
   function openPatchConfirm(action) {
     const isApply = action === 'apply' || action === 'apply_quarantine';
-    if (isApply && !getI18nConfig().enabled) {
+    if (isApply && !isClientModsEnabled()) {
       openRiskModal();
-      showToast('客户端汉化默认已关闭，请先阅读风险提示并确认开启');
+      showToast('客户端增强默认已关闭，请先阅读风险提示并确认开启');
       return;
     }
     st.pendingPatchAction = action;
@@ -820,18 +816,18 @@ export function createI18nModule({
   }
 
   function switchSubTab(subTab) {
-    if (!['status', 'dict', 'rules'].includes(subTab)) return;
-    st.activeSubTab = subTab;
-    ['status', 'dict', 'rules'].forEach((t) => {
-      document.getElementById(`i18n-panel-${t}`)?.classList.toggle('hidden', t !== subTab);
+    const normalized = ['dict', 'rules'].includes(subTab) ? subTab : 'dict';
+    st.activeSubTab = normalized;
+    ['dict', 'rules'].forEach((t) => {
+      document.getElementById(`i18n-panel-${t}`)?.classList.toggle('hidden', t !== normalized);
     });
     document.querySelectorAll('#i18nSegNav .seg-tab').forEach((btn) => {
-      btn.dataset.active = String(btn.dataset.i18nTab === subTab);
+      btn.dataset.active = String(btn.dataset.i18nTab === normalized);
     });
     positionSubNav();
-    if (subTab === 'dict') {
+    if (normalized === 'dict') {
       void loadDictionary();
-    } else if (subTab === 'rules') {
+    } else if (normalized === 'rules') {
       renderRulesPanel({ includeUntranslated: true });
     }
   }
@@ -845,49 +841,11 @@ export function createI18nModule({
       btn.addEventListener('click', () => switchSubTab(btn.dataset.i18nTab));
     });
 
-    document.getElementById('i18nRefreshBtn')?.addEventListener('click', () => {
-      const svg = document.getElementById('i18nRefreshSvg');
-      if (svg) {
-        svg.style.transition = 'transform 480ms cubic-bezier(0.22, 1, 0.36, 1)';
-        svg.style.transform = 'rotate(360deg)';
-        setTimeout(() => {
-          svg.style.transition = 'none';
-          svg.style.transform = 'rotate(0deg)';
-        }, 500);
-      }
-      void loadStatus(true).then((s) => {
-        if (s) showToast('已刷新汉化与客户端检测状态');
-        if (st.activeSubTab === 'dict') void loadDictionary();
-      });
-    });
-
-    document.getElementById('i18nSettingsBtn')?.addEventListener('click', () => {
-      if (typeof onOpenSettings === 'function') onOpenSettings();
-    });
-
     document.getElementById('i18nApplyBtn')?.addEventListener('click', () => openPatchConfirm('apply'));
     document.getElementById('i18nRestoreBtn')?.addEventListener('click', () => openPatchConfirm('restore'));
     document.getElementById('i18nReplaceThirdPartyBtn')?.addEventListener('click', () => openPatchConfirm('apply_quarantine'));
     document.getElementById('i18nRestoreFromThirdPartyBtn')?.addEventListener('click', () => openPatchConfirm('restore'));
     document.getElementById('i18nPatchConfirmSubmitBtn')?.addEventListener('click', () => void executeConfirmedPatch());
-
-    document.getElementById('i18nEnableRiskBtn')?.addEventListener('click', () => openRiskModal());
-    document.getElementById('i18nDisableBtn')?.addEventListener('click', () => {
-      void saveI18nConfigPatch({ enabled: false }, '已关闭客户端界面汉化功能');
-    });
-    document.getElementById('i18nRiskAckCheckbox')?.addEventListener('change', (e) => {
-      const confirmBtn = document.getElementById('i18nRiskConfirmBtn');
-      if (confirmBtn) confirmBtn.disabled = !e.target.checked;
-    });
-    document.getElementById('i18nRiskConfirmBtn')?.addEventListener('click', () => {
-      const ackBox = document.getElementById('i18nRiskAckCheckbox');
-      if (ackBox && !ackBox.checked) return;
-      closeModal('i18nRiskModal');
-      void saveI18nConfigPatch(
-        { enabled: true, riskAcknowledgedAt: new Date().toISOString() },
-        '已手动开启客户端汉化功能（请留意风控风险）'
-      );
-    });
 
     document.getElementById('i18nRefreshBundleBtn')?.addEventListener('click', () => {
       void (async () => {
@@ -1222,8 +1180,10 @@ export function createI18nModule({
   }
 
   async function activate(subTab = null) {
-    if (subTab && ['status', 'dict', 'rules'].includes(subTab)) {
+    if (subTab && ['dict', 'rules'].includes(subTab)) {
       st.activeSubTab = subTab;
+    } else if (!['dict', 'rules'].includes(st.activeSubTab)) {
+      st.activeSubTab = 'dict';
     }
     switchSubTab(st.activeSubTab);
     await loadStatus(false);
@@ -1237,6 +1197,7 @@ export function createI18nModule({
     activate,
     loadStatus,
     openRiskModal,
+    openPatchConfirm,
     renderSelects,
     handleSelectPick,
     positionSubNav,

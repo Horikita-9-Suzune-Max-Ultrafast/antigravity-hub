@@ -15,7 +15,7 @@ import {
   getDocumentTheme,
 } from '../src/ui/core/mcp-app-client.mjs';
 import { createRpcClient } from '../src/ui/core/rpc.mjs';
-import { createResizeScheduler } from '../src/ui/core/dom.mjs';
+import { createResizeScheduler, positionIndicator } from '../src/ui/core/dom.mjs';
 import { createUiState, MINI_BAR_DEFAULT_ORDER } from '../src/ui/core/store.mjs';
 import {
   ICON_SPRITE_HTML,
@@ -30,7 +30,7 @@ import {
   createNativeChromeModule,
 } from '../src/ui/modules/native-chrome.mjs';
 import { createMonitorCallsModule } from '../src/ui/modules/monitor-calls.mjs';
-import { buildUi, MAX_UI_BUNDLE_BYTES } from '../src/ui/build-ui.mjs';
+import { buildUi, resolveHtmlIncludes, MAX_UI_BUNDLE_BYTES } from '../src/ui/build-ui.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -630,9 +630,12 @@ test('v1.6.0 wiring regression gate: telemetry 2-arg handoff, resizeScheduler ca
     'app.mjs must call updateNativeTitleBarTelemetry(ctx, metrics)'
   );
 
-  // 3. events.mjs must align filter state keys with store.mjs and real DOM IDs in index.html
+  // 3. events.mjs must align filter state keys with store.mjs and real DOM IDs in resolved index.html
   const eventsSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/ui/core/events.mjs'), 'utf8');
-  const htmlSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/ui/index.html'), 'utf8');
+  const htmlSrc = resolveHtmlIncludes(
+    fs.readFileSync(path.join(ROOT_DIR, 'src/ui/index.html'), 'utf8'),
+    path.join(ROOT_DIR, 'src/ui')
+  );
   assert.equal(eventsSrc.includes('state.callsModelFilter'), false, 'events.mjs must use state.modelFilter');
   assert.equal(eventsSrc.includes('state.callsAgentFilter'), false, 'events.mjs must use state.agentFilter');
   assert.equal(eventsSrc.includes('state.vaultKindFilter'), false, 'events.mjs must use state.vaultKind');
@@ -657,4 +660,49 @@ test('v1.6.0 wiring regression gate: telemetry 2-arg handoff, resizeScheduler ca
   for (const token of ['class OrbOverlayForm', 'UpdateLayeredWindow', 'GetDpiForWindow', 'orb:state:']) {
     assert.ok(hostSrc.includes(token), `win-floating-host.ps1 missing ${token}`);
   }
+});
+
+test('segmented nav responsive grid & live drag indicator sync regression gate', () => {
+  // 1. Narrow container query must use .seg-nav.seg-nav-full so display: grid beats .seg-nav inline-flex
+  const css = fs.readFileSync(path.join(ROOT_DIR, 'src/ui/styles.css'), 'utf8');
+  assert.match(
+    css,
+    /@container\s+agy-shell\s*\(max-width:\s*640px\)\s*\{[\s\S]*?\.seg-nav\.seg-nav-full\s*\{[^}]*display:\s*grid;/,
+    'styles.css must give .seg-nav.seg-nav-full higher specificity than .seg-nav inside max-width: 640px'
+  );
+  assert.match(
+    css,
+    /body\.is-sizemove\s+\.seg-indicator\s*\{[^}]*transition:\s*none;/,
+    'styles.css must disable .seg-indicator transition while dragging/resizing'
+  );
+
+  // 2. positionIndicator must track shrinking/growing active tab widths cleanly without stale baseWidth overhang
+  const prevDoc = globalThis.document;
+  const activeTab = { offsetWidth: 68, offsetLeft: 3 };
+  const ind = { style: {}, dataset: {} };
+  const nav = { querySelector: (sel) => (sel === '[data-active="true"]' ? activeTab : null) };
+  globalThis.document = {
+    getElementById: (id) => (id === 'mainSegNav' ? nav : id === 'mainSegIndicator' ? ind : null),
+  };
+  try {
+    positionIndicator('mainSegNav', 'mainSegIndicator');
+    assert.equal(ind.style.width, '68px');
+    assert.equal(ind.style.transform, 'translateX(3px)');
+
+    activeTab.offsetWidth = 48;
+    activeTab.offsetLeft = 3;
+    positionIndicator('mainSegNav', 'mainSegIndicator');
+    assert.equal(ind.style.width, '48px');
+    assert.equal(ind.style.transform, 'translateX(3px)');
+  } finally {
+    globalThis.document = prevDoc;
+  }
+
+  // 3. app.mjs resizeScheduler must reposition indicators even while sizeMoveActive is true
+  const appSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/ui/app.mjs'), 'utf8');
+  assert.match(
+    appSrc,
+    /createResizeScheduler\(\(\)\s*=>\s*\{\s*repositionActiveIndicators\(\);\s*if\s*\(state\.sizeMoveActive\)\s*return;/,
+    'resizeScheduler must reposition segmented indicators before returning on sizeMoveActive'
+  );
 });

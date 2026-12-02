@@ -1,0 +1,337 @@
+      <!-- ==================== 全局设置视图 ==================== -->
+      <div id="module-settings" class="console-module hidden">
+        <main class="agy-main space-y-5">
+      <!-- ==================== 5. 插件设置 ==================== -->
+      <section id="panel-settings" class="space-y-5 panel-enter">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <button id="exitSettingsBtn" type="button" class="agy-btn agy-btn-secondary" style="height: 30px; padding: 0 10px;" data-i18n="settings.back">← 返回</button>
+            <span class="text-base font-semibold" data-i18n="settings.title">插件设置</span>
+          </div>
+          <span id="settingsVersionLabel" class="agy-pill mono-num text-xs">Antigravity Hub v1.7.0</span>
+        </div>
+
+        <!-- 1. 模块管理（可插拔启停，免重启生效） -->
+        <div id="settingsModulesSection" class="space-y-2">
+          <div class="flex items-center justify-between px-1">
+            <span class="text-sm font-semibold" data-i18n="settings.section.modules">模块管理</span>
+            <span class="text-xs text-muted" data-i18n="settings.modules.hint">按需显隐模块，关闭不删数据</span>
+          </div>
+          <div class="agy-group divide-y overflow-hidden">
+            <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <div class="text-sm font-medium flex items-center gap-2 flex-wrap">
+                  <span data-i18n="nav.monitorTitle">上下文监控与记忆库</span>
+                  <span class="agy-pill mono-num text-xs" data-i18n="settings.modules.coreBadge">核心常驻</span>
+                </div>
+                <div class="text-xs text-muted mt-0.5" data-i18n="settings.modules.monitorDesc">上下文构成透视、调用明细与 TPS、累计统计、记忆库与交接胶囊</div>
+              </div>
+              <span class="agy-pill text-success text-xs shrink-0" style="border-color: var(--success);" data-i18n="settings.modules.alwaysOn">已启用</span>
+            </div>
+
+            <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <div class="text-sm font-medium flex items-center gap-2 flex-wrap">
+                  <span data-i18n="nav.reviewTitle">本地代码审查</span>
+                </div>
+                <div class="text-xs text-muted mt-0.5" data-i18n="settings.modules.reviewDesc">零依赖 Git Diff、L1 静态安全预检、工程门禁与隔离 Subagent 深度审查</div>
+              </div>
+              <button id="settingsModReviewSwitch" type="button" class="agy-switch shrink-0" data-module-toggle="review" data-on="true">
+                <span class="agy-switch-thumb"></span>
+              </button>
+            </div>
+
+            <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <div class="text-sm font-medium flex items-center gap-2 flex-wrap">
+                  <span data-i18n="nav.governanceTitle">生态治理与场景预设</span>
+                </div>
+                <div class="text-xs text-muted mt-0.5" data-i18n="settings.modules.governanceDesc">4 支柱离线健康体检、插件/MCP 与 P1–P4 生效栈管理、场景预设与快照回滚</div>
+              </div>
+              <button id="settingsModGovernanceSwitch" type="button" class="agy-switch shrink-0" data-module-toggle="governance" data-on="true">
+                <span class="agy-switch-thumb"></span>
+              </button>
+            </div>
+
+            <div class="px-5 py-3.5 space-y-2.5">
+              <div class="flex items-center justify-between gap-4">
+                <div class="min-w-0">
+                  <div class="text-sm font-medium flex items-center gap-2 flex-wrap">
+                    <span data-i18n="settings.modules.clientModsTitle">客户端增强（界面汉化 / 本地壁纸）</span>
+                    <span id="settingsClientModsBadge" class="agy-pill mono-num text-xs" data-i18n="settings.i18nRisk.closed">默认关闭</span>
+                  </div>
+                  <div class="text-xs text-muted mt-0.5" data-i18n="settings.modules.clientModsDesc">共用 resources/app.asar 注入运行时，可能触发官方完整性校验与账号风控；开启前需确认风险</div>
+                </div>
+                <button id="settingsModClientModsSwitch" type="button" class="agy-switch shrink-0" data-module-toggle="clientMods" data-on="false">
+                  <span class="agy-switch-thumb"></span>
+                </button>
+              </div>
+              <div id="settingsClientModsRestoreBanner" class="hidden agy-subtle agy-warn-border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span id="settingsClientModsRestoreText" class="text-fg" data-i18n="settings.modules.residualPatchHint">检测到本机仍存在已注入的 app.asar 补丁，可随时无损还原官方原版。</span>
+                <button id="settingsClientModsRestoreBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm shrink-0" data-i18n="i18n.status.restoreBtn">一键还原原版</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. 通用与语言 -->
+        <div class="space-y-2">
+          <div class="text-sm font-semibold px-1" data-i18n="settings.section.general">通用与语言</div>
+          <div class="agy-group divide-y overflow-hidden">
+            <div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div class="min-w-0">
+                <div class="text-sm font-medium" data-i18n="settings.lang.title">界面语言</div>
+                <div class="text-xs text-muted mt-0.5" data-i18n="settings.lang.desc">切换插件控制台显示语言，即时生效</div>
+              </div>
+              <div id="uiLangSeg" class="lang-seg" role="radiogroup" aria-label="界面语言">
+                <button id="uiLangZhBtn" type="button" class="lang-seg-btn" data-ui-lang="zh-CN" data-active="true" data-i18n="settings.lang.zhCN">简体中文</button>
+                <button id="uiLangEnBtn" type="button" class="lang-seg-btn" data-ui-lang="en" data-active="false" data-i18n="settings.lang.en">English</button>
+              </div>
+            </div>
+
+            <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <div class="text-sm font-medium" data-i18n="settings.auxAuto.title">右侧边栏自动呼出</div>
+                <div class="text-xs text-muted mt-0.5" data-i18n="settings.auxAuto.desc">触发诊断或交接时自动打开右侧面板</div>
+              </div>
+              <button id="auxAutoSwitch" type="button" class="agy-switch" data-on="true">
+                <span class="agy-switch-thumb"></span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. 监控与预警 -->
+        <div class="space-y-2">
+          <div class="text-sm font-semibold px-1" data-i18n="settings.section.monitor">监控与预警</div>
+          <div class="agy-group divide-y overflow-hidden">
+            <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <div class="text-sm font-medium" data-i18n="settings.poll.title">定时检测周期</div>
+                <div class="text-xs text-muted mt-0.5" data-i18n="settings.poll.desc">自动增量拉取频率（0 模型 Token 消耗）</div>
+              </div>
+              <div class="agy-select-wrap" id="settingsPollHost"></div>
+            </div>
+
+            <div class="px-5 py-3.5 space-y-3">
+              <div class="flex items-center justify-between gap-4">
+                <div class="min-w-0">
+                  <div class="text-sm font-medium" data-i18n="settings.banner.title">聊天流单行状态条</div>
+                  <div class="text-xs text-muted mt-0.5" data-i18n="settings.banner.desc">仅向用户展示 TPS 与缓存命中，模型不可见</div>
+                </div>
+                <button id="bannerSwitch" type="button" class="agy-switch" data-on="true">
+                  <span class="agy-switch-thumb"></span>
+                </button>
+              </div>
+              <div id="bannerPreview" class="agy-subtle px-3 py-2 mono-num text-xs" data-i18n="settings.banner.preview">⚡ 64.8 tok/s | Cache 96.8% (74.5k/77.0k) | +2.5k in / 268 out | $0.023</div>
+            </div>
+
+            <div class="px-5 py-3.5 space-y-3">
+              <div class="flex items-center justify-between gap-4">
+                <div class="min-w-0">
+                  <div class="text-sm font-medium flex items-center gap-1.5">
+                    <span data-i18n="settings.kvCache.title">Gemini KV 缓存保鲜倒计时</span>
+                    <span class="kv-help-inline-wrap">
+                      <button id="settingsKvHelpBtn" type="button" class="kv-help-btn kv-help-btn-standalone" aria-label="关于 Gemini KV Cache 倒计时"><svg width="12" height="12" class="agy-ico" aria-hidden="true"><use href="#ico-help"/></svg></button>
+                      <div id="settingsKvHelpPopover" class="kv-help-popover kv-help-popover-left hidden" role="tooltip">
+                        <div class="text-xs font-semibold text-fg mb-1" data-i18n="monitor.kv.helpTitle">关于 Gemini KV Cache 倒计时</div>
+                        <p class="text-xs text-muted m-0 leading-relaxed" data-i18n="monitor.kv.helpBody1"></p>
+                        <p class="text-xs text-muted m-0 mt-1.5 leading-relaxed" data-i18n="monitor.kv.helpBody2"></p>
+                      </div>
+                    </span>
+                  </div>
+                  <div class="text-xs text-muted mt-0.5" data-i18n="settings.kvCache.desc">对话结束后自动倒计时，图标按蓝 / 黄 / 红三态预警</div>
+                </div>
+                <button id="kvCacheSwitch" type="button" class="agy-switch" data-on="true">
+                  <span class="agy-switch-thumb"></span>
+                </button>
+              </div>
+              <div id="kvCacheControls" class="flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                <span class="text-muted" data-i18n="settings.kvCache.windowLabel">参考窗口（分钟）</span>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <div class="kv-preset-group" id="kvPresetGroup">
+                    <button type="button" class="kv-preset-btn mono-num" data-kv-min="5">5m</button>
+                    <button type="button" class="kv-preset-btn mono-num" data-kv-min="10">10m</button>
+                    <button type="button" class="kv-preset-btn mono-num" data-kv-min="15" data-active="true">15m</button>
+                    <button type="button" class="kv-preset-btn mono-num" data-kv-min="30">30m</button>
+                  </div>
+                  <input id="cfgKvTtlInput" type="number" value="15" min="3" max="60" step="1" class="agy-input mono-num" style="width: 64px; height: 28px; padding: 0 8px;" />
+                </div>
+              </div>
+            </div>
+
+            <div class="px-5 py-3.5 grid-3-sm text-xs">
+              <label class="space-y-1.5 block">
+                <span class="text-muted block" data-i18n="settings.budget.label">SessionStart 注入上限</span>
+                <input id="cfgBudgetInput" type="number" value="450" min="150" max="490" step="10" class="agy-input w-full mono-num" />
+              </label>
+              <label class="space-y-1.5 block">
+                <span class="text-muted block" data-i18n="settings.warnPct.label">上下文警戒线 (%)</span>
+                <input id="cfgWarnPctInput" type="number" value="75" min="50" max="95" step="5" class="agy-input w-full mono-num" />
+              </label>
+              <label class="space-y-1.5 block">
+                <span class="text-muted block" data-i18n="settings.dropPct.label">缓存击穿阈值 (%)</span>
+                <input id="cfgDropPctInput" type="number" value="50" min="20" max="90" step="5" class="agy-input w-full mono-num" />
+              </label>
+            </div>
+
+            <div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div class="min-w-0">
+                <div class="text-sm font-medium flex items-center gap-2 flex-wrap">
+                  <span data-i18n="settings.modelParams.title">模型上下文窗口与参数配置</span>
+                  <span id="settingsModelParamsSummary" class="agy-pill mono-num">Gemini 512K</span>
+                </div>
+                <div class="text-xs text-muted mt-0.5" data-i18n="settings.modelParams.desc">自定义各模型上下文大小、预警阈值、汇率与费率</div>
+              </div>
+              <button id="openModelParamsBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm shrink-0">
+                <svg width="12" height="12" class="agy-ico" aria-hidden="true"><use href="#ico-sliders"/></svg>
+                <span data-i18n="settings.modelParams.openBtn">编辑参数</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. 窗口与悬浮窗 -->
+        <div class="space-y-2">
+          <div class="text-sm font-semibold px-1" data-i18n="settings.section.popout">窗口与悬浮窗</div>
+          <div class="agy-group divide-y overflow-hidden">
+            <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <div class="text-sm font-medium" data-i18n="settings.startupPopout.title">随 Antigravity 启动自动弹出悬浮窗</div>
+                <div class="text-xs text-muted mt-0.5" data-i18n="settings.startupPopout.desc">打开 Antigravity 并加载完成后自动弹出，单次运行仅弹一次</div>
+              </div>
+              <button id="startupAutoPopoutSwitch" type="button" class="agy-switch" data-on="true">
+                <span class="agy-switch-thumb"></span>
+              </button>
+            </div>
+
+            <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <div class="text-sm font-medium" data-i18n="settings.sidebarPopout.title">左侧边栏自动弹出悬浮窗</div>
+                <div class="text-xs text-muted mt-0.5" data-i18n="settings.sidebarPopout.desc">点击左侧入口自动拉起独立悬浮窗</div>
+              </div>
+              <button id="sidebarAutoPopoutSwitch" type="button" class="agy-switch" data-on="true">
+                <span class="agy-switch-thumb"></span>
+              </button>
+            </div>
+
+            <div class="px-5 py-3.5 space-y-3" id="miniBarStudioSection">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="text-sm font-medium flex items-center gap-2 flex-wrap">
+                    <span data-i18n="settings.miniBar.title">共享宽度与迷你条模块排序</span>
+                    <span id="miniBarCustomBadge" class="agy-pill mono-num hidden"></span>
+                  </div>
+                  <div class="text-xs text-muted mt-0.5" data-i18n="settings.miniBar.desc">迷你条与完整窗共享同一宽度，拖动或点击模块调整显示优先级</div>
+                </div>
+                <button id="miniBarResetOrderBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs shrink-0" data-i18n="settings.miniBar.resetOrder">恢复默认顺序</button>
+              </div>
+
+              <div class="width-preset-row" id="sharedWidthPresetRow" role="radiogroup" aria-label="快捷共享宽度">
+                <button type="button" class="width-preset-btn mono-num" data-shared-width="380" data-active="false" data-i18n="settings.miniBar.widthCompact">紧凑 380px</button>
+                <button type="button" class="width-preset-btn mono-num" data-shared-width="460" data-active="true" data-i18n="settings.miniBar.widthStandard">标准 460px</button>
+                <button type="button" class="width-preset-btn mono-num" data-shared-width="640" data-active="false" data-i18n="settings.miniBar.widthWide">宽屏 640px</button>
+              </div>
+
+              <div class="minibar-studio" id="miniBarStudio">
+                <div class="minibar-preview-shell" id="miniBarPreviewShell">
+                  <div class="minibar-preview-brand" aria-hidden="true">
+                    <svg width="16" height="16" class="hub-brand-svg" data-static="true" data-health="safe"><use href="#hub-logo-sm"/></svg>
+                  </div>
+                  <div class="minibar-preview-track" id="miniBarPreviewTrack"></div>
+                  <div class="minibar-preview-chrome" aria-hidden="true">
+                    <span class="minibar-chrome-dot"></span>
+                    <span class="minibar-chrome-dot"></span>
+                    <span class="minibar-chrome-dot"></span>
+                  </div>
+                </div>
+                <div class="text-xs text-muted mt-2" data-i18n="settings.miniBar.hint">拖动或点击选中后互换顺序；空间不足时从右侧依次折叠低优先级模块</div>
+              </div>
+            </div>
+
+            <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <div class="text-sm font-medium" data-i18n="settings.topMost.title">悬浮窗默认置顶</div>
+                <div class="text-xs text-muted mt-0.5" data-i18n="settings.topMost.desc">始终保持在 Antigravity 窗口最上方</div>
+              </div>
+              <button id="popoutTopMostSwitch" type="button" class="agy-switch" data-on="true">
+                <span class="agy-switch-thumb"></span>
+              </button>
+            </div>
+
+            <div class="px-5 py-3.5 space-y-3">
+              <div class="flex items-center justify-between gap-4">
+                <div class="min-w-0">
+                  <div class="text-sm font-medium flex items-center gap-2 flex-wrap">
+                    <span data-i18n="settings.popout.title">独立悬浮小窗</span>
+                    <span id="popoutStateBadge" class="agy-pill mono-num" data-i18n="settings.popout.closed">已关闭</span>
+                  </div>
+                  <div class="text-xs text-muted mt-0.5" data-i18n="settings.popout.desc">按需启动本地无框浮窗，关闭即释放端口</div>
+                </div>
+                <button id="popoutSwitch" type="button" class="agy-switch" data-on="false">
+                  <span class="agy-switch-thumb"></span>
+                </button>
+              </div>
+
+              <div id="popoutControls" class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div class="flex items-center gap-2 text-xs">
+                  <span class="text-muted" data-i18n="settings.popout.size">默认尺寸</span>
+                  <div class="agy-select-wrap" id="popoutSizeSelectHost"></div>
+                </div>
+                <button id="launchPopoutBtn" type="button" class="agy-btn agy-btn-primary" data-i18n="settings.popout.launch">弹出悬浮窗</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. 维护与操作 -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between px-1">
+            <span class="text-sm font-semibold" data-i18n="settings.section.maintenance">维护与操作</span>
+            <span id="doctorStatusPill" class="agy-pill text-success" style="border-color: var(--success);" data-i18n="settings.doctor.healthy">健康</span>
+          </div>
+          <div class="agy-group divide-y overflow-hidden text-xs">
+            <div class="px-5 py-3 flex items-center justify-between gap-2">
+              <span class="text-muted" data-i18n="settings.doctor.drift">Hook 契约漂移</span>
+              <span id="docDriftVal" class="mono-num font-medium text-success">0 项漂移</span>
+            </div>
+            <div class="px-5 py-3 flex items-center justify-between gap-2">
+              <span class="text-muted" data-i18n="settings.doctor.circuit">Fail-Open 熔断器</span>
+              <span id="docCircuitVal" class="mono-num">CLOSED (0 / 3)</span>
+            </div>
+            <div class="px-5 py-3 flex items-center justify-between gap-2">
+              <span class="text-muted" data-i18n="settings.doctor.index">SQLite FTS5 索引</span>
+              <span id="docIndexVal" class="mono-num">已同步 / 0 条</span>
+            </div>
+            <div class="px-5 py-3 flex items-center justify-between gap-2">
+              <span class="text-muted" data-i18n="settings.doctor.deploy">部署运行包</span>
+              <span id="docDeployVal" class="mono-num">v1.6.1 / 0 node_modules</span>
+            </div>
+            <div class="px-5 py-3 flex items-center justify-between gap-2">
+              <span class="text-muted" data-i18n="settings.update.label">插件版本更新</span>
+              <span id="settingsUpdateStatus" class="mono-num text-muted" data-i18n="settings.update.idle">未检查</span>
+            </div>
+            <div id="settingsUpdateBox" class="px-5 py-3 space-y-2.5 hidden" style="background: var(--background);">
+              <div class="flex items-center justify-between gap-2">
+                <span id="settingsUpdateMeta" class="font-medium text-foreground"></span>
+                <span id="settingsUpdateBadge" class="agy-pill"></span>
+              </div>
+              <pre id="settingsUpdateNotes" class="settings-update-notes hidden"></pre>
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="settingsApplyUpdateBtn" type="button" class="agy-btn agy-btn-primary agy-btn-sm hidden" data-i18n="settings.update.applyBtn">一键更新（SHA-256 校验）</button>
+                <button id="settingsOpenReleaseBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm" data-i18n="settings.update.openReleaseBtn">前往 Release</button>
+              </div>
+            </div>
+            <div class="px-5 py-3.5 settings-action-row" style="background: var(--background);">
+              <button id="settingsCheckUpdateBtn" type="button" class="agy-btn agy-btn-secondary" data-i18n="settings.update.checkBtn">检查更新</button>
+              <button id="docRunBtn" type="button" class="agy-btn agy-btn-secondary" data-i18n="settings.doctor.runBtn">立即体检</button>
+              <button id="docRebuildBtn" type="button" class="agy-btn agy-btn-secondary" data-i18n="settings.doctor.rebuildBtn">重建索引</button>
+              <button id="docExportBtn" type="button" class="agy-btn agy-btn-secondary" data-i18n="settings.doctor.exportBtn">导出备份</button>
+              <button id="settingsRestartIdeBtn" type="button" class="agy-btn agy-btn-secondary restart-ide-btn" data-i18n="settings.doctor.restartBtn">重启 Antigravity</button>
+              <button id="settingsResetDefaultsBtn" type="button" class="agy-btn agy-btn-danger" data-i18n="settings.doctor.resetBtn">恢复默认设置</button>
+            </div>
+          </div>
+        </div>
+      </section>
+        </main>
+      </div>

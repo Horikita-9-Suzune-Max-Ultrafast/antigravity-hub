@@ -1,8 +1,31 @@
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../../core/config.mjs';
+import { getI18nStatus } from '../../core/i18n/detector.mjs';
 import { clearTelemetryCache } from '../../core/telemetry.mjs';
 import { recordActiveSession } from '../../core/session-tracker.mjs';
 import { restartAntigravity } from '../../core/client-restart.mjs';
 import { checkForUpdate, applySelfUpdate } from '../../core/self-update.mjs';
+
+function getPatchSummary(options = {}) {
+  try {
+    const st = getI18nStatus(options);
+    const status = st?.status || 'unknown';
+    return {
+      status,
+      patched: status === 'patched_by_console' || status === 'patched_by_other',
+      outdated: status === 'outdated_after_update',
+      hasCleanBackup: Boolean(st?.hasCleanBackup),
+      installedVersion: st?.installedVersion || null,
+    };
+  } catch {
+    return {
+      status: 'unknown',
+      patched: false,
+      outdated: false,
+      hasCleanBackup: false,
+      installedVersion: null,
+    };
+  }
+}
 
 function getEditableDefaults() {
   return {
@@ -29,12 +52,13 @@ function toolErr(message) {
   };
 }
 
-export async function handleConfigManage(args, { options, popout, invalidateActiveConvCache }) {
+export async function handleConfigManage(args, { options, popout, invalidateActiveConvCache, clearUiHtmlCache }) {
   if (args.action === 'get') {
     return toolOk('ok', {
       config: loadConfig(options),
       defaults: getEditableDefaults(),
       popoutStatus: popout.getStatus(),
+      patchSummary: getPatchSummary(options),
     });
   }
   if (args.action === 'update') {
@@ -47,6 +71,7 @@ export async function handleConfigManage(args, { options, popout, invalidateActi
       config: next,
       defaults: getEditableDefaults(),
       popoutStatus: popout.getStatus(),
+      patchSummary: getPatchSummary(options),
     });
   }
   if (args.action === 'open_popout') {
@@ -84,6 +109,45 @@ export async function handleConfigManage(args, { options, popout, invalidateActi
     );
     invalidateActiveConvCache(convId);
     return toolOk('synced', { activeSession });
+  }
+  if (args.action === 'restart_plugin') {
+    clearTelemetryCache();
+    invalidateActiveConvCache?.('');
+    clearUiHtmlCache?.();
+    const cfg = loadConfig(options);
+    const status = popout?.getStatus ? popout.getStatus() : { running: false };
+    const shouldRelaunch = Boolean(args.relaunchPopout) && Boolean(status.running) && !args.dryRun;
+    if (shouldRelaunch) {
+      const theme = args.theme === 'dark' ? 'dark' : 'light';
+      const timer = setTimeout(() => {
+        void (async () => {
+          try {
+            await popout.stop({ userClosed: false });
+          } catch {
+            /* ignore stop error during relaunch */
+          }
+          try {
+            await popout.launchWindow({
+              size: cfg.popout?.size || '460x720',
+              position: cfg.popout?.position || null,
+              alwaysOnTop: cfg.popout?.alwaysOnTop !== false,
+              theme,
+              forceNew: true,
+            });
+          } catch {
+            /* ignore relaunch error */
+          }
+        })();
+      }, 140);
+      timer.unref?.();
+    }
+    return toolOk(shouldRelaunch ? 'restarting_plugin' : 'reloaded', {
+      ok: true,
+      mode: shouldRelaunch ? 'relaunch_popout' : 'reload',
+      clearedCaches: true,
+      config: cfg,
+      popoutStatus: status,
+    });
   }
   if (args.action === 'restart_antigravity') {
     const restartOpts = {
