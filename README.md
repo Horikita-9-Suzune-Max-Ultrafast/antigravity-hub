@@ -4,7 +4,7 @@
 
 **专为 Google Antigravity 打造的模块化原生控制中心（MCP App）：3 大纯安全核心模块（上下文监控与记忆库 / 本地代码审查 / 生态治理）+ 可插拔模块管理 + 可选客户端增强（界面汉化与本地壁纸，默认关闭）**
 
-[![Version: v1.7.0](https://img.shields.io/badge/Version-v1.7.0-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v1.7.0)
+[![Version: v1.7.1](https://img.shields.io/badge/Version-v1.7.1-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v1.7.1)
 [![Antigravity 2.36.0 Update Verified](https://img.shields.io/badge/Antigravity%202.36.0-Update%20Verified-10b981.svg)](#实测验证官方更新防破坏实录)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933.svg)](https://nodejs.org/)
@@ -25,7 +25,7 @@
 
 - [模块架构一览（3 核心 + 1 可选增强）](#模块架构一览)
 - [实测验证：官方更新防破坏实录](#实测验证官方更新防破坏实录)
-- [v1.7.0 / v1.6.x 新版亮点](#v170--v16x-新版亮点)
+- [v1.7.x / v1.6.x 新版亮点](#v17x--v16x-新版亮点)
 - [零门槛快速上手（3 步解压即用）](#快速开始)
 - [核心功能详解](#核心特性)
 - [架构与安全设计](#架构与设计原则)
@@ -38,7 +38,7 @@
 
 ## 模块架构一览
 
-**Antigravity Hub v1.7.0** 采用统一的 `Module Registry` 可插拔模块架构——默认仅展示 **3 个零篡改安全核心模块**（宽屏 `56px` 左侧图标栏 / 窄屏顶部 3 项切换条），在 **「设置 → 模块管理」** 中可免重启自由显隐可选模块（关闭仅隐藏并停止扫描，绝不删数据），支持 **简体中文 / English 免刷新实时切换**。
+**Antigravity Hub v1.7.1** 采用统一的 `Module Registry` 可插拔模块架构——默认仅展示 **3 个零篡改安全核心模块**（宽屏 `56px` 左侧图标栏 / 窄屏顶部 3 项切换条），在 **「设置 → 模块管理」** 中可免重启自由显隐可选模块（关闭仅隐藏并停止扫描，绝不删数据），支持 **简体中文 / English 免刷新实时切换**。
 
 | 模块 | 层级与默认状态 | 解决什么痛点 | 核心能力 |
 | :--- | :--- | :--- | :--- |
@@ -68,9 +68,13 @@
 
 ---
 
-## v1.7.0 / v1.6.x 新版亮点
+## v1.7.x / v1.6.x 新版亮点
 
-如果你是从旧版本升级或刚了解本项目，以下为 `v1.7.0` 与 `v1.6.x` 核心升级内容：
+如果你是从旧版本升级或刚了解本项目，以下为 `v1.7.x` 与 `v1.6.x` 核心升级内容：
+
+- **v1.7.1 悬浮窗全状态记忆与贴边零偏移恢复**：
+  - **三态独立记位与形态完整恢复**：IDE 自启、手动弹窗与重启插件统一透传完整几何参数，完整记忆并恢复上次窗口形态（`Console / MiniBar / Orb`）、共享宽度与展开高度、三态各自独立坐标（`position / miniBarPosition / orbPosition`）、置顶与最大化状态。
+  - **贴边停靠零偏移 + 目标显示器 DPI 感知 + 关闭前权威落盘**：移除 `12px` 强制边距并按目标形态高度初始化（支持 MiniBar 严丝合缝贴顶 `y = 0` 或贴底停靠，拔掉外接屏时自动夹回可见区）；通过 `MonitorFromPoint + GetDpiForMonitor` 按目标屏实际 DPI 换算初始宽高；Win32 宿主通过 `stdout STATE:` 管道在每次状态变更与关闭前实时刷盘，杜绝关闭竞态丢状态。
 
 - **v1.7.0 模块化架构整合与体验优化**：
   - **顶层拓扑收拢（3 安全核心 + 1 可选聚合增强）**：默认侧栏仅展示 `监控 / 审查 / 治理`（100% 零篡改纯安全）；将共用 `app.asar` 运行时的「界面汉化」与「本地壁纸」整合为默认关闭且隐藏的 **「客户端增强（`clientMods`）」**，内部解耦为 `运行时与总览 / 界面汉化 / 本地壁纸` 3 子标签并支持 `translationEnabled` 独立子开关（可仅开壁纸不汉化）。
@@ -122,16 +126,16 @@
 
 ### 方式一：下载 Release 免构建插件包（推荐，3 步解压即用，零 `npm install`）
 
-1. 前往 [Releases 页面](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest) 下载 `context-cache-v1.7.0-plugin.zip`（全明文 `.mjs` 源码 + 预编译单文件 UI，零 `node_modules`）。
+1. 前往 [Releases 页面](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest) 下载 `context-cache-v1.7.1-plugin.zip`（全明文 `.mjs` 源码 + 预编译单文件 UI，零 `node_modules`）。
 2. 解压至 Antigravity 本地插件目录，确保目录结构为 `~/.gemini/config/plugins/context-cache/plugin.json`：
    - **Windows PowerShell**：
      ```powershell
-     Expand-Archive -Path .\context-cache-v1.7.0-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
+     Expand-Archive -Path .\context-cache-v1.7.1-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
      ```
    - **macOS / Linux**：
      ```bash
      mkdir -p ~/.gemini/config/plugins
-     unzip -o context-cache-v1.7.0-plugin.zip -d ~/.gemini/config/plugins
+     unzip -o context-cache-v1.7.1-plugin.zip -d ~/.gemini/config/plugins
      ```
 3. Antigravity 会自动发现并加载插件（无需重启）：
    - **左侧边栏**：点击 **`Antigravity Hub`** 打开全页控制台（带左侧窄图标导航栏）；
@@ -282,7 +286,7 @@ node --no-warnings bin/ctx.mjs i18n restore
 
 ### 平滑升级到最新版
 - **插件内一键更新（v1.5.4+ 推荐）**：进入 **「插件设置 → 维护与操作」** 点击 **「检查更新」**，发现新版后点击 **「一键更新（SHA-256 校验）」** 即可完成强校验下载、原子目录切换与安全重启引导（如遇网络超时或文件占用自动回滚并可跳转 Release 手动下载）。
-- **Release 包手动覆盖**：也可直接下载新版 `context-cache-v1.7.0-plugin.zip` 并覆盖解压到 `~/.gemini/config/plugins`。你的记忆库、壁纸库、汉化词典、治理偏好与配置快照全部存放在 `%USERPROFILE%\.context-cache`，**升级零数据丢失**。
+- **Release 包手动覆盖**：也可直接下载新版 `context-cache-v1.7.1-plugin.zip` 并覆盖解压到 `~/.gemini/config/plugins`。你的记忆库、壁纸库、汉化词典、治理偏好与配置快照全部存放在 `%USERPROFILE%\.context-cache`，**升级零数据丢失**。
 - **源码用户**：在仓库目录执行 `git pull && npm run deploy`。
 
 ### 完整卸载与无损还原

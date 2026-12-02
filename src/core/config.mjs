@@ -49,8 +49,10 @@ export const DEFAULT_CONFIG = {
     autoLaunchOnStartup: true,
     autoLaunchFromSidebar: true,
     alwaysOnTop: true,
+    maximized: false,
     size: '460x720',
     position: null,
+    miniBarPosition: null, // { x: number, y: number } | null
     windowMode: 'console', // 'console' | 'minibar' | 'orb'
     orbPosition: null,     // { x: number, y: number } | null
     miniBarPreset: 'standard',
@@ -260,6 +262,7 @@ export function sanitizeConfig(cfg, migrationHints = null) {
     out.popout.autoLaunchFromSidebar === undefined ? true : Boolean(out.popout.autoLaunchFromSidebar);
   out.popout.alwaysOnTop =
     out.popout.alwaysOnTop === undefined ? true : Boolean(out.popout.alwaysOnTop);
+  out.popout.maximized = Boolean(out.popout.maximized);
   if (!/^\d{3,4}x\d{3,4}$/.test(String(out.popout.size || ''))) {
     out.popout.size = '460x720';
   }
@@ -291,35 +294,35 @@ export function sanitizeConfig(cfg, migrationHints = null) {
     enabled: out.kvCache?.enabled === undefined ? true : Boolean(out.kvCache.enabled),
     ttlMinutes: Math.max(3, Math.min(60, Math.round(Number(out.kvCache?.ttlMinutes) || 15))),
   };
-  if (
-    out.popout.position &&
-    typeof out.popout.position === 'object' &&
-    Number.isFinite(Number(out.popout.position.x)) &&
-    Number.isFinite(Number(out.popout.position.y))
-  ) {
-    out.popout.position = {
-      x: Math.max(-4000, Math.min(8000, Math.round(Number(out.popout.position.x)))),
-      y: Math.max(-2000, Math.min(4000, Math.round(Number(out.popout.position.y)))),
-    };
-  } else {
-    out.popout.position = null;
-  }
+  const sanitizePoint = (pt) => {
+    if (
+      pt &&
+      typeof pt === 'object' &&
+      pt.x !== null &&
+      pt.x !== undefined &&
+      pt.x !== '' &&
+      pt.y !== null &&
+      pt.y !== undefined &&
+      pt.y !== '' &&
+      Number.isFinite(Number(pt.x)) &&
+      Number.isFinite(Number(pt.y))
+    ) {
+      const x = Math.round(Number(pt.x));
+      const y = Math.round(Number(pt.y));
+      if (x <= -90000 || y <= -90000) return null;
+      return {
+        x: Math.max(-8000, Math.min(16000, x)),
+        y: Math.max(-4000, Math.min(8000, y)),
+      };
+    }
+    return null;
+  };
+  out.popout.position = sanitizePoint(out.popout.position);
+  out.popout.miniBarPosition = sanitizePoint(out.popout.miniBarPosition);
   if (!VALID_WINDOW_MODES.includes(out.popout.windowMode)) {
     out.popout.windowMode = 'console';
   }
-  if (
-    out.popout.orbPosition &&
-    typeof out.popout.orbPosition === 'object' &&
-    Number.isFinite(Number(out.popout.orbPosition.x)) &&
-    Number.isFinite(Number(out.popout.orbPosition.y))
-  ) {
-    out.popout.orbPosition = {
-      x: Math.max(-4000, Math.min(8000, Math.round(Number(out.popout.orbPosition.x)))),
-      y: Math.max(-2000, Math.min(4000, Math.round(Number(out.popout.orbPosition.y)))),
-    };
-  } else {
-    out.popout.orbPosition = null;
-  }
+  out.popout.orbPosition = sanitizePoint(out.popout.orbPosition);
   out.uiBanner.enabled = Boolean(out.uiBanner.enabled);
   out.sessionStartBudgetTokens = Math.max(150, Math.min(490, Number(out.sessionStartBudgetTokens) || 450));
   out.alerts.contextWarningPct = Math.max(50, Math.min(95, Number(out.alerts.contextWarningPct) || 75));

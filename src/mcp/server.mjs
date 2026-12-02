@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getDataPaths } from '../core/paths.mjs';
 import { atomicWriteJson, ensureDataDirs, readJsonSafe } from '../core/storage.mjs';
 import { loadConfig, saveConfig } from '../core/config.mjs';
-import { PopoutServerManager } from '../core/popout-server.mjs';
+import { PopoutServerManager, buildPopoutLaunchOpts } from '../core/popout-server.mjs';
 import { resolveTargetSession } from '../core/session-tracker.mjs';
 import { handleOpenMonitor, handleGetContextBreakdown } from './handlers/context.mjs';
 import { handleGetCalls } from './handlers/telemetry.mjs';
@@ -22,7 +22,7 @@ const ROOT_DIR = path.resolve(__dirname, '..', '..');
 export { APP_RESOURCE_URI, STEPS_RESOURCE_URI, APP_RESOURCE_MIME, TOOL_DEFINITIONS };
 export const SERVER_INFO = {
   name: 'context-cache-server',
-  version: '1.7.0',
+  version: '1.7.1',
 };
 
 const WALLPAPER_MIME_BY_EXT = {
@@ -165,11 +165,7 @@ export async function maybeAutoLaunchPopoutOnStartup({
     if (!cfg.popout?.enabled) {
       saveConfig({ popout: { enabled: true } }, options);
     }
-    const status = await popout.launchWindow({
-      size: cfg.popout?.size || '460x720',
-      position: cfg.popout?.position || null,
-      alwaysOnTop: cfg.popout?.alwaysOnTop !== false,
-    });
+    const status = await popout.launchWindow(buildPopoutLaunchOpts(cfg));
     return { launched: true, reason: 'launched', status };
   } catch (err) {
     return { launched: false, reason: 'launch_failed', error: String(err?.message || err) };
@@ -216,6 +212,13 @@ export function createMcpDispatcher(options = {}) {
     getActiveConversationId: getCachedActiveConversationId,
     resolveWallpaper: (id) => resolveSafeWallpaper(id, options),
     handleAppTool: async (name, args) => callTool(name, args),
+    onHostState: (popoutPatch) => {
+      try {
+        saveConfig({ popout: popoutPatch }, options);
+      } catch {
+        /* ignore host state persistence error */
+      }
+    },
     onAutoStop: () => {
       try {
         saveConfig({ popout: { enabled: false } }, options);

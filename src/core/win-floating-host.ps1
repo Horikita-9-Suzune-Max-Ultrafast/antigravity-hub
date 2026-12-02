@@ -9,7 +9,10 @@
   [string]$UserDataDir = '',
   [string]$Mode = 'console',
   [int]$OrbX = -99999,
-  [int]$OrbY = -99999
+  [int]$OrbY = -99999,
+  [int]$MiniBarX = -99999,
+  [int]$MiniBarY = -99999,
+  [int]$Maximized = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -912,6 +915,10 @@ namespace ContextCacheHost {
         [DllImport("user32.dll")]
         static extern uint GetDpiForWindow(IntPtr hWnd);
         [DllImport("user32.dll")]
+        static extern IntPtr MonitorFromPoint(Point pt, uint dwFlags);
+        [DllImport("shcore.dll")]
+        static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+        [DllImport("user32.dll")]
         static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")]
         static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
@@ -993,6 +1000,8 @@ namespace ContextCacheHost {
         const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         const int DWMWCP_DONOTROUND = 1;
         const int DWMWCP_ROUND = 2;
+        const uint MONITOR_DEFAULTTONEAREST = 2;
+        const int MDT_EFFECTIVE_DPI = 0;
 
         const int MIN_SHARED_LOGICAL_WIDTH = 360;
         const int MAX_SHARED_LOGICAL_WIDTH = 1600;
@@ -1008,19 +1017,25 @@ namespace ContextCacheHost {
         private readonly int _initPosX;
         private readonly int _initPosY;
         private readonly WindowMode _initialMode;
+        private readonly bool _initialMaximized;
 
         private float _dpiScale = 1.0f;
         private WindowMode _windowMode = WindowMode.Console;
         private int _sharedWidth = 460;
         private int _expandedHeight = 720;
+        private int _sharedLogicalWidth = 460;
+        private int _expandedLogicalHeight = 720;
         private int _miniBarLogicalHeight = DEFAULT_MINIBAR_LOGICAL_HEIGHT;
         private Point _savedConsoleLocation;
         private bool _hasSavedConsoleLocation = false;
+        private Point _savedMiniBarLocation;
+        private bool _hasSavedMiniBarLocation = false;
         private Point _orbLocation;
         private bool _hasOrbLocation = false;
         private bool _orbAnchorRight = false;
         private bool _inModeTransition = false;
         private bool _inSizeMove = false;
+        private bool _closingStateEmitted = false;
 
         private RECT _lastSyncedRect;
         private bool _hasSyncedRect = false;
@@ -1059,19 +1074,34 @@ namespace ContextCacheHost {
         }
 
         public FloatingForm(string url, int width, int height, int posX, int posY, bool topMost, bool isDark, string userDataDir)
-            : this(url, width, height, posX, posY, topMost, isDark, userDataDir, "console", -99999, -99999) {
+            : this(url, width, height, posX, posY, topMost, isDark, userDataDir, "console", -99999, -99999, -99999, -99999, false) {
         }
 
-        public FloatingForm(string url, int width, int height, int posX, int posY, bool topMost, bool isDark, string userDataDir, string initialMode, int orbX, int orbY) {
+        public FloatingForm(string url, int width, int height, int posX, int posY, bool topMost, bool isDark, string userDataDir, string initialMode, int orbX, int orbY)
+            : this(url, width, height, posX, posY, topMost, isDark, userDataDir, initialMode, orbX, orbY, -99999, -99999, false) {
+        }
+
+        public FloatingForm(string url, int width, int height, int posX, int posY, bool topMost, bool isDark, string userDataDir, string initialMode, int orbX, int orbY, int miniBarX, int miniBarY, bool initialMaximized) {
             _url = url;
             _isDark = isDark;
             _userDataDir = userDataDir;
             _logicalW = Math.Max(MIN_SHARED_LOGICAL_WIDTH, Math.Min(MAX_SHARED_LOGICAL_WIDTH, width));
             _logicalH = Math.Max(MIN_CONSOLE_LOGICAL_HEIGHT, Math.Min(1200, height));
+            _sharedLogicalWidth = _logicalW;
+            _expandedLogicalHeight = _logicalH;
             _initPosX = posX;
             _initPosY = posY;
             _initialMode = ParseWindowMode(initialMode);
+            _initialMaximized = initialMaximized;
 
+            if (posX > -90000 && posY > -90000) {
+                _savedConsoleLocation = new Point(posX, posY);
+                _hasSavedConsoleLocation = true;
+            }
+            if (miniBarX > -90000 && miniBarY > -90000) {
+                _savedMiniBarLocation = new Point(miniBarX, miniBarY);
+                _hasSavedMiniBarLocation = true;
+            }
             if (orbX > -90000 && orbY > -90000) {
                 _orbLocation = new Point(orbX, orbY);
                 _hasOrbLocation = true;
@@ -1086,6 +1116,88 @@ namespace ContextCacheHost {
             BackColor = GetThemeBackColor(_isDark);
             Icon = CreateBrandIcon();
 
+            int anchorX = -99999;
+            int anchorY = -99999;
+            if (_initialMode == WindowMode.Orb && _hasOrbLocation) {
+                anchorX = _orbLocation.X;
+                anchorY = _orbLocation.Y;
+            } else if (_initialMode == WindowMode.MiniBar && _hasSavedMiniBarLocation) {
+                anchorX = _savedMiniBarLocation.X;
+                anchorY = _savedMiniBarLocation.Y;
+            } else if (_hasSavedConsoleLocation) {
+                anchorX = _savedConsoleLocation.X;
+                anchorY = _savedConsoleLocation.Y;
+            } else if (_hasSavedMiniBarLocation) {
+                anchorX = _savedMiniBarLocation.X;
+                anchorY = _savedMiniBarLocation.Y;
+            }
+
+            _dpiScale = ResolveDpiScaleForPoint(anchorX, anchorY);
+
+            int initW = (int)Math.Round(_sharedLogicalWidth * _dpiScale);
+            int initH = (int)Math.Round(_expandedLogicalHeight * _dpiScale);
+            int probeH = _initialMode == WindowMode.MiniBar ? MiniBarHeightPx() : initH;
+
+            Rectangle wa = ResolveInitialWorkingArea(anchorX, anchorY, initW, probeH);
+            if (initW > wa.Width) initW = Math.Max(MinSharedWidthPx(), wa.Width);
+            if (initH > wa.Height) initH = Math.Max(MinConsoleHeightPx(), wa.Height);
+
+            _sharedWidth = Math.Max(MinSharedWidthPx(), initW);
+            _expandedHeight = Math.Max(MinConsoleHeightPx(), initH);
+
+            if (_initialMode == WindowMode.MiniBar) {
+                _windowMode = WindowMode.MiniBar;
+                int barH = MiniBarHeightPx();
+                Width = _sharedWidth;
+                Height = barH;
+                if (_hasSavedMiniBarLocation) {
+                    Location = ClampToWorkingArea(_savedMiniBarLocation.X, _savedMiniBarLocation.Y, Width, Height);
+                } else if (_hasSavedConsoleLocation) {
+                    Location = ClampToWorkingArea(_savedConsoleLocation.X, _savedConsoleLocation.Y, Width, Height);
+                } else {
+                    int minX = wa.Left + 24;
+                    Location = new Point(Math.Max(minX, wa.Right - Width - 48), wa.Top + 16);
+                }
+                _savedMiniBarLocation = Location;
+                _hasSavedMiniBarLocation = true;
+            } else {
+                _windowMode = WindowMode.Console;
+                Width = _sharedWidth;
+                Height = _expandedHeight;
+                if (_hasSavedConsoleLocation) {
+                    Location = ClampToWorkingArea(_savedConsoleLocation.X, _savedConsoleLocation.Y, Width, Height);
+                } else if (_hasSavedMiniBarLocation) {
+                    Location = ClampToWorkingArea(_savedMiniBarLocation.X, _savedMiniBarLocation.Y, Width, Height);
+                } else {
+                    int minX = wa.Left + 24;
+                    int maxY = Math.Max(wa.Top + 24, wa.Bottom - Height - 24);
+                    Location = new Point(Math.Max(minX, wa.Right - Width - 48), Math.Min(maxY, wa.Top + 56));
+                }
+                _savedConsoleLocation = Location;
+                _hasSavedConsoleLocation = true;
+            }
+
+            _orbToolTip = new ToolTip {
+                AutomaticDelay = 250,
+                AutoPopDelay = 5000,
+                InitialDelay = 250,
+                ReshowDelay = 120,
+                ShowAlways = true
+            };
+        }
+
+        private static float ResolveDpiScaleForPoint(int x, int y) {
+            if (x > -90000 && y > -90000) {
+                try {
+                    IntPtr hMon = MonitorFromPoint(new Point(x, y), MONITOR_DEFAULTTONEAREST);
+                    if (hMon != IntPtr.Zero) {
+                        uint dx, dy;
+                        if (GetDpiForMonitor(hMon, MDT_EFFECTIVE_DPI, out dx, out dy) == 0 && dx >= 72) {
+                            return dx / 96.0f;
+                        }
+                    }
+                } catch {}
+            }
             float scale = 1.0f;
             try {
                 uint sysDpi = GetDpiForSystem();
@@ -1098,39 +1210,7 @@ namespace ContextCacheHost {
                     }
                 } catch {}
             }
-            _dpiScale = scale;
-
-            int initW = (int)Math.Round(_logicalW * scale);
-            int initH = (int)Math.Round(_logicalH * scale);
-
-            Rectangle wa = ResolveInitialWorkingArea(posX, posY, initW, initH);
-            if (initW > wa.Width - 32) initW = Math.Max(MinSharedWidthPx(), wa.Width - 32);
-            if (initH > wa.Height - 48) initH = Math.Max(MinConsoleHeightPx(), wa.Height - 48);
-
-            _sharedWidth = Math.Max(MinSharedWidthPx(), initW);
-            _expandedHeight = Math.Max(MinConsoleHeightPx(), initH);
-
-            Width = _sharedWidth;
-            Height = _expandedHeight;
-
-            if (_initPosX > -90000 && _initPosY > -90000) {
-                Point clamped = ClampToWorkingArea(_initPosX, _initPosY, Width, Height);
-                Location = clamped;
-            } else {
-                int minX = wa.Left + 24;
-                int maxY = Math.Max(wa.Top + 24, wa.Bottom - Height - 24);
-                Location = new Point(Math.Max(minX, wa.Right - Width - 48), Math.Min(maxY, wa.Top + 56));
-            }
-            _savedConsoleLocation = Location;
-            _hasSavedConsoleLocation = true;
-
-            _orbToolTip = new ToolTip {
-                AutomaticDelay = 250,
-                AutoPopDelay = 5000,
-                InitialDelay = 250,
-                ReshowDelay = 120,
-                ShowAlways = true
-            };
+            return scale;
         }
 
         private static WindowMode ParseWindowMode(string mode) {
@@ -1206,11 +1286,11 @@ namespace ContextCacheHost {
             if (wa.Width <= 0 || wa.Height <= 0) {
                 wa = new Rectangle(0, 0, 1440, 900);
             }
-            int margin = _windowMode == WindowMode.Orb ? 8 : 12;
-            int minX = wa.Left + margin;
-            int maxX = Math.Max(minX, wa.Right - w - margin);
-            int minY = wa.Top + margin;
-            int maxY = Math.Max(minY, wa.Bottom - h - margin);
+            // Allow flush edge docking (margin = 0) while clamping disconnected/off-screen coordinates back into view
+            int minX = wa.Left;
+            int maxX = Math.Max(minX, wa.Right - w);
+            int minY = wa.Top;
+            int maxY = Math.Max(minY, wa.Bottom - h);
             int cx = Math.Max(minX, Math.Min(maxX, x));
             int cy = Math.Max(minY, Math.Min(maxY, y));
             return new Point(cx, cy);
@@ -1374,7 +1454,7 @@ namespace ContextCacheHost {
                         mmi.ptMaxTrackSize.Y = orbPx;
                     } else if (_windowMode == WindowMode.MiniBar) {
                         int minW = MinSharedWidthPx();
-                        int maxW = Math.Max(minW, wa.Width - 24);
+                        int maxW = Math.Max(minW, wa.Width);
                         int barH = MiniBarHeightPx();
                         mmi.ptMinTrackSize.X = minW;
                         mmi.ptMinTrackSize.Y = barH;
@@ -1433,12 +1513,23 @@ namespace ContextCacheHost {
                         }
                         _inModeTransition = false;
                         SyncBounds();
+                        if (_windowMode == WindowMode.MiniBar) {
+                            _sharedLogicalWidth = ClampLogicalWidth(Width);
+                            _savedMiniBarLocation = Location;
+                            _hasSavedMiniBarLocation = true;
+                        } else if (_windowMode == WindowMode.Console && WindowState == FormWindowState.Normal) {
+                            _sharedLogicalWidth = ClampLogicalWidth(Width);
+                            _expandedLogicalHeight = ClampLogicalHeight(Height);
+                            _savedConsoleLocation = Location;
+                            _hasSavedConsoleLocation = true;
+                        }
                         PostJsonToWebView(string.Format(
                             CultureInfo.InvariantCulture,
                             "{{\"type\":\"host:dpi\",\"dpiScale\":{0:0.###}}}",
                             _dpiScale
                         ));
                         EmitHostState();
+                        EmitPersistentState(false);
                     }
                     m.Result = IntPtr.Zero;
                     return;
@@ -1460,17 +1551,27 @@ namespace ContextCacheHost {
                     _orbLocation = Location;
                     _hasOrbLocation = true;
                 } else if (_windowMode == WindowMode.MiniBar) {
-                    if (Width >= MinSharedWidthPx()) _sharedWidth = Width;
-                    _savedConsoleLocation = Location;
-                    _hasSavedConsoleLocation = true;
+                    if (Width >= MinSharedWidthPx()) {
+                        _sharedWidth = Width;
+                        _sharedLogicalWidth = ClampLogicalWidth(Width);
+                    }
+                    _savedMiniBarLocation = Location;
+                    _hasSavedMiniBarLocation = true;
                 } else if (WindowState == FormWindowState.Normal) {
-                    if (Width >= MinSharedWidthPx()) _sharedWidth = Width;
-                    if (Height >= MinConsoleHeightPx()) _expandedHeight = Height;
+                    if (Width >= MinSharedWidthPx()) {
+                        _sharedWidth = Width;
+                        _sharedLogicalWidth = ClampLogicalWidth(Width);
+                    }
+                    if (Height >= MinConsoleHeightPx()) {
+                        _expandedHeight = Height;
+                        _expandedLogicalHeight = ClampLogicalHeight(Height);
+                    }
                     _savedConsoleLocation = Location;
                     _hasSavedConsoleLocation = true;
                 }
                 SyncBounds();
                 EmitSizeMoveEnd();
+                EmitPersistentState(false);
                 base.WndProc(ref m);
                 return;
             }
@@ -1548,18 +1649,60 @@ namespace ContextCacheHost {
             } catch {}
         }
 
+        private int ClampLogicalWidth(int widthPx) {
+            float s = _dpiScale > 0.1f ? _dpiScale : 1.0f;
+            int logical = (int)Math.Round(widthPx / s);
+            return Math.Max(MIN_SHARED_LOGICAL_WIDTH, Math.Min(MAX_SHARED_LOGICAL_WIDTH, logical));
+        }
+
+        private int ClampLogicalHeight(int heightPx) {
+            float s = _dpiScale > 0.1f ? _dpiScale : 1.0f;
+            int logical = (int)Math.Round(heightPx / s);
+            return Math.Max(MIN_CONSOLE_LOGICAL_HEIGHT, Math.Min(1200, logical));
+        }
+
+        private void EmitPersistentState(bool closing) {
+            try {
+                string xJson = _hasSavedConsoleLocation ? _savedConsoleLocation.X.ToString(CultureInfo.InvariantCulture) : "null";
+                string yJson = _hasSavedConsoleLocation ? _savedConsoleLocation.Y.ToString(CultureInfo.InvariantCulture) : "null";
+                string miniXJson = _hasSavedMiniBarLocation ? _savedMiniBarLocation.X.ToString(CultureInfo.InvariantCulture) : "null";
+                string miniYJson = _hasSavedMiniBarLocation ? _savedMiniBarLocation.Y.ToString(CultureInfo.InvariantCulture) : "null";
+                string orbXJson = _hasOrbLocation ? _orbLocation.X.ToString(CultureInfo.InvariantCulture) : "null";
+                string orbYJson = _hasOrbLocation ? _orbLocation.Y.ToString(CultureInfo.InvariantCulture) : "null";
+                string json = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{{\"mode\":\"{0}\",\"pinned\":{1},\"maximized\":{2},\"logicalWidth\":{3},\"logicalHeight\":{4},\"x\":{5},\"y\":{6},\"miniBarX\":{7},\"miniBarY\":{8},\"orbX\":{9},\"orbY\":{10},\"closing\":{11}}}",
+                    ModeName(),
+                    TopMost ? "true" : "false",
+                    (_windowMode == WindowMode.Console && WindowState == FormWindowState.Maximized) ? "true" : "false",
+                    _sharedLogicalWidth,
+                    _expandedLogicalHeight,
+                    xJson,
+                    yJson,
+                    miniXJson,
+                    miniYJson,
+                    orbXJson,
+                    orbYJson,
+                    closing ? "true" : "false"
+                );
+                Console.Out.WriteLine("STATE:" + json);
+                Console.Out.Flush();
+            } catch {}
+        }
+
         private void EmitHostState() {
-            int logicalW = Math.Max(1, (int)Math.Round(Width / _dpiScale));
-            int logicalH = Math.Max(1, (int)Math.Round(Height / _dpiScale));
+            int logicalW = _sharedLogicalWidth;
+            int logicalH = _windowMode == WindowMode.Console ? _expandedLogicalHeight : Math.Max(1, (int)Math.Round(Height / _dpiScale));
             string json = string.Format(
                 CultureInfo.InvariantCulture,
-                "{{\"type\":\"host:state\",\"mode\":\"{0}\",\"pinned\":{1},\"maximized\":{2},\"dpiScale\":{3:0.###},\"logicalWidth\":{4},\"logicalHeight\":{5},\"x\":{6},\"y\":{7}}}",
+                "{{\"type\":\"host:state\",\"mode\":\"{0}\",\"pinned\":{1},\"maximized\":{2},\"dpiScale\":{3:0.###},\"logicalWidth\":{4},\"logicalHeight\":{5},\"expandedHeight\":{6},\"x\":{7},\"y\":{8}}}",
                 ModeName(),
                 TopMost ? "true" : "false",
-                WindowState == FormWindowState.Maximized ? "true" : "false",
+                (_windowMode == WindowMode.Console && WindowState == FormWindowState.Maximized) ? "true" : "false",
                 _dpiScale,
                 logicalW,
                 logicalH,
+                _expandedLogicalHeight,
                 Left,
                 Top
             );
@@ -1567,8 +1710,8 @@ namespace ContextCacheHost {
         }
 
         private void EmitSizeMoveEnd() {
-            int logicalW = Math.Max(1, (int)Math.Round(Width / _dpiScale));
-            int logicalH = Math.Max(1, (int)Math.Round(Height / _dpiScale));
+            int logicalW = _sharedLogicalWidth;
+            int logicalH = _windowMode == WindowMode.Console ? _expandedLogicalHeight : Math.Max(1, (int)Math.Round(Height / _dpiScale));
             string orbXJson = _hasOrbLocation ? _orbLocation.X.ToString(CultureInfo.InvariantCulture) : "null";
             string orbYJson = _hasOrbLocation ? _orbLocation.Y.ToString(CultureInfo.InvariantCulture) : "null";
             string json = string.Format(
@@ -1602,6 +1745,7 @@ namespace ContextCacheHost {
                 Rectangle wa = GetWorkingAreaForPoint(clamped.X + canvasPx / 2, clamped.Y + canvasPx / 2);
                 _orbAnchorRight = (clamped.X + canvasPx / 2) > (wa.Left + wa.Width / 2);
                 EmitSizeMoveEnd();
+                EmitPersistentState(false);
             };
         }
 
@@ -1729,6 +1873,7 @@ namespace ContextCacheHost {
                     SetWindowPos(Handle, TopMost ? new IntPtr(-1) : new IntPtr(-2), toBar.X, toBar.Y, toBar.Width, toBar.Height, SWP_NOACTIVATE);
                     SyncBounds();
                     EmitHostState();
+                    EmitPersistentState(false);
                 }
             };
             _morphTimer.Start();
@@ -1786,6 +1931,7 @@ namespace ContextCacheHost {
                         _orbForm.ShowAt(finalOrbLoc, TopMost);
                     }
                     EmitHostState();
+                    EmitPersistentState(false);
                 }
             };
             _morphTimer.Start();
@@ -1832,6 +1978,7 @@ namespace ContextCacheHost {
                     ShowWindow(Handle, 5);
                     SyncBounds();
                     EmitHostState();
+                    EmitPersistentState(false);
                 }
             };
             _morphTimer.Start();
@@ -1862,15 +2009,26 @@ namespace ContextCacheHost {
             int orbPx = OrbPx();
             _inModeTransition = true;
             try {
-                if (_windowMode == WindowMode.Console && WindowState == FormWindowState.Normal) {
-                    if (Width >= MinSharedWidthPx()) _sharedWidth = Width;
-                    if (Height >= MinConsoleHeightPx()) _expandedHeight = Height;
-                    _savedConsoleLocation = Location;
-                    _hasSavedConsoleLocation = true;
-                } else if (_windowMode == WindowMode.MiniBar) {
-                    if (Width >= MinSharedWidthPx()) _sharedWidth = Width;
-                    _savedConsoleLocation = Location;
-                    _hasSavedConsoleLocation = true;
+                if (!bootingDirectOrb) {
+                    if (_windowMode == WindowMode.Console && WindowState == FormWindowState.Normal) {
+                        if (Width >= MinSharedWidthPx()) {
+                            _sharedWidth = Width;
+                            _sharedLogicalWidth = ClampLogicalWidth(Width);
+                        }
+                        if (Height >= MinConsoleHeightPx()) {
+                            _expandedHeight = Height;
+                            _expandedLogicalHeight = ClampLogicalHeight(Height);
+                        }
+                        _savedConsoleLocation = Location;
+                        _hasSavedConsoleLocation = true;
+                    } else if (_windowMode == WindowMode.MiniBar) {
+                        if (Width >= MinSharedWidthPx()) {
+                            _sharedWidth = Width;
+                            _sharedLogicalWidth = ClampLogicalWidth(Width);
+                        }
+                        _savedMiniBarLocation = Location;
+                        _hasSavedMiniBarLocation = true;
+                    }
                 }
 
                 if (WindowState == FormWindowState.Maximized) {
@@ -1883,7 +2041,7 @@ namespace ContextCacheHost {
                 orbPx = OrbPx();
                 int targetX;
                 int targetY;
-                if (bootingDirectOrb && _hasOrbLocation) {
+                if (_hasOrbLocation) {
                     targetX = _orbLocation.X;
                     targetY = _orbLocation.Y;
                 } else {
@@ -1899,10 +2057,8 @@ namespace ContextCacheHost {
                 finalOrbLoc = ClampToWorkingArea(targetX, targetY, canvasPx, canvasPx);
                 _orbLocation = finalOrbLoc;
                 _hasOrbLocation = true;
-                if (bootingDirectOrb) {
-                    Rectangle orbWa = GetWorkingAreaForPoint(finalOrbLoc.X + canvasPx / 2, finalOrbLoc.Y + canvasPx / 2);
-                    _orbAnchorRight = (finalOrbLoc.X + canvasPx / 2) > (orbWa.Left + orbWa.Width / 2);
-                }
+                Rectangle orbWa = GetWorkingAreaForPoint(finalOrbLoc.X + canvasPx / 2, finalOrbLoc.Y + canvasPx / 2);
+                _orbAnchorRight = (finalOrbLoc.X + canvasPx / 2) > (orbWa.Left + orbWa.Width / 2);
             } finally {
                 _inModeTransition = false;
             }
@@ -1921,6 +2077,9 @@ namespace ContextCacheHost {
                 ShowWindow(Handle, 0);
             }
             EmitHostState();
+            if (!bootingDirectOrb) {
+                EmitPersistentState(false);
+            }
         }
 
         private void EnterMiniBarMode(int logicalHeight) {
@@ -1948,8 +2107,14 @@ namespace ContextCacheHost {
                         if (!animateFromOrb) _orbForm.HideOrb();
                     }
                 } else if (_windowMode == WindowMode.Console && WindowState == FormWindowState.Normal) {
-                    if (Width >= MinSharedWidthPx()) _sharedWidth = Width;
-                    if (Height >= MinConsoleHeightPx()) _expandedHeight = Height;
+                    if (Width >= MinSharedWidthPx()) {
+                        _sharedWidth = Width;
+                        _sharedLogicalWidth = ClampLogicalWidth(Width);
+                    }
+                    if (Height >= MinConsoleHeightPx()) {
+                        _expandedHeight = Height;
+                        _expandedLogicalHeight = ClampLogicalHeight(Height);
+                    }
                     _savedConsoleLocation = Location;
                     _hasSavedConsoleLocation = true;
                 }
@@ -1967,7 +2132,7 @@ namespace ContextCacheHost {
 
                 Rectangle wa = GetCurrentWorkingArea();
                 int minW = MinSharedWidthPx();
-                int maxW = Math.Max(minW, wa.Width - 24);
+                int maxW = Math.Max(minW, wa.Width);
                 targetW = Math.Max(minW, Math.Min(maxW, _sharedWidth));
                 _sharedWidth = targetW;
                 targetH = MiniBarHeightPx();
@@ -1975,24 +2140,30 @@ namespace ContextCacheHost {
                 int baseX;
                 int baseY;
                 if (leavingOrb) {
-                    int padPx = (_orbForm != null && !_orbForm.IsDisposed)
-                        ? _orbForm.ShadowPadPx()
-                        : Math.Max(4, (int)Math.Round(OrbOverlayForm.ORB_SHADOW_PAD_LOGICAL * _dpiScale));
-                    int orbPx = OrbPx();
-                    int discX = _orbLocation.X + padPx;
-                    int discY = _orbLocation.Y + padPx;
-                    baseX = _orbAnchorRight ? (discX + orbPx - targetW) : discX;
-                    baseY = discY + (orbPx - targetH) / 2;
+                    if (_hasSavedMiniBarLocation) {
+                        baseX = _savedMiniBarLocation.X;
+                        baseY = _savedMiniBarLocation.Y;
+                    } else {
+                        int padPx = (_orbForm != null && !_orbForm.IsDisposed)
+                            ? _orbForm.ShadowPadPx()
+                            : Math.Max(4, (int)Math.Round(OrbOverlayForm.ORB_SHADOW_PAD_LOGICAL * _dpiScale));
+                        int orbPx = OrbPx();
+                        int discX = _orbLocation.X + padPx;
+                        int discY = _orbLocation.Y + padPx;
+                        baseX = _orbAnchorRight ? (discX + orbPx - targetW) : discX;
+                        baseY = discY + (orbPx - targetH) / 2;
+                    }
+                } else if (_hasSavedMiniBarLocation) {
+                    baseX = _savedMiniBarLocation.X;
+                    baseY = _savedMiniBarLocation.Y;
                 } else {
                     baseX = Left;
                     baseY = Top;
                 }
 
                 clamped = ClampToWorkingArea(baseX, baseY, targetW, targetH);
-                if (leavingOrb) {
-                    _savedConsoleLocation = clamped;
-                    _hasSavedConsoleLocation = true;
-                }
+                _savedMiniBarLocation = clamped;
+                _hasSavedMiniBarLocation = true;
                 if (!animateFromOrb) {
                     uint flags = leavingOrb ? SWP_SHOWWINDOW : (SWP_NOZORDER | SWP_NOACTIVATE);
                     IntPtr zAfter = leavingOrb ? (TopMost ? new IntPtr(-1) : new IntPtr(-2)) : IntPtr.Zero;
@@ -2011,6 +2182,7 @@ namespace ContextCacheHost {
             }
             SyncBounds();
             EmitHostState();
+            EmitPersistentState(false);
         }
 
         private void EnterConsoleMode() {
@@ -2029,9 +2201,12 @@ namespace ContextCacheHost {
                         if (!animateFromOrb) _orbForm.HideOrb();
                     }
                 } else if (_windowMode == WindowMode.MiniBar) {
-                    if (Width >= MinSharedWidthPx()) _sharedWidth = Width;
-                    _savedConsoleLocation = Location;
-                    _hasSavedConsoleLocation = true;
+                    if (Width >= MinSharedWidthPx()) {
+                        _sharedWidth = Width;
+                        _sharedLogicalWidth = ClampLogicalWidth(Width);
+                    }
+                    _savedMiniBarLocation = Location;
+                    _hasSavedMiniBarLocation = true;
                 }
 
                 _windowMode = WindowMode.Console;
@@ -2044,8 +2219,8 @@ namespace ContextCacheHost {
                 Rectangle wa = GetCurrentWorkingArea();
                 int minW = MinSharedWidthPx();
                 int minH = MinConsoleHeightPx();
-                int maxW = Math.Max(minW, wa.Width - 16);
-                int maxH = Math.Max(minH, wa.Height - 16);
+                int maxW = Math.Max(minW, wa.Width);
+                int maxH = Math.Max(minH, wa.Height);
                 targetW = Math.Max(minW, Math.Min(maxW, _sharedWidth));
                 targetH = Math.Max(minH, Math.Min(maxH, _expandedHeight));
                 _sharedWidth = targetW;
@@ -2053,7 +2228,10 @@ namespace ContextCacheHost {
 
                 int baseX;
                 int baseY;
-                if (leavingOrb) {
+                if (_hasSavedConsoleLocation) {
+                    baseX = _savedConsoleLocation.X;
+                    baseY = _savedConsoleLocation.Y;
+                } else if (leavingOrb) {
                     int padPx = (_orbForm != null && !_orbForm.IsDisposed)
                         ? _orbForm.ShadowPadPx()
                         : Math.Max(4, (int)Math.Round(OrbOverlayForm.ORB_SHADOW_PAD_LOGICAL * _dpiScale));
@@ -2068,10 +2246,8 @@ namespace ContextCacheHost {
                 }
 
                 clamped = ClampToWorkingArea(baseX, baseY, targetW, targetH);
-                if (leavingOrb) {
-                    _savedConsoleLocation = clamped;
-                    _hasSavedConsoleLocation = true;
-                }
+                _savedConsoleLocation = clamped;
+                _hasSavedConsoleLocation = true;
                 if (!animateFromOrb) {
                     uint flags = leavingOrb ? SWP_SHOWWINDOW : (SWP_NOZORDER | SWP_NOACTIVATE);
                     IntPtr zAfter = leavingOrb ? (TopMost ? new IntPtr(-1) : new IntPtr(-2)) : IntPtr.Zero;
@@ -2090,27 +2266,37 @@ namespace ContextCacheHost {
             }
             SyncBounds();
             EmitHostState();
+            EmitPersistentState(false);
         }
 
         private void SetSharedLogicalWidth(int logicalW) {
             int clampedLogical = Math.Max(MIN_SHARED_LOGICAL_WIDTH, Math.Min(MAX_SHARED_LOGICAL_WIDTH, logicalW));
             Rectangle wa = GetCurrentWorkingArea();
             int minW = MinSharedWidthPx();
-            int maxW = Math.Max(minW, wa.Width - 24);
+            int maxW = Math.Max(minW, wa.Width);
             int targetW = Math.Max(minW, Math.Min(maxW, (int)Math.Round(clampedLogical * _dpiScale)));
             _sharedWidth = targetW;
+            _sharedLogicalWidth = ClampLogicalWidth(targetW);
 
             if (_windowMode == WindowMode.MiniBar || (_windowMode == WindowMode.Console && WindowState == FormWindowState.Normal)) {
                 _inModeTransition = true;
                 try {
                     Point clamped = ClampToWorkingArea(Left, Top, targetW, Height);
                     SetWindowPos(Handle, IntPtr.Zero, clamped.X, clamped.Y, targetW, Height, SWP_NOZORDER | SWP_NOACTIVATE);
+                    if (_windowMode == WindowMode.MiniBar) {
+                        _savedMiniBarLocation = clamped;
+                        _hasSavedMiniBarLocation = true;
+                    } else {
+                        _savedConsoleLocation = clamped;
+                        _hasSavedConsoleLocation = true;
+                    }
                 } finally {
                     _inModeTransition = false;
                 }
                 SyncBounds();
             }
             EmitHostState();
+            EmitPersistentState(false);
         }
 
         private void SetPinned(bool pinned) {
@@ -2121,6 +2307,7 @@ namespace ContextCacheHost {
                 SetWindowPos(Handle, pinned ? new IntPtr(-1) : new IntPtr(-2), 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
             }
             EmitHostState();
+            EmitPersistentState(false);
         }
 
         private void ApplyTheme(bool dark) {
@@ -2330,8 +2517,18 @@ namespace ContextCacheHost {
             base.OnLoad(e);
             ApplyDwmChrome();
             if (_initialMode == WindowMode.MiniBar) {
-                EnterMiniBarMode(DEFAULT_MINIBAR_LOGICAL_HEIGHT);
+                int barH = MiniBarHeightPx();
+                Point clamped = ClampToWorkingArea(Left, Top, _sharedWidth, barH);
+                _inModeTransition = true;
+                try {
+                    SetWindowPos(Handle, IntPtr.Zero, clamped.X, clamped.Y, _sharedWidth, barH, SWP_NOZORDER | SWP_NOACTIVATE);
+                    _savedMiniBarLocation = clamped;
+                    _hasSavedMiniBarLocation = true;
+                } finally {
+                    _inModeTransition = false;
+                }
             } else if (_initialMode == WindowMode.Orb) {
+                SetFormLayeredAlpha(0);
                 EnterOrbMode();
             }
             InitWebView();
@@ -2342,6 +2539,9 @@ namespace ContextCacheHost {
         protected override void OnShown(EventArgs e) {
             base.OnShown(e);
             EnsureVisibleAndPinned();
+            if (!_readyEmitted && _initialMode == WindowMode.Console && _initialMaximized && WindowState != FormWindowState.Maximized) {
+                WindowState = FormWindowState.Maximized;
+            }
             SyncBounds();
             if (!_readyEmitted) {
                 _readyEmitted = true;
@@ -2356,13 +2556,54 @@ namespace ContextCacheHost {
             base.OnResize(e);
             if (!_inModeTransition) {
                 if (_windowMode == WindowMode.Console && WindowState == FormWindowState.Normal) {
-                    if (Width >= MinSharedWidthPx()) _sharedWidth = Width;
-                    if (Height >= MinConsoleHeightPx()) _expandedHeight = Height;
+                    if (Width >= MinSharedWidthPx()) {
+                        _sharedWidth = Width;
+                        _sharedLogicalWidth = ClampLogicalWidth(Width);
+                    }
+                    if (Height >= MinConsoleHeightPx()) {
+                        _expandedHeight = Height;
+                        _expandedLogicalHeight = ClampLogicalHeight(Height);
+                    }
                 } else if (_windowMode == WindowMode.MiniBar) {
-                    if (Width >= MinSharedWidthPx()) _sharedWidth = Width;
+                    if (Width >= MinSharedWidthPx()) {
+                        _sharedWidth = Width;
+                        _sharedLogicalWidth = ClampLogicalWidth(Width);
+                    }
                 }
             }
             SyncBounds();
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e) {
+            if (!_closingStateEmitted) {
+                _closingStateEmitted = true;
+                if (_windowMode == WindowMode.Orb) {
+                    if (_orbForm != null && !_orbForm.IsDisposed) {
+                        _orbLocation = _orbForm.Location;
+                        _hasOrbLocation = true;
+                    }
+                } else if (_windowMode == WindowMode.MiniBar) {
+                    if (Width >= MinSharedWidthPx()) {
+                        _sharedWidth = Width;
+                        _sharedLogicalWidth = ClampLogicalWidth(Width);
+                    }
+                    _savedMiniBarLocation = Location;
+                    _hasSavedMiniBarLocation = true;
+                } else if (WindowState == FormWindowState.Normal) {
+                    if (Width >= MinSharedWidthPx()) {
+                        _sharedWidth = Width;
+                        _sharedLogicalWidth = ClampLogicalWidth(Width);
+                    }
+                    if (Height >= MinConsoleHeightPx()) {
+                        _expandedHeight = Height;
+                        _expandedLogicalHeight = ClampLogicalHeight(Height);
+                    }
+                    _savedConsoleLocation = Location;
+                    _hasSavedConsoleLocation = true;
+                }
+                EmitPersistentState(true);
+            }
+            base.OnFormClosing(e);
         }
 
         protected override void OnLocationChanged(EventArgs e) {
@@ -2572,9 +2813,22 @@ namespace ContextCacheHost {
                 if (_windowMode == WindowMode.MiniBar || _windowMode == WindowMode.Orb) {
                     EnterConsoleMode();
                 } else {
+                    if (WindowState == FormWindowState.Normal) {
+                        if (Width >= MinSharedWidthPx()) {
+                            _sharedWidth = Width;
+                            _sharedLogicalWidth = ClampLogicalWidth(Width);
+                        }
+                        if (Height >= MinConsoleHeightPx()) {
+                            _expandedHeight = Height;
+                            _expandedLogicalHeight = ClampLogicalHeight(Height);
+                        }
+                        _savedConsoleLocation = Location;
+                        _hasSavedConsoleLocation = true;
+                    }
                     WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
                     SyncBounds();
                     EmitHostState();
+                    EmitPersistentState(false);
                 }
             } else if (msg == "theme:dark") {
                 ApplyTheme(true);
@@ -2609,6 +2863,9 @@ namespace ContextCacheHost {
             string mode = "console";
             int orbX = -99999;
             int orbY = -99999;
+            int miniBarX = -99999;
+            int miniBarY = -99999;
+            int maximized = 0;
 
             if (args != null) {
                 for (int i = 0; i < args.Length; i++) {
@@ -2637,6 +2894,12 @@ namespace ContextCacheHost {
                         orbX = parsedInt; i++;
                     } else if (IsFlag(a, "OrbY") && next != null && int.TryParse(next, out parsedInt)) {
                         orbY = parsedInt; i++;
+                    } else if (IsFlag(a, "MiniBarX") && next != null && int.TryParse(next, out parsedInt)) {
+                        miniBarX = parsedInt; i++;
+                    } else if (IsFlag(a, "MiniBarY") && next != null && int.TryParse(next, out parsedInt)) {
+                        miniBarY = parsedInt; i++;
+                    } else if (IsFlag(a, "Maximized") && next != null && int.TryParse(next, out parsedInt)) {
+                        maximized = parsedInt; i++;
                     }
                 }
             }
@@ -2656,9 +2919,10 @@ namespace ContextCacheHost {
 
             bool isDark = string.Equals(theme, "dark", StringComparison.OrdinalIgnoreCase);
             bool isTopMost = (topMost != 0);
+            bool isMaximized = (maximized != 0);
             FloatingForm form = null;
             try {
-                form = new FloatingForm(url, width, height, posX, posY, isTopMost, isDark, userDataDir, mode, orbX, orbY);
+                form = new FloatingForm(url, width, height, posX, posY, isTopMost, isDark, userDataDir, mode, orbX, orbY, miniBarX, miniBarY, isMaximized);
                 form.Show();
                 Application.Run(form);
             } catch (Exception ex) {
@@ -2688,7 +2952,8 @@ Add-Type -TypeDefinition $csharp -ReferencedAssemblies System.Windows.Forms,Syst
 
 $isDark = ($Theme -eq 'dark')
 $isTopMost = ($TopMost -ne 0)
-$form = New-Object ContextCacheHost.FloatingForm($Url, $Width, $Height, $PosX, $PosY, $isTopMost, $isDark, $UserDataDir, $Mode, $OrbX, $OrbY)
+$isMaximized = ($Maximized -ne 0)
+$form = New-Object ContextCacheHost.FloatingForm($Url, $Width, $Height, $PosX, $PosY, $isTopMost, $isDark, $UserDataDir, $Mode, $OrbX, $OrbY, $MiniBarX, $MiniBarY, $isMaximized)
 $form.Show()
 try {
   [System.Windows.Forms.Application]::Run($form)

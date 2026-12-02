@@ -630,18 +630,25 @@ export function createNativeChromeModule({
     if (!msg || typeof msg !== 'object') return;
 
     if (msg.type === 'host:state') {
+      const pop = state.config?.popout;
       if (typeof msg.pinned === 'boolean') {
         state.windowPinned = msg.pinned;
+        if (pop) pop.alwaysOnTop = msg.pinned;
         renderNativePinButton();
       }
-      if (typeof msg.maximized === 'boolean') state.windowMaximized = msg.maximized;
-      if (Number.isFinite(Number(msg.dpiScale))) state.dpiScale = Number(msg.dpiScale);
-      if (msg.mode && MODE_SIZE_RANK[msg.mode] !== undefined && msg.mode !== state.windowMode) {
-        setWindowMode(msg.mode, { fromHost: true });
+      if (typeof msg.maximized === 'boolean') {
+        state.windowMaximized = msg.maximized;
+        if (pop) pop.maximized = msg.maximized;
       }
-      if (state.windowMode === 'minibar' || state.windowMode === 'console') {
-        scheduleFit();
+      if (Number.isFinite(+msg.dpiScale)) state.dpiScale = +msg.dpiScale;
+      if (pop && +msg.logicalWidth >= 360 && +msg.expandedHeight >= 460) {
+        pop.size = `${Math.round(+msg.logicalWidth)}x${Math.round(+msg.expandedHeight)}`;
       }
+      if (msg.mode && MODE_SIZE_RANK[msg.mode] !== undefined) {
+        if (pop) pop.windowMode = msg.mode;
+        if (msg.mode !== state.windowMode) setWindowMode(msg.mode, { fromHost: true });
+      }
+      if (state.windowMode !== 'orb') scheduleFit();
       return;
     }
 
@@ -653,25 +660,17 @@ export function createNativeChromeModule({
       if (!active) {
         const mode = MODE_SIZE_RANK[msg.mode] !== undefined ? msg.mode : state.windowMode;
         const patch = { popout: { windowMode: mode } };
+        const pt = (x, y) => (x != null && y != null && Number.isFinite(+x) && Number.isFinite(+y) ? { x: Math.round(+x), y: Math.round(+y) } : null);
         if (mode === 'orb') {
-          if (Number.isFinite(Number(msg.orbX)) && Number.isFinite(Number(msg.orbY))) {
-            patch.popout.orbPosition = { x: Math.round(Number(msg.orbX)), y: Math.round(Number(msg.orbY)) };
-          } else if (Number.isFinite(Number(msg.x)) && Number.isFinite(Number(msg.y))) {
-            patch.popout.orbPosition = { x: Math.round(Number(msg.x)), y: Math.round(Number(msg.y)) };
-          }
+          const op = pt(msg.orbX, msg.orbY) || pt(msg.x, msg.y);
+          if (op) patch.popout.orbPosition = op;
         } else {
-          const curDims = parseSizeDimensions(state.config?.popout?.size || '460x720');
-          const nextW = Number.isFinite(Number(msg.logicalWidth))
-            ? Math.max(360, Math.min(1600, Math.round(Number(msg.logicalWidth))))
-            : curDims.width;
-          const nextH =
-            mode === 'console' && Number.isFinite(Number(msg.logicalHeight)) && Number(msg.logicalHeight) >= 460
-              ? Math.max(460, Math.min(1200, Math.round(Number(msg.logicalHeight))))
-              : curDims.height;
+          const cur = parseSizeDimensions(state.config?.popout?.size || '460x720');
+          const nextW = Number.isFinite(+msg.logicalWidth) ? Math.max(360, Math.min(1600, Math.round(+msg.logicalWidth))) : cur.width;
+          const nextH = mode === 'console' && +msg.logicalHeight >= 460 ? Math.max(460, Math.min(1200, Math.round(+msg.logicalHeight))) : cur.height;
           patch.popout.size = `${nextW}x${nextH}`;
-          if (Number.isFinite(Number(msg.x)) && Number.isFinite(Number(msg.y))) {
-            patch.popout.position = { x: Math.round(Number(msg.x)), y: Math.round(Number(msg.y)) };
-          }
+          const pos = pt(msg.x, msg.y);
+          if (pos) patch.popout[mode === 'minibar' ? 'miniBarPosition' : 'position'] = pos;
         }
         const key = JSON.stringify(patch);
         if (key !== lastSavedBoundsKey) {
@@ -711,6 +710,7 @@ export function createNativeChromeModule({
     try {
       window.chrome?.webview?.addEventListener?.('message', onWebViewMessage);
       cleanups.push(() => window.chrome?.webview?.removeEventListener?.('message', onWebViewMessage));
+      postMsg('state:sync');
     } catch {
       /* outside WebView2 */
     }

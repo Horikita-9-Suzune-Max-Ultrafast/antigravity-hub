@@ -1,4 +1,5 @@
 import { DEFAULT_CONFIG, loadConfig, saveConfig } from '../../core/config.mjs';
+import { buildPopoutLaunchOpts } from '../../core/popout-server.mjs';
 import { getI18nStatus } from '../../core/i18n/detector.mjs';
 import { clearTelemetryCache } from '../../core/telemetry.mjs';
 import { recordActiveSession } from '../../core/session-tracker.mjs';
@@ -79,13 +80,12 @@ export async function handleConfigManage(args, { options, popout, invalidateActi
     if (!cfg.popout?.enabled) {
       saveConfig({ popout: { enabled: true } }, options);
     }
-    const status = await popout.launchWindow({
-      size: cfg.popout?.size || '460x720',
-      position: cfg.popout?.position || null,
-      alwaysOnTop: cfg.popout?.alwaysOnTop !== false,
-      theme: args.theme === 'dark' ? 'dark' : 'light',
-      forceNew: Boolean(args.forceNew),
-    });
+    const status = await popout.launchWindow(
+      buildPopoutLaunchOpts(cfg, {
+        theme: args.theme === 'dark' ? 'dark' : 'light',
+        forceNew: Boolean(args.forceNew),
+      })
+    );
     return toolOk('launched', { config: loadConfig(options), popoutStatus: status });
   }
   if (args.action === 'close_popout') {
@@ -127,13 +127,13 @@ export async function handleConfigManage(args, { options, popout, invalidateActi
             /* ignore stop error during relaunch */
           }
           try {
-            await popout.launchWindow({
-              size: cfg.popout?.size || '460x720',
-              position: cfg.popout?.position || null,
-              alwaysOnTop: cfg.popout?.alwaysOnTop !== false,
-              theme,
-              forceNew: true,
-            });
+            const latestCfg = loadConfig(options);
+            await popout.launchWindow(
+              buildPopoutLaunchOpts(latestCfg, {
+                theme,
+                forceNew: true,
+              })
+            );
           } catch {
             /* ignore relaunch error */
           }

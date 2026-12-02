@@ -239,6 +239,157 @@ export function timingSafeTokenEqual(provided, expected) {
   return crypto.timingSafeEqual(a, b);
 }
 
+function clampCoord(val, min, max) {
+  if (val === null || val === undefined || val === '' || typeof val === 'boolean') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return null;
+  const r = Math.round(n);
+  if (r <= -90000) return null;
+  return Math.max(min, Math.min(max, r));
+}
+
+function normalizeHostPoint(pt) {
+  if (!pt || typeof pt !== 'object') return null;
+  const x = clampCoord(pt.x, -8000, 16000);
+  const y = clampCoord(pt.y, -4000, 8000);
+  return x !== null && y !== null ? { x, y } : null;
+}
+
+/**
+ * Build canonical popout launch options from persisted config + explicit overrides.
+ * Ensures auto-launch, manual open_popout, and restart_plugin restore every geometry dimension.
+ */
+export function buildPopoutLaunchOpts(cfg = {}, overrides = {}) {
+  const pop = cfg?.popout && typeof cfg.popout === 'object' ? cfg.popout : {};
+  const rawMode = overrides.windowMode ?? pop.windowMode ?? 'console';
+  const windowMode = rawMode === 'minibar' || rawMode === 'orb' || rawMode === 'console' ? rawMode : 'console';
+  const sizeStr = /^\d{3,4}x\d{3,4}$/.test(String(overrides.size || ''))
+    ? String(overrides.size)
+    : /^\d{3,4}x\d{3,4}$/.test(String(pop.size || ''))
+      ? String(pop.size)
+      : '460x720';
+  return {
+    size: sizeStr,
+    position: overrides.position !== undefined ? normalizeHostPoint(overrides.position) : normalizeHostPoint(pop.position),
+    miniBarPosition:
+      overrides.miniBarPosition !== undefined
+        ? normalizeHostPoint(overrides.miniBarPosition)
+        : normalizeHostPoint(pop.miniBarPosition),
+    orbPosition:
+      overrides.orbPosition !== undefined
+        ? normalizeHostPoint(overrides.orbPosition)
+        : normalizeHostPoint(pop.orbPosition),
+    windowMode,
+    alwaysOnTop: overrides.alwaysOnTop !== undefined ? Boolean(overrides.alwaysOnTop) : pop.alwaysOnTop !== false,
+    maximized: overrides.maximized !== undefined ? Boolean(overrides.maximized) : Boolean(pop.maximized),
+    theme: overrides.theme === 'dark' ? 'dark' : 'light',
+    forceNew: Boolean(overrides.forceNew),
+  };
+}
+
+/**
+ * Parse a structured `STATE:{...}` stdout line emitted by the native Win32 host.
+ * Returns `{ patch, closing }` suitable for merging directly into `config.popout`, or `null`.
+ */
+export function parseHostStateLine(line) {
+  if (typeof line !== 'string' || !line.startsWith('STATE:')) return null;
+  const jsonText = line.slice(6).trim();
+  if (!jsonText) return null;
+  let raw;
+  try {
+    raw = JSON.parse(jsonText);
+  } catch {
+    return null;
+  }
+  if (!raw || typeof raw !== 'object') return null;
+
+  const patch = {};
+  if (raw.mode === 'console' || raw.mode === 'minibar' || raw.mode === 'orb') {
+    patch.windowMode = raw.mode;
+  }
+  if (typeof raw.pinned === 'boolean') {
+    patch.alwaysOnTop = raw.pinned;
+  }
+  if (typeof raw.maximized === 'boolean') {
+    patch.maximized = raw.maximized;
+  }
+  const wNum = Number(raw.logicalWidth);
+  const hNum = Number(raw.logicalHeight);
+  if (Number.isFinite(wNum) && Number.isFinite(hNum) && wNum >= 240 && hNum >= 320) {
+    const w = Math.max(360, Math.min(1600, Math.round(wNum)));
+    const h = Math.max(460, Math.min(1200, Math.round(hNum)));
+    patch.size = `${w}x${h}`;
+  }
+  const consolePos = normalizeHostPoint({ x: raw.x, y: raw.y });
+  if (consolePos) {
+    patch.position = consolePos;
+  }
+  const miniPos = normalizeHostPoint({ x: raw.miniBarX, y: raw.miniBarY });
+  if (miniPos) {
+    patch.miniBarPosition = miniPos;
+  }
+  const orbPos = normalizeHostPoint({ x: raw.orbX, y: raw.orbY });
+  if (orbPos) {
+    patch.orbPosition = orbPos;
+  }
+  if (Object.keys(patch).length === 0) return null;
+  return {
+    patch,
+    closing: Boolean(raw.closing),
+  };
+}
+
+/**
+ * Build CLI argument vector shared by the compiled floating-host-*.exe and win-floating-host.ps1 fallback.
+ */
+export function buildWinHostCliArgs({
+  nativeUrl,
+  width,
+  height,
+  position = null,
+  miniBarPosition = null,
+  orbPosition = null,
+  windowMode = 'console',
+  alwaysOnTop = true,
+  maximized = false,
+  theme = 'light',
+  userDataDir = '',
+}) {
+  const pos = normalizeHostPoint(position);
+  const miniPos = normalizeHostPoint(miniBarPosition);
+  const orbPos = normalizeHostPoint(orbPosition);
+  const mode = windowMode === 'minibar' || windowMode === 'orb' || windowMode === 'console' ? windowMode : 'console';
+  const args = [
+    '-Url',
+    nativeUrl,
+    '-Width',
+    String(width),
+    '-Height',
+    String(height),
+    '-PosX',
+    String(pos ? pos.x : -99999),
+    '-PosY',
+    String(pos ? pos.y : -99999),
+    '-TopMost',
+    alwaysOnTop ? '1' : '0',
+    '-Theme',
+    theme === 'dark' ? 'dark' : 'light',
+    '-UserDataDir',
+    userDataDir,
+    '-Mode',
+    mode,
+    '-Maximized',
+    maximized ? '1' : '0',
+  ];
+  if (miniPos) {
+    args.push('-MiniBarX', String(miniPos.x), '-MiniBarY', String(miniPos.y));
+  }
+  if (orbPos) {
+    args.push('-OrbX', String(orbPos.x), '-OrbY', String(orbPos.y));
+  }
+  return args;
+}
+
 /**
  * On-demand localhost-only (127.0.0.1) frameless floating popout window server.
  * On Windows, prefers a native borderless WebView2 host (zero browser titlebar, TopMost pin,
@@ -251,6 +402,7 @@ export class PopoutServerManager {
     getActiveConversationId = null,
     resolveWallpaper = null,
     onAutoStop = null,
+    onHostState = null,
     stopGraceMs = DEFAULT_STOP_GRACE_MS,
     dataDir = null,
   }) {
@@ -259,6 +411,7 @@ export class PopoutServerManager {
     this.getActiveConversationId = getActiveConversationId;
     this.resolveWallpaper = resolveWallpaper;
     this.onAutoStop = onAutoStop;
+    this.onHostState = onHostState;
     this.dataDir = dataDir;
     this.stopGraceMs = Math.max(50, Number(stopGraceMs) || DEFAULT_STOP_GRACE_MS);
     this.server = null;
@@ -274,6 +427,48 @@ export class PopoutServerManager {
     this.stopTimer = null;
     this.sweeperTimer = null;
     this._launchPromise = null;
+    this._pendingHostStatePatch = null;
+    this._hostStateTimer = null;
+    this._lastPersistedHostStateKey = '';
+  }
+
+  _queueHostStatePersist(parsed, { immediate = false } = {}) {
+    if (!parsed || !parsed.patch || typeof this.onHostState !== 'function') return;
+    this._pendingHostStatePatch = this._pendingHostStatePatch
+      ? { ...this._pendingHostStatePatch, ...parsed.patch }
+      : { ...parsed.patch };
+
+    if (immediate) {
+      this._flushPendingHostState();
+      return;
+    }
+
+    if (this._hostStateTimer) {
+      clearTimeout(this._hostStateTimer);
+    }
+    this._hostStateTimer = setTimeout(() => {
+      this._hostStateTimer = null;
+      this._flushPendingHostState();
+    }, 150);
+    this._hostStateTimer.unref?.();
+  }
+
+  _flushPendingHostState() {
+    if (this._hostStateTimer) {
+      clearTimeout(this._hostStateTimer);
+      this._hostStateTimer = null;
+    }
+    const patch = this._pendingHostStatePatch;
+    if (!patch || typeof this.onHostState !== 'function') return;
+    this._pendingHostStatePatch = null;
+    const key = JSON.stringify(patch);
+    if (key === this._lastPersistedHostStateKey) return;
+    this._lastPersistedHostStateKey = key;
+    try {
+      this.onHostState(patch);
+    } catch {
+      /* fail-open on host state persistence */
+    }
   }
 
   _cancelPendingStop() {
@@ -619,6 +814,7 @@ export class PopoutServerManager {
   }
 
   async stop({ userClosed = undefined } = {}) {
+    this._flushPendingHostState();
     this._clearTimers();
     this.activeClients.clear();
     if (typeof userClosed === 'boolean') {
@@ -834,12 +1030,36 @@ exit 2
       const timer = setTimeout(() => finish(this._isHostProcessAlive()), 2500);
       timer.unref?.();
 
+      let stdoutBuf = '';
+      const handleStdoutLine = (rawLine) => {
+        const line = String(rawLine || '').trim();
+        if (!line) return;
+        if (line.startsWith('READY:')) {
+          finish(true);
+          return;
+        }
+        if (line.startsWith('STATE:')) {
+          const parsed = parseHostStateLine(line);
+          if (parsed) {
+            this._queueHostStatePersist(parsed, { immediate: parsed.closing });
+          }
+          return;
+        }
+        if (line === 'CLOSED') {
+          this._flushPendingHostState();
+          if (settled && this.hostPid === child.pid) {
+            this._handleHostProcessExited();
+          }
+        }
+      };
+
       child.stdout?.setEncoding('utf8');
       child.stdout?.on('data', (chunk) => {
-        const text = String(chunk);
-        if (text.includes('READY:')) finish(true);
-        if (text.includes('CLOSED') && settled && this.hostPid === child.pid) {
-          this._handleHostProcessExited();
+        stdoutBuf += String(chunk);
+        const lines = stdoutBuf.split(/\r?\n/);
+        stdoutBuf = lines.pop() ?? '';
+        for (const line of lines) {
+          handleStdoutLine(line);
         }
       });
       child.stderr?.setEncoding('utf8');
@@ -851,6 +1071,11 @@ exit 2
         finish(false);
       });
       child.once('exit', (code) => {
+        if (stdoutBuf.trim()) {
+          handleStdoutLine(stdoutBuf);
+          stdoutBuf = '';
+        }
+        this._flushPendingHostState();
         const wasCurrentHost = this.hostPid === child.pid;
         if (!settled) {
           if (wasCurrentHost) {
@@ -943,48 +1168,20 @@ exit 2
     // Preferred on Windows: native frameless WebView2 window (compiled-exe fast path -> PowerShell fail-open -> browser --app)
     if (this._hasWindowsWebView2()) {
       const nativeUrl = `${status.url}&native=1&topmost=${alwaysOnTop ? '1' : '0'}&theme=${encodeURIComponent(theme)}`;
-      const posX =
-        opts.position && Number.isFinite(Number(opts.position.x))
-          ? Math.max(-4000, Math.min(8000, Math.round(Number(opts.position.x))))
-          : -99999;
-      const posY =
-        opts.position && Number.isFinite(Number(opts.position.y))
-          ? Math.max(-2000, Math.min(4000, Math.round(Number(opts.position.y))))
-          : -99999;
       const userDataDir = path.join(getDataDir({ dataDir: this.dataDir || undefined }), 'runtime', 'webview2');
-      const hostCliArgs = [
-        '-Url',
+      const hostCliArgs = buildWinHostCliArgs({
         nativeUrl,
-        '-Width',
-        String(width),
-        '-Height',
-        String(height),
-        '-PosX',
-        String(posX),
-        '-PosY',
-        String(posY),
-        '-TopMost',
-        alwaysOnTop ? '1' : '0',
-        '-Theme',
+        width,
+        height,
+        position: opts.position || null,
+        miniBarPosition: opts.miniBarPosition || null,
+        orbPosition: opts.orbPosition || null,
+        windowMode: opts.windowMode || 'console',
+        alwaysOnTop,
+        maximized: Boolean(opts.maximized),
         theme,
-        '-UserDataDir',
         userDataDir,
-      ];
-      if (opts.windowMode === 'minibar' || opts.windowMode === 'orb' || opts.windowMode === 'console') {
-        hostCliArgs.push('-Mode', opts.windowMode);
-      }
-      if (
-        opts.orbPosition &&
-        Number.isFinite(Number(opts.orbPosition.x)) &&
-        Number.isFinite(Number(opts.orbPosition.y))
-      ) {
-        hostCliArgs.push(
-          '-OrbX',
-          String(Math.max(-4000, Math.min(8000, Math.round(Number(opts.orbPosition.x))))),
-          '-OrbY',
-          String(Math.max(-2000, Math.min(4000, Math.round(Number(opts.orbPosition.y)))))
-        );
-      }
+      });
 
       const hostErrors = [];
 
@@ -1021,10 +1218,12 @@ exit 2
       // Tier 3: Browser --app fallback
       if (!launched) {
         this.lastHostError = hostErrors.filter(Boolean).join(' | ') || 'WebView2 host exited before ready';
-        launched = this._launchBrowserFallback(status, { width, height, theme, position: opts.position });
+        const fallbackPos = opts.windowMode === 'minibar' && opts.miniBarPosition ? opts.miniBarPosition : opts.position;
+        launched = this._launchBrowserFallback(status, { width, height, theme, position: fallbackPos });
       }
     } else {
-      launched = this._launchBrowserFallback(status, { width, height, theme, position: opts.position });
+      const fallbackPos = opts.windowMode === 'minibar' && opts.miniBarPosition ? opts.miniBarPosition : opts.position;
+      launched = this._launchBrowserFallback(status, { width, height, theme, position: fallbackPos });
     }
 
     return {
