@@ -1,5 +1,9 @@
 # Antigravity Hub
 
+<p align="center">
+  <img src="assets/hub-launch-film-v3-teaser12s.gif" alt="Antigravity Hub 发布片" width="800">
+</p>
+
 **简体中文** | [English](./README.en.md)
 
 **专为 Google Antigravity 打造的模块化原生控制中心（MCP App）：3 大纯安全核心模块（上下文监控与记忆库 / 本地代码审查 / 生态治理）+ 可插拔模块管理 + 可选客户端增强（界面汉化与本地壁纸，默认关闭）**
