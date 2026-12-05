@@ -30,6 +30,7 @@ import {
   createNativeChromeModule,
 } from '../src/ui/modules/native-chrome.mjs';
 import { createMonitorCallsModule } from '../src/ui/modules/monitor-calls.mjs';
+import { bindGlobalUiEvents } from '../src/ui/core/events.mjs';
 import { buildUi, resolveHtmlIncludes, MAX_UI_BUNDLE_BYTES } from '../src/ui/build-ui.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -705,4 +706,125 @@ test('segmented nav responsive grid & live drag indicator sync regression gate',
     /createResizeScheduler\(\(\)\s*=>\s*\{\s*repositionActiveIndicators\(\);\s*if\s*\(state\.sizeMoveActive\)\s*return;/,
     'resizeScheduler must reposition segmented indicators before returning on sizeMoveActive'
   );
+});
+
+test('events.mjs: async module handleSelectPick chain awaits sequentially without Promise truthy short-circuit (#3)', async () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const docListeners = new Map();
+  globalThis.window = { addEventListener() {}, removeEventListener() {} };
+  globalThis.document = {
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    querySelectorAll() {
+      return [];
+    },
+    getElementById() {
+      return null;
+    },
+  };
+
+  try {
+    const calls = [];
+    const state = { openSelectId: 'appRotationSelect', config: {} };
+    let renderAllCount = 0;
+
+    bindGlobalUiEvents({
+      state,
+      prevDisplay: {},
+      tr: (k) => k,
+      getUiLang: () => 'zh-CN',
+      isNativePopout: false,
+      rpc: { invalidateRev() {} },
+      callAppTool: async () => ({}),
+      persistConfigPatch: async () => ({}),
+      modalCtrl: { closeModal() {}, closeAllModals() {} },
+      monitorContext: { openAssetInspector() {}, handleAlertJump() {}, renderContextModelSim() {} },
+      monitorCalls: { renderCalls() {}, toggleCallExpand() {} },
+      monitorStats: { renderSelects() {}, loadStats: async () => {} },
+      monitorVault: { loadVault: async () => {}, archiveMemory: async () => {} },
+      reviewModule: {
+        async handleSelectPick(id, val) {
+          calls.push(['review', id, val]);
+          return id === 'reviewHistorySelect';
+        },
+      },
+      governanceModule: {},
+      i18nModule: {
+        async handleSelectPick(id, val) {
+          calls.push(['i18n', id, val]);
+          return id === 'i18nBrandMode';
+        },
+      },
+      appearanceModule: {
+        async handleSelectPick(id, val) {
+          calls.push(['appearance', id, val]);
+          return id === 'appRotationSelect' || id === 'appFitSelect';
+        },
+      },
+      settingsModule: { renderSharedWidthPresets() {} },
+      nativeChrome: { setSharedWidth() {} },
+      resizeScheduler: { schedule() {} },
+      renderCallsSelects() {},
+      renderVaultSelects() {},
+      renderAllSelects() {
+        renderAllCount += 1;
+      },
+      closeSelectMenus() {},
+      closeKvPopovers() {},
+      toggleKvPopover() {},
+      switchModule() {},
+      switchTab() {},
+      openSettingsPage() {},
+      closeSettingsPage() {},
+      openPopoutWindow: async () => {},
+      exitGlobalLauncherMode() {},
+      pollAll: async () => {},
+      restartPollTimer() {},
+    });
+
+    const clickHandler = docListeners.get('click')?.[0];
+    assert.ok(typeof clickHandler === 'function', 'bindGlobalUiEvents must register click listener');
+
+    const firePick = async (selectId, selectVal) => {
+      state.openSelectId = selectId;
+      const pickBtn = { dataset: { selectPick: selectId, selectVal } };
+      clickHandler({
+        target: {
+          closest: (sel) => (sel === '[data-select-pick]' ? pickBtn : null),
+        },
+        stopPropagation() {},
+      });
+      // Drain microtask queue for serial async module handlers
+      await new Promise((r) => setTimeout(r, 10));
+    };
+
+    // 1. Downstream appearanceModule select must not be short-circuited by async reviewModule/i18nModule
+    await firePick('appRotationSelect', 'startup');
+    assert.equal(state.openSelectId, null, 'openSelectId must clear immediately on pick');
+    assert.ok(renderAllCount >= 1, 'renderAllSelects must close menu immediately');
+    assert.deepEqual(calls, [
+      ['review', 'appRotationSelect', 'startup'],
+      ['i18n', 'appRotationSelect', 'startup'],
+      ['appearance', 'appRotationSelect', 'startup'],
+    ]);
+
+    // 2. Mid-chain i18nModule returning true stops before appearanceModule
+    calls.length = 0;
+    await firePick('i18nBrandMode', 'replace');
+    assert.deepEqual(calls, [
+      ['review', 'i18nBrandMode', 'replace'],
+      ['i18n', 'i18nBrandMode', 'replace'],
+    ]);
+
+    // 3. First handler returning true stops before i18nModule/appearanceModule
+    calls.length = 0;
+    await firePick('reviewHistorySelect', 'rep-1');
+    assert.deepEqual(calls, [['review', 'reviewHistorySelect', 'rep-1']]);
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
 });

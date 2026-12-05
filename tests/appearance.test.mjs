@@ -412,3 +412,101 @@ test('Legacy gradient preset configs silently fall back to first local wallpaper
     env.cleanup();
   }
 });
+
+test('Renderer resolveTargetImagePath cold-start startup rotation picks distinct pool image and preserves runtime manual switch (#4)', () => {
+  const env = makeTempEnv();
+  try {
+    const { i18nBundleFile, i18nDir } = getDataPaths(env.options);
+    fs.mkdirSync(i18nDir, { recursive: true });
+    fs.writeFileSync(i18nBundleFile, JSON.stringify({ version: 1, ui: {}, menu: {}, patterns: [] }));
+
+    const rendererSrc = buildRendererRuntimeSource(null, i18nBundleFile);
+    const stMatch = rendererSrc.match(/var st = \{[\s\S]*?\n    \};/);
+    const pickMatch = rendererSrc.match(/function pickFromPool\([\s\S]*?\n    \}/);
+    const resolveMatch = rendererSrc.match(/function resolveTargetImagePath\([\s\S]*?\n    \}/);
+    assert.ok(stMatch && pickMatch && resolveMatch, 'renderer runtime must expose st, pickFromPool, and resolveTargetImagePath');
+
+    const createSession = () =>
+      new Function(`
+        ${stMatch[0]}
+        ${pickMatch[0]}
+        ${resolveMatch[0]}
+        return { st, pickFromPool, resolveTargetImagePath };
+      `)();
+
+    const pool = ['/wp/a.png', '/wp/b.png', '/wp/c.png'];
+    const startupCfg = {
+      rotationMode: 'startup',
+      activeWallpaperPath: '/wp/a.png',
+      poolPaths: pool,
+      separateThemeWallpapers: false,
+    };
+
+    // 1. 30 independent cold starts: must always switch away from activeWallpaperPath and stay stable within session
+    const seen = new Set();
+    for (let i = 0; i < 30; i++) {
+      const s = createSession();
+      const first = s.resolveTargetImagePath(startupCfg, true);
+      assert.notEqual(first, '/wp/a.png', 'cold start in startup mode must not stick to current activeWallpaperPath');
+      assert.ok(pool.includes(first), 'picked wallpaper must come from poolPaths');
+      seen.add(first);
+      // Repeated polls within the same session must keep the picked wallpaper stable
+      assert.equal(s.resolveTargetImagePath(startupCfg, true), first);
+    }
+    assert.ok(seen.has('/wp/b.png') || seen.has('/wp/c.png'));
+
+    // 2. Runtime manual switch while in startup mode must take effect immediately
+    const live = createSession();
+    const booted = live.resolveTargetImagePath(startupCfg, false);
+    assert.notEqual(booted, '/wp/a.png');
+    const manualPicked = live.resolveTargetImagePath(
+      { ...startupCfg, activeWallpaperPath: '/wp/d.png' },
+      false
+    );
+    assert.equal(manualPicked, '/wp/d.png', 'runtime activeWallpaperPath change must override startupPickedPath');
+
+    // 2b. Empty activeWallpaperPath in interval mode immediately picks from pool
+    const emptyActiveInterval = createSession();
+    const pickedFromEmpty = emptyActiveInterval.resolveTargetImagePath(
+      { rotationMode: 'interval', rotationMinutes: 30, activeWallpaperPath: '', poolPaths: pool },
+      true
+    );
+    assert.ok(pool.includes(pickedFromEmpty), 'interval mode with empty activeWallpaperPath should pick immediately from pool');
+
+    // 3. Single-image pool falls back cleanly to activeWallpaperPath
+    const single = createSession();
+    assert.equal(
+      single.resolveTargetImagePath(
+        { rotationMode: 'startup', activeWallpaperPath: '/wp/only.png', poolPaths: ['/wp/only.png'] },
+        true
+      ),
+      '/wp/only.png'
+    );
+
+    // 4. off mode always returns activeWallpaperPath
+    const offSession = createSession();
+    assert.equal(
+      offSession.resolveTargetImagePath(
+        { rotationMode: 'off', activeWallpaperPath: '/wp/a.png', poolPaths: pool },
+        true
+      ),
+      '/wp/a.png'
+    );
+
+    // 5. interval mode starts with activeWallpaperPath, then rotates to a different image after interval elapses
+    const intervalSession = createSession();
+    const intervalCfg = {
+      rotationMode: 'interval',
+      rotationMinutes: 1,
+      activeWallpaperPath: '/wp/a.png',
+      poolPaths: pool,
+    };
+    assert.equal(intervalSession.resolveTargetImagePath(intervalCfg, true), '/wp/a.png');
+    intervalSession.st.loadedImagePath = '/wp/a.png';
+    intervalSession.st.lastRotateAt = Date.now() - 120_000;
+    const rotated = intervalSession.resolveTargetImagePath(intervalCfg, true);
+    assert.notEqual(rotated, '/wp/a.png', 'interval rotation should pick a different wallpaper once interval elapses');
+  } finally {
+    env.cleanup();
+  }
+});

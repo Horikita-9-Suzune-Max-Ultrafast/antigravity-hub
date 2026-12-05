@@ -903,6 +903,7 @@ export function buildRendererRuntimeSource(bundleSnapshot, bundleFilePath = '', 
       loadedImagePath: '',
       startupPickedPath: '',
       lastCfgActivePath: '',
+      cfgInitialized: false,
       lastRotateAt: 0,
       lastTheme: '',
       activeSlot: 0,
@@ -1012,17 +1013,25 @@ export function buildRendererRuntimeSource(bundleSnapshot, bundleFilePath = '', 
       return null;
     }
 
-    function pickFromPool(cfg) {
+    function pickFromPool(cfg, excludePath) {
       var pool = Array.isArray(cfg.poolPaths) ? cfg.poolPaths : [];
       if (!pool.length) return '';
-      var others = pool.filter(function (p) { return p !== st.loadedImagePath; });
+      var skip = excludePath || '';
+      var others = pool.filter(function (p) { return p !== st.loadedImagePath && p !== skip; });
       var list = others.length ? others : pool;
       return list[Math.floor(Math.random() * list.length)] || '';
     }
 
     function resolveTargetImagePath(cfg, isDark) {
       var cfgActive = cfg.activeWallpaperPath || '';
-      if (cfgActive && cfgActive !== st.lastCfgActivePath) {
+      if (!st.cfgInitialized) {
+        st.cfgInitialized = true;
+        st.lastCfgActivePath = cfgActive;
+        if (cfgActive && cfg.rotationMode !== 'startup') {
+          st.startupPickedPath = cfgActive;
+          st.lastRotateAt = Date.now();
+        }
+      } else if (cfgActive && cfgActive !== st.lastCfgActivePath) {
         st.lastCfgActivePath = cfgActive;
         st.startupPickedPath = cfgActive;
         st.lastRotateAt = Date.now();
@@ -1033,7 +1042,7 @@ export function buildRendererRuntimeSource(bundleSnapshot, bundleFilePath = '', 
       }
       if (cfg.rotationMode === 'startup') {
         if (!st.startupPickedPath) {
-          st.startupPickedPath = pickFromPool(cfg) || cfgActive;
+          st.startupPickedPath = pickFromPool(cfg, cfgActive) || cfgActive;
         }
         return st.startupPickedPath;
       }

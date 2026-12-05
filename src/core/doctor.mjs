@@ -169,7 +169,7 @@ export function exportBackup(options = {}) {
 
   const payload = {
     exportedAt: new Date().toISOString(),
-    version: '1.6.1',
+    version: '1.7.2',
     counts: {
       memories: memories.length,
       calls: calls.length,

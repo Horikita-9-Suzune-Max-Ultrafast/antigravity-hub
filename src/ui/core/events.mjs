@@ -42,7 +42,7 @@ export function bindGlobalUiEvents({
   pollAll,
   restartPollTimer,
 }) {
-  function handleSelectPick(id, val) {
+  async function handleSelectPick(id, val) {
     state.openSelectId = null;
     if (id === 'pollInterval') {
       const sec = Number(val) || 0;
@@ -113,10 +113,10 @@ export function bindGlobalUiEvents({
       }
       return;
     }
-    if (reviewModule.handleSelectPick?.(id, val)) return;
-    if (i18nModule.handleSelectPick?.(id, val)) return;
-    if (appearanceModule.handleSelectPick?.(id, val)) return;
     renderAllSelects();
+    if (await reviewModule.handleSelectPick?.(id, val)) return;
+    if (await i18nModule.handleSelectPick?.(id, val)) return;
+    if (await appearanceModule.handleSelectPick?.(id, val)) return;
   }
 
   document.addEventListener('click', (e) => {
@@ -131,7 +131,7 @@ export function bindGlobalUiEvents({
     const pickBtn = e.target.closest('[data-select-pick]');
     if (pickBtn) {
       e.stopPropagation();
-      handleSelectPick(pickBtn.dataset.selectPick, pickBtn.dataset.selectVal ?? '');
+      void handleSelectPick(pickBtn.dataset.selectPick, pickBtn.dataset.selectVal ?? '').catch(() => {});
       return;
     }
     const closeModalBtn = e.target.closest('[data-close-modal]');

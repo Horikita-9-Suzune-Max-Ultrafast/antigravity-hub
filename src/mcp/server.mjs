@@ -22,7 +22,7 @@ const ROOT_DIR = path.resolve(__dirname, '..', '..');
 export { APP_RESOURCE_URI, STEPS_RESOURCE_URI, APP_RESOURCE_MIME, TOOL_DEFINITIONS };
 export const SERVER_INFO = {
   name: 'context-cache-server',
-  version: '1.7.1',
+  version: '1.7.2',
 };
 
 const WALLPAPER_MIME_BY_EXT = {

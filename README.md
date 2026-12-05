@@ -8,7 +8,7 @@
 
 **专为 Google Antigravity 打造的模块化原生控制中心（MCP App）：3 大纯安全核心模块（上下文监控与记忆库 / 本地代码审查 / 生态治理）+ 可插拔模块管理 + 可选客户端增强（界面汉化与本地壁纸，默认关闭）**
 
-[![Version: v1.7.1](https://img.shields.io/badge/Version-v1.7.1-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v1.7.1)
+[![Version: v1.7.2](https://img.shields.io/badge/Version-v1.7.2-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v1.7.2)
 [![Antigravity 2.36.0 Update Verified](https://img.shields.io/badge/Antigravity%202.36.0-Update%20Verified-10b981.svg)](#实测验证官方更新防破坏实录)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933.svg)](https://nodejs.org/)
@@ -42,7 +42,7 @@
 
 ## 模块架构一览
 
-**Antigravity Hub v1.7.1** 采用统一的 `Module Registry` 可插拔模块架构——默认仅展示 **3 个零篡改安全核心模块**（宽屏 `56px` 左侧图标栏 / 窄屏顶部 3 项切换条），在 **「设置 → 模块管理」** 中可免重启自由显隐可选模块（关闭仅隐藏并停止扫描，绝不删数据），支持 **简体中文 / English 免刷新实时切换**。
+**Antigravity Hub v1.7.2** 采用统一的 `Module Registry` 可插拔模块架构——默认仅展示 **3 个零篡改安全核心模块**（宽屏 `56px` 左侧图标栏 / 窄屏顶部 3 项切换条），在 **「设置 → 模块管理」** 中可免重启自由显隐可选模块（关闭仅隐藏并停止扫描，绝不删数据），支持 **简体中文 / English 免刷新实时切换**。
 
 | 模块 | 层级与默认状态 | 解决什么痛点 | 核心能力 |
 | :--- | :--- | :--- | :--- |
@@ -75,6 +75,10 @@
 ## v1.7.x / v1.6.x 新版亮点
 
 如果你是从旧版本升级或刚了解本项目，以下为 `v1.7.x` 与 `v1.6.x` 核心升级内容：
+
+- **v1.7.2 关键热修（修复自定义下拉短路 & 壁纸启动随机切换）**：
+  - **修复全部模块自定义下拉失效（#3）**：将全局下拉派发器 `handleSelectPick` 升级为串行 `async/await`，修复 `reviewModule` 异步处理函数返回 `Promise` 在条件链中恒真短路导致 `i18n` 与 `appearance` 模块所有下拉选单失效的问题，并在点击瞬间同步收起菜单。
+  - **修复壁纸「每次启动随机切换」从不换图（#4）**：在渲染端壁纸引擎中通过 `cfgInitialized` 区分冷启动首次初始化与运行期手动切图，不再在冷启动首帧用当前壁纸写死 `startupPickedPath`；同时为 `pickFromPool()` 增加当前激活壁纸排除项，确保冷启动稳定换图且不破坏运行期手动点选壁纸。
 
 - **v1.7.1 悬浮窗全状态记忆与贴边零偏移恢复**：
   - **三态独立记位与形态完整恢复**：IDE 自启、手动弹窗与重启插件统一透传完整几何参数，完整记忆并恢复上次窗口形态（`Console / MiniBar / Orb`）、共享宽度与展开高度、三态各自独立坐标（`position / miniBarPosition / orbPosition`）、置顶与最大化状态。
@@ -130,16 +134,16 @@
 
 ### 方式一：下载 Release 免构建插件包（推荐，3 步解压即用，零 `npm install`）
 
-1. 前往 [Releases 页面](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest) 下载 `context-cache-v1.7.1-plugin.zip`（全明文 `.mjs` 源码 + 预编译单文件 UI，零 `node_modules`）。
+1. 前往 [Releases 页面](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest) 下载 `context-cache-v1.7.2-plugin.zip`（全明文 `.mjs` 源码 + 预编译单文件 UI，零 `node_modules`）。
 2. 解压至 Antigravity 本地插件目录，确保目录结构为 `~/.gemini/config/plugins/context-cache/plugin.json`：
    - **Windows PowerShell**：
      ```powershell
-     Expand-Archive -Path .\context-cache-v1.7.1-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
+     Expand-Archive -Path .\context-cache-v1.7.2-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
      ```
    - **macOS / Linux**：
      ```bash
      mkdir -p ~/.gemini/config/plugins
-     unzip -o context-cache-v1.7.1-plugin.zip -d ~/.gemini/config/plugins
+     unzip -o context-cache-v1.7.2-plugin.zip -d ~/.gemini/config/plugins
      ```
 3. Antigravity 会自动发现并加载插件（无需重启）：
    - **左侧边栏**：点击 **`Antigravity Hub`** 打开全页控制台（带左侧窄图标导航栏）；
@@ -290,7 +294,7 @@ node --no-warnings bin/ctx.mjs i18n restore
 
 ### 平滑升级到最新版
 - **插件内一键更新（v1.5.4+ 推荐）**：进入 **「插件设置 → 维护与操作」** 点击 **「检查更新」**，发现新版后点击 **「一键更新（SHA-256 校验）」** 即可完成强校验下载、原子目录切换与安全重启引导（如遇网络超时或文件占用自动回滚并可跳转 Release 手动下载）。
-- **Release 包手动覆盖**：也可直接下载新版 `context-cache-v1.7.1-plugin.zip` 并覆盖解压到 `~/.gemini/config/plugins`。你的记忆库、壁纸库、汉化词典、治理偏好与配置快照全部存放在 `%USERPROFILE%\.context-cache`，**升级零数据丢失**。
+- **Release 包手动覆盖**：也可直接下载新版 `context-cache-v1.7.2-plugin.zip` 并覆盖解压到 `~/.gemini/config/plugins`。你的记忆库、壁纸库、汉化词典、治理偏好与配置快照全部存放在 `%USERPROFILE%\.context-cache`，**升级零数据丢失**。
 - **源码用户**：在仓库目录执行 `git pull && npm run deploy`。
 
 ### 完整卸载与无损还原

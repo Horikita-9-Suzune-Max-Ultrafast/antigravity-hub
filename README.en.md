@@ -4,7 +4,7 @@
 
 **Modular Native Control Center (MCP App) for Google Antigravity: 3 Zero-Tamper Core Modules (Context Monitor & Vault / Local Code Review / Ecosystem Governance) + Pluggable Module Manager + Optional Client Mods (Localization & Wallpaper, Off by Default)**
 
-[![Version: v1.7.1](https://img.shields.io/badge/Version-v1.7.1-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v1.7.1)
+[![Version: v1.7.2](https://img.shields.io/badge/Version-v1.7.2-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v1.7.2)
 [![Antigravity 2.36.0 Update Verified](https://img.shields.io/badge/Antigravity%202.36.0-Update%20Verified-10b981.svg)](#battle-tested-official-update-survival-proof)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933.svg)](https://nodejs.org/)
@@ -38,7 +38,7 @@
 
 ## Module Architecture at a Glance
 
-**Antigravity Hub v1.7.1** is powered by a unified `Module Registry`—showing **3 zero-tamper core modules by default** (`56px` left icon rail on wide viewports, compact 3-item top switcher on narrow panes), with live module toggling in **Settings → Module Manager** (no restart, zero data deletion) and **instant zh-CN / English switching**.
+**Antigravity Hub v1.7.2** is powered by a unified `Module Registry`—showing **3 zero-tamper core modules by default** (`56px` left icon rail on wide viewports, compact 3-item top switcher on narrow panes), with live module toggling in **Settings → Module Manager** (no restart, zero data deletion) and **instant zh-CN / English switching**.
 
 | Module | Tier & Default | Pain Point Solved | Core Capabilities |
 | :--- | :--- | :--- | :--- |
@@ -69,6 +69,10 @@ We intentionally ran live, in-place official upgrades through **Antigravity `2.3
 ---
 
 ## What's New in v1.7.x & v1.6.x
+
+- **v1.7.2 Hotfix (Custom Select Async Dispatch & Startup Wallpaper Rotation)**:
+  - **Fixed Broken Module Custom Selects (#3)**: Converted the global `handleSelectPick` dispatcher to serial `async/await` so `async` module handlers returning a `Promise<false>` no longer short-circuit downstream `i18n` and `appearance` selects, and immediately closes open menus on pick.
+  - **Fixed "Random on Startup" Wallpaper Rotation Never Switching (#4)**: Added `cfgInitialized` state tracking in the renderer wallpaper engine to distinguish cold-start initialization from runtime manual selection (preventing `startupPickedPath` from being locked to the active wallpaper on boot), and excluded `activeWallpaperPath` in `pickFromPool()` when alternatives exist.
 
 - **v1.7.1 Full Floating-Window State Persistence & Flush Edge-Docking**:
   - **Per-Mode Positions & Complete Startup Restore**: Unified launch options across startup auto-launch, manual popout, and plugin relaunch—faithfully restoring window mode (`Console / MiniBar / Orb`), shared logical width & expanded height, separate per-mode positions (`position / miniBarPosition / orbPosition`), pin (`alwaysOnTop`), and maximized state.
@@ -124,16 +128,16 @@ We intentionally ran live, in-place official upgrades through **Antigravity `2.3
 
 ### Option A: Prebuilt Release Bundle (Recommended, 3 Steps, Zero `npm install`)
 
-1. Download `context-cache-v1.7.1-plugin.zip` (readable `.mjs` source + pre-bundled single-file UI, zero `node_modules`) from [Releases](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest).
+1. Download `context-cache-v1.7.2-plugin.zip` (readable `.mjs` source + pre-bundled single-file UI, zero `node_modules`) from [Releases](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest).
 2. Extract into `~/.gemini/config/plugins/` so `plugin.json` lives at `~/.gemini/config/plugins/context-cache/plugin.json`:
    - **Windows PowerShell**:
      ```powershell
-     Expand-Archive -Path .\context-cache-v1.7.1-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
+     Expand-Archive -Path .\context-cache-v1.7.2-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
      ```
    - **macOS / Linux**:
      ```bash
      mkdir -p ~/.gemini/config/plugins
-     unzip -o context-cache-v1.7.1-plugin.zip -d ~/.gemini/config/plugins
+     unzip -o context-cache-v1.7.2-plugin.zip -d ~/.gemini/config/plugins
      ```
 3. Antigravity discovers and loads the plugin automatically (no restart required):
    - **Left Sidebar**: Open **`Antigravity Hub`** for the full-page console;
@@ -284,7 +288,7 @@ node --no-warnings bin/ctx.mjs i18n restore
 
 ### Smooth Upgrade
 - **In-App One-Click Update (v1.5.4+ Recommended)**: Open **Settings → Maintenance & Actions**, click **Check Updates**, then click **Update Now (SHA-256)** to verify checksums, atomically swap the plugin directory (auto-rollback on lock/error), and safely restart Antigravity.
-- **Prebuilt Bundle Manual Extract**: Download the latest `context-cache-v1.7.1-plugin.zip` and extract over `~/.gemini/config/plugins`. All vault memories, wallpapers, custom dictionaries, governance preferences, and snapshots live in `%USERPROFILE%\.context-cache` with **zero data loss**.
+- **Prebuilt Bundle Manual Extract**: Download the latest `context-cache-v1.7.2-plugin.zip` and extract over `~/.gemini/config/plugins`. All vault memories, wallpapers, custom dictionaries, governance preferences, and snapshots live in `%USERPROFILE%\.context-cache` with **zero data loss**.
 - **Source Users**: Run `git pull && npm run deploy`.
 
 ### Clean Uninstall & Lossless Rollback
