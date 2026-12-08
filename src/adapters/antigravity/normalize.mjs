@@ -56,6 +56,13 @@ export const KNOWN_KEYS = new Set([
   'step_index',
   'invokedBy',
   'invoked_by',
+  'modelOutput',
+  'model_output',
+  'modelThinking',
+  'model_thinking',
+  'finalModelOutput',
+  'final_model_output',
+  'result',
 ]);
 
 const SNAKE_COMPAT_KEYS = [
@@ -77,6 +84,9 @@ const SNAKE_COMPAT_KEYS = [
   'termination_reason',
   'working_directory',
   'invoked_by',
+  'model_output',
+  'model_thinking',
+  'final_model_output',
 ];
 
 /**

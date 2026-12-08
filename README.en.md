@@ -5,7 +5,7 @@
 **Modular Native Control Center (MCP App) for Google Antigravity: 3 Zero-Tamper Core Modules (Context Monitor & Vault / Local Code Review / Ecosystem Governance) + Pluggable Module Manager + Optional Client Mods (Localization & Wallpaper, Off by Default)**
 
 [![Version: v1.7.3](https://img.shields.io/badge/Version-v1.7.3-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v1.7.3)
-[![Antigravity 2.38.0 Update Verified](https://img.shields.io/badge/Antigravity%202.38.0-Update%20Verified-10b981.svg)](#battle-tested-official-update-survival-proof)
+[![Antigravity 2.39.0 Update Verified](https://img.shields.io/badge/Antigravity%202.39.0-Update%20Verified-10b981.svg)](#battle-tested-official-update-survival-proof)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933.svg)](https://nodejs.org/)
 [![Zero Runtime Deps](https://img.shields.io/badge/Runtime%20Deps-0-brightgreen.svg)](#architecture--design-principles)
@@ -53,16 +53,16 @@
 
 The biggest fear with any client-enhancing plugin is simple: **"Will the next official Antigravity update lock the installer, break my IDE, wipe my data, or restore a stale backup?"**
 
-We intentionally ran live, in-place official upgrades through **Antigravity `2.35.1` → `2.35.2` → `2.36.0`** (Electron `44.9.1`) while keeping the full "dirty production state" active — **ASAR localization ON + local wallpaper ON + native floating window running**, with **no pre-uninstall and no pre-restore** — and audited all 6 anti-fragility guarantees end to end:
+We intentionally ran live, in-place official upgrades through **Antigravity `2.35.1` → `2.35.2` → `2.36.0` → `2.38.0` → `2.39.0`** (Electron `44.9.1`) with **no pre-uninstall and no pre-restore**, and audited all 6 anti-fragility guarantees end to end:
 
 | Anti-Fragility Check | Result | Verified Runtime Behavior |
 | :--- | :---: | :--- |
-| **1. Zero Installer Locks & Zero Orphan Processes** | **PASS** | Official updater cleanly overwrote `app.asar` and cold-started with `--updated` (zero file-lock errors or blank screens); old host processes exited cleanly, leaving exactly one healthy `language_server` (`2.36.0`) → MCP Server → Win32 native WebView2 floating host tree |
-| **2. 100% External Truth-Source Retention** | **PASS** | Verified item-by-item post-upgrade: Vault memories (232/232), deduplicated SQLite call index (3,325/3,325), user config & model parameters, 1,972 active dictionary entries, and the local wallpaper library (5 images) & rotation schedule all survived with zero loss |
-| **3. Automatic Clean `.bak` Refresh & Anti-Downgrade** | **PASS** | Post-upgrade detection accurately identified `outdated_after_update` + true `2.36.0` version and blocked stale-backup downgrade; isolated E2E apply/restore on the real `2.36.0` `app.asar` verified byte-exact `.bak` creation from `current_clean_asar`, clean `dist/main.js` + `dist/preload.js` injection, and byte-identical one-click restore |
-| **4. Automatic Wallpaper Recovery (Zero Re-Setup)** | **PASS** | Because the wallpaper engine adds zero new ASAR injection points, the existing library, rotation schedule, opacity, blur, scrim, and glass parameters came right back automatically |
-| **5. Hooks, Transcript & Native DB Compatibility** | **PASS** | `SessionStart` brief injection, `PreInvocation`/`PostInvocation` timing, `transcript_full.jsonl`, and native `conversations/<id>.db` (nanosecond TTFT, Decode TPS & thinking/content token split) worked out of the box; `ctx_doctor` reported `HEALTHY (v1.6.1)`, `0` schema drift, and circuit breaker `CLOSED (0/3)` |
-| **6. Ecosystem Governance & Regression Suite** | **PASS** | All plugins (9/9), MCP servers (4/4), skills (78/78), rules (3/3), and hooks (4/4) remained intact (0 errors, 0 secrets), and all **86 automated tests** across 21 test suites passed |
+| **1. Zero Installer Locks & Zero Orphan Processes** | **PASS** | Official updater cleanly overwrote `app.asar` and cold-started on `v2.39.0` (zero file-lock errors or blank screens); old host processes exited cleanly, leaving exactly one healthy `language_server` (`2.39.0`) → MCP Server → Win32 native WebView2 floating host tree |
+| **2. 100% External Truth-Source Retention** | **PASS** | Verified item-by-item post-upgrade: Vault memories (430/430 unique IDs), deduplicated SQLite call index (7,751/7,751), user config & model parameters, 1,972 active dictionary entries, 9 Prompt Presets, and the local wallpaper library (5 images) & rotation schedule all survived with zero loss |
+| **3. Automatic Clean `.bak` Refresh & Anti-Downgrade** | **PASS** | Post-upgrade detection accurately identified `unpatched` + true `2.39.0` `app.asar` version and blocked stale-backup downgrade; isolated E2E apply/restore on the real `2.39.0` `app.asar` verified 5/5 `dist/menu.js` label coverage, `dist/preload.js` three-layer WCV `isBareBrowserHoleAtDip` + `--background` compatibility, syntax-clean injection, and byte-identical one-click restore |
+| **4. Automatic Wallpaper Recovery (Zero Re-Setup)** | **PASS** | Because the wallpaper engine adds zero new ASAR injection points and matches `2.39.0` WCV hole rules (`pointer-events: none` + `clip-path` masking), the existing library, rotation schedule, and visual parameters return automatically |
+| **5. Hooks, Transcript & Native DB Compatibility** | **PASS** | `SessionStart` brief injection, `PreInvocation`/`PostInvocation` (native `renderInfo.markdown`, zero panics), `Stop` checkpoints, `transcript.jsonl`, and native `conversations/<id>.db` (nanosecond TTFT, Decode TPS & thinking/content token split) worked out of the box; `ctx_doctor` reported `HEALTHY (v1.7.3)`, `0` schema drift, circuit breaker `CLOSED (0/3)`, and zero `language_server.log` panics |
+| **6. Ecosystem Governance, Live MCP & Regression Suite** | **PASS** | Ecosystem governance scored `95/100` (Grade A, 0 errors, 0 secrets), all 17 live MCP tool actions and 3 single-file UI resources passed on `2.39.0`, and all **118 automated tests** across 25 test files passed |
 
 > Even if a future Antigravity release changes internal hook schemas, hooks fail open with `{}`, record redacted entries to `schema-drift.jsonl`, and trip the 3-strike circuit breaker so your conversations are never blocked. Running `ctx doctor --repair` rebuilds the SQLite index and resets state losslessly.
 
@@ -323,7 +323,7 @@ Ensure **Node.js >= 24.0.0** is installed (`node -v`). Antigravity Hub relies on
 <summary><strong>3. Will Localization or Wallpaper break Antigravity after an official update?</strong></summary>
 
 - **Wallpaper**: Introduces zero new ASAR injection points and can be disabled instantly in UI or via `ctx wallpaper off`.
-- **Localization**: Preserves a verified clean `app.asar` backup before patching and supports one-click restore. Battle-tested through live in-place upgrades to **Antigravity `2.35.1` → `2.35.2` → `2.36.0`** with localization, wallpaper, and the floating window all running: the app starts normally after the update overwrites `app.asar`, the Hub prompts for a one-click re-apply, `.bak` is automatically refreshed with the new clean original (preventing accidental downgrade), and your wallpaper settings return automatically.
+- **Localization**: Preserves a verified clean `app.asar` backup before patching and supports one-click restore. Battle-tested through live in-place upgrades to **Antigravity `2.35.1` → `2.35.2` → `2.36.0` → `2.38.0` → `2.39.0`**: the app starts normally after the update overwrites `app.asar`, the Hub accurately detects the clean new version, `.bak` is automatically refreshed with the new clean original on re-apply (preventing accidental downgrade), and your wallpaper settings return automatically.
 </details>
 
 <details>

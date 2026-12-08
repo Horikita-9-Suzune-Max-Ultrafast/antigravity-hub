@@ -397,3 +397,73 @@ test('v2.38 compat: renderer appearance engine masks active data-browser-hole re
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('v2.39 compat: normalizeHookPayload accepts 2.39.0 optional proto fields (modelOutput, modelThinking, finalModelOutput, result) with zero drift', () => {
+  const root = makeTmpDir('cc-v239-proto-');
+  const dataDir = path.join(root, 'data');
+  try {
+    const postInv = normalizeHookPayload(
+      {
+        conversationId: 'conv-239',
+        rootConversationId: 'conv-239',
+        hookEventName: 'PostInvocation',
+        cwd: root,
+        invocationNum: 3,
+        initialNumSteps: 12,
+        modelOutput: 'Final response snippet',
+        modelThinking: 'Internal reasoning snippet',
+      },
+      'PostInvocation',
+      { dataDir }
+    );
+    assert.equal(postInv.ok, true);
+    assert.deepEqual(postInv.driftReasons, []);
+
+    const stopEv = normalizeHookPayload(
+      {
+        conversationId: 'conv-239',
+        rootConversationId: 'conv-239',
+        hookEventName: 'Stop',
+        cwd: root,
+        executionNum: 1,
+        terminationReason: 'NO_TOOL_CALL',
+        fullyIdle: true,
+        continuationActive: false,
+        finalModelOutput: 'Completed task cleanly.',
+      },
+      'Stop',
+      { dataDir }
+    );
+    assert.equal(stopEv.ok, true);
+    assert.deepEqual(stopEv.driftReasons, []);
+
+    const postTool = normalizeHookPayload(
+      {
+        conversationId: 'conv-239',
+        hookEventName: 'PostToolUse',
+        cwd: root,
+        stepIdx: 5,
+        toolCall: { name: 'read_file' },
+        result: 'ok',
+        invokedBy: 'agent',
+      },
+      'PostToolUse',
+      { dataDir }
+    );
+    assert.equal(postTool.ok, true);
+    assert.deepEqual(postTool.driftReasons, []);
+
+    // Verify renderer WCV hole selector excludes empty-string attr matching 2.39.0 isBareBrowserHoleAtDip
+    const rendererSrc = buildRendererRuntimeSource(
+      { version: 1, config: { translationEnabled: false }, ui: {}, menu: {}, patterns: [] },
+      '',
+      ''
+    );
+    assert.ok(
+      rendererSrc.includes('[data-browser-hole]:not([data-browser-hole="false"]):not([data-browser-hole=""])'),
+      'Renderer WCV hole selector must exclude both "false" and "" to match 2.39.0 isBareBrowserHoleAtDip'
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
