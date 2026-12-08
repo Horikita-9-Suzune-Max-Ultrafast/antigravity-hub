@@ -450,7 +450,6 @@ test('Renderer resolveTargetImagePath cold-start startup rotation picks distinct
       assert.notEqual(first, '/wp/a.png', 'cold start in startup mode must not stick to current activeWallpaperPath');
       assert.ok(pool.includes(first), 'picked wallpaper must come from poolPaths');
       seen.add(first);
-      // Repeated polls within the same session must keep the picked wallpaper stable
       assert.equal(s.resolveTargetImagePath(startupCfg, true), first);
     }
     assert.ok(seen.has('/wp/b.png') || seen.has('/wp/c.png'));

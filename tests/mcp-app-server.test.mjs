@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { buildUi, buildStepsUi } from '../src/ui/build-ui.mjs';
+import { buildUi, buildStepsUi, buildPromptsUi } from '../src/ui/build-ui.mjs';
 import { PopoutServerManager } from '../src/core/popout-server.mjs';
 
 const SERVER_SCRIPT = path.resolve('src/mcp/server.mjs');
@@ -65,10 +65,12 @@ test('MCP App Stdio Server serves ui:// single-file HTML, exposes 5 model + 11 a
   const workspaceDir = path.join(root, 'workspace');
   const uiOut = path.join(root, 'dashboard.html');
   const stepsUiOut = path.join(root, 'steps.html');
+  const promptsUiOut = path.join(root, 'prompts.html');
 
   fs.mkdirSync(workspaceDir, { recursive: true });
   await buildUi({ outPath: uiOut });
   await buildStepsUi({ outPath: stepsUiOut });
+  await buildPromptsUi({ outPath: promptsUiOut });
 
   const child = spawn(process.execPath, ['--no-warnings', SERVER_SCRIPT], {
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -80,6 +82,7 @@ test('MCP App Stdio Server serves ui:// single-file HTML, exposes 5 model + 11 a
       CONTEXT_CACHE_WORKSPACE: workspaceDir,
       CONTEXT_CACHE_APP_HTML: uiOut,
       CONTEXT_CACHE_STEPS_HTML: stepsUiOut,
+      CONTEXT_CACHE_PROMPTS_HTML: promptsUiOut,
     },
   });
 
@@ -93,22 +96,27 @@ test('MCP App Stdio Server serves ui:// single-file HTML, exposes 5 model + 11 a
       clientInfo: { name: 'test-harness', version: '1.0.0' },
     });
     assert.equal(initResp.result.serverInfo.name, 'context-cache-server');
-    assert.equal(initResp.result.serverInfo.version, '1.7.2');
+    assert.equal(initResp.result.serverInfo.version, '1.7.3');
     assert.ok(initResp.result.capabilities.tools);
     assert.ok(initResp.result.capabilities.resources);
     client.notify('notifications/initialized', {});
 
     // 2. resources/list & resources/read
     const resList = await client.request('resources/list');
-    assert.equal(resList.result.resources.length, 2);
+    assert.equal(resList.result.resources.length, 3);
     assert.equal(resList.result.resources[0].uri, 'ui://context-cache/dashboard.html');
     assert.equal(resList.result.resources[1].uri, 'ui://context-cache/steps.html');
+    assert.equal(resList.result.resources[2].uri, 'ui://context-cache/prompts.html');
     assert.equal(resList.result.resources[0].mimeType, 'text/html;profile=mcp-app');
     assert.equal(resList.result.resources[0]._meta.ui.prefersBorder, false);
 
     const stepsResRead = await client.request('resources/read', { uri: 'ui://context-cache/steps.html' });
     assert.equal(stepsResRead.result.contents[0].mimeType, 'text/html;profile=mcp-app');
     assert.ok(stepsResRead.result.contents[0].text.includes('stepsCountLabel'), 'Steps UI HTML must render checklist container');
+
+    const promptsResRead = await client.request('resources/read', { uri: 'ui://context-cache/prompts.html' });
+    assert.equal(promptsResRead.result.contents[0].mimeType, 'text/html;profile=mcp-app');
+    assert.ok(promptsResRead.result.contents[0].text.includes('qpList'), 'Prompts UI HTML must render preset list container');
 
     const resRead = await client.request('resources/read', { uri: 'ui://context-cache/dashboard.html' });
     const html = resRead.result.contents[0].text;
@@ -126,16 +134,18 @@ test('MCP App Stdio Server serves ui:// single-file HTML, exposes 5 model + 11 a
     assert.ok(scriptMatch && scriptMatch[1].length > 1000, 'Inline script must exist');
     assert.doesNotThrow(() => new Function(scriptMatch[1]), 'Inline script must be syntactically valid JavaScript');
 
-    // 3. tools/list — verify exact 5 model-visible + 10 app-only isolation (15 total)
+    // 3. tools/list — verify exact 5 model-visible + 12 app-only isolation (17 total)
     const toolsResp = await client.request('tools/list');
     const tools = toolsResp.result.tools;
-    assert.equal(tools.length, 15);
+    assert.equal(tools.length, 17);
 
     const modelVisible = tools.filter((t) => t._meta?.ui?.visibility?.includes('model'));
     const appOnly = tools.filter((t) => JSON.stringify(t._meta?.ui?.visibility) === JSON.stringify(['app']));
     assert.equal(modelVisible.length, 5);
-    assert.equal(appOnly.length, 10);
+    assert.equal(appOnly.length, 12);
     assert.ok(appOnly.some((t) => t.name === 'app_open_steps'));
+    assert.ok(appOnly.some((t) => t.name === 'app_open_prompts'));
+    assert.ok(appOnly.some((t) => t.name === 'app_prompts_manage'));
     assert.ok(appOnly.some((t) => t.name === 'app_i18n_manage'));
     assert.ok(appOnly.some((t) => t.name === 'app_governance_manage'));
     assert.ok(appOnly.some((t) => t.name === 'app_appearance_manage'));

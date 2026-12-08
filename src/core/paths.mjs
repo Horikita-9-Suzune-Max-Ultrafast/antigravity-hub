@@ -90,6 +90,8 @@ export function getDataPaths(options = {}) {
     appearanceStateFile: path.join(dataDir, 'appearance', 'state.json'),
     appearanceRuntimeFile: path.join(dataDir, 'appearance', 'runtime-appearance.json'),
     reviewsDir: path.join(dataDir, 'reviews'),
+    promptsDir: path.join(dataDir, 'prompts'),
+    promptsFile: path.join(dataDir, 'prompts', 'presets.json'),
     runtimeDir: path.join(dataDir, 'runtime'),
     hostExeCacheDir: path.join(dataDir, 'runtime', 'host-bin'),
     localPluginsDir: path.join(dataDir, 'local-plugins'), // Reserved for v1.7.0 R10

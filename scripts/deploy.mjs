@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getPluginDeployDir } from '../src/core/paths.mjs';
-import { buildUi, buildStepsUi } from '../src/ui/build-ui.mjs';
+import { buildUi, buildStepsUi, buildPromptsUi } from '../src/ui/build-ui.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -44,6 +44,9 @@ export async function deployPlugin(options = {}) {
   });
   const stepsUiRes = await buildStepsUi({
     outPath: path.join(SOURCE_ROOT, 'dist', 'steps.html'),
+  });
+  const promptsUiRes = await buildPromptsUi({
+    outPath: path.join(SOURCE_ROOT, 'dist', 'prompts.html'),
   });
 
   // 2. Ensure target directory exists and never contains node_modules
@@ -107,6 +110,9 @@ export async function deployPlugin(options = {}) {
   const destStepsUiPath = path.join(destUiDir, 'steps.html');
   fs.copyFileSync(stepsUiRes.outPath, destStepsUiPath);
   manifestFiles['dist/steps.html'] = sha256File(destStepsUiPath);
+  const destPromptsUiPath = path.join(destUiDir, 'prompts.html');
+  fs.copyFileSync(promptsUiRes.outPath, destPromptsUiPath);
+  manifestFiles['dist/prompts.html'] = sha256File(destPromptsUiPath);
 
   // 6. Write minimal package.json with "type": "module" and ZERO dependencies
   const runtimePkg = {

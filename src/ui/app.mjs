@@ -29,6 +29,7 @@ import { createMonitorStatsModule } from './modules/monitor-stats.mjs';
 import { createMonitorVaultModule } from './modules/monitor-vault.mjs';
 import { createReviewModule } from './modules/review-module.mjs';
 import { createGovernanceModule } from './modules/governance-module.mjs';
+import { createPromptsModule } from './modules/prompts-module.mjs';
 import { createAppearanceModule } from './modules/appearance-module.mjs';
 import { createI18nModule } from './modules/i18n-module.mjs';
 import { createClientModsModule } from './modules/client-mods-module.mjs';
@@ -119,6 +120,7 @@ function renderAllSelects(fromPoll = false) {
   monitorContext.renderContextModelSim();
   renderSelect('popoutSizeSelectHost', { id: 'popoutSize', value: state.config?.popout?.size || '460x720', options: getPopoutSizes(tr), fullWidth: true, skipIfOpen: fromPoll });
   reviewModule.renderSelects?.();
+  promptsModule.renderSelects?.();
   i18nModule.renderSelects?.();
   appearanceModule.renderSelects?.();
   clampOpenSelectMenus();
@@ -179,6 +181,11 @@ const governanceModule = createGovernanceModule({
   callAppTool, esc, tr, getUiLang, showToast, positionIndicator,
   onOpenSettings: () => openSettingsPage(), getProjectDir: () => state.activeProjectDir,
   canSendMessage: canSendToAgent, sendToAgent,
+});
+const promptsModule = createPromptsModule({
+  callAppTool, esc, tr, showToast, openModal: modalCtrl.openModal, closeModal: modalCtrl.closeModal,
+  renderCustomSelect: renderSelect, getMcpApp: () => mcpApp, isPopout: IS_POPOUT,
+  getHostCaps: () => ({ canSendMessage: state.canSendMessage, canUpdateModelContext: state.canUpdateModelContext }),
 });
 const appearanceModule = createAppearanceModule({
   callAppTool, esc, showToast, openModal: modalCtrl.openModal, closeModal: modalCtrl.closeModal,
@@ -310,6 +317,7 @@ function switchModule(mod, subTab = null, nestedTab = null) {
     else resizeScheduler.schedule();
   } else if (next === 'review') void reviewModule.activate();
   else if (next === 'governance') void governanceModule.activate(targetSub);
+  else if (next === 'prompts') void promptsModule.activate();
   else if (next === 'clientMods') void clientModsModule.activate(targetSub, targetNested);
 }
 
@@ -346,6 +354,7 @@ function applyUiLanguage(lang) {
   if (state.vaultData) monitorVault.renderVault();
   reviewModule.renderAll?.();
   governanceModule.renderAll?.();
+  promptsModule.renderAll?.();
   if (state.settingsOpen) settingsModule.renderSettings();
   renderAllSelects();
   resizeScheduler.schedule();
@@ -552,6 +561,7 @@ async function bootstrap() {
   monitorVault.bindEvents();
   reviewModule.init();
   governanceModule.init();
+  promptsModule.init();
   appearanceModule.init();
   i18nModule.init();
   clientModsModule.init();
@@ -559,7 +569,7 @@ async function bootstrap() {
   modelParamsModal.bindEvents();
   bindGlobalUiEvents({
     state, prevDisplay, tr, getUiLang, isNativePopout: IS_NATIVE_POPOUT, rpc, callAppTool, persistConfigPatch, modalCtrl,
-    monitorContext, monitorCalls, monitorStats, monitorVault, reviewModule, governanceModule, appearanceModule, i18nModule,
+    monitorContext, monitorCalls, monitorStats, monitorVault, reviewModule, governanceModule, promptsModule, appearanceModule, i18nModule,
     settingsModule, nativeChrome, resizeScheduler, renderCallsSelects, renderVaultSelects, renderAllSelects,
     closeSelectMenus, closeKvPopovers, toggleKvPopover, switchModule, switchTab, openSettingsPage, closeSettingsPage,
     openPopoutWindow, exitGlobalLauncherMode, pollAll, restartPollTimer,

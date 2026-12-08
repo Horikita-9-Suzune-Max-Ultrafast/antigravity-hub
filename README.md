@@ -8,8 +8,8 @@
 
 **专为 Google Antigravity 打造的模块化原生控制中心（MCP App）：3 大纯安全核心模块（上下文监控与记忆库 / 本地代码审查 / 生态治理）+ 可插拔模块管理 + 可选客户端增强（界面汉化与本地壁纸，默认关闭）**
 
-[![Version: v1.7.2](https://img.shields.io/badge/Version-v1.7.2-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v1.7.2)
-[![Antigravity 2.36.0 Update Verified](https://img.shields.io/badge/Antigravity%202.36.0-Update%20Verified-10b981.svg)](#实测验证官方更新防破坏实录)
+[![Version: v1.7.3](https://img.shields.io/badge/Version-v1.7.3-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v1.7.3)
+[![Antigravity 2.38.0 Update Verified](https://img.shields.io/badge/Antigravity%202.38.0-Update%20Verified-10b981.svg)](#实测验证官方更新防破坏实录)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933.svg)](https://nodejs.org/)
 [![Zero Runtime Deps](https://img.shields.io/badge/Runtime%20Deps-0-brightgreen.svg)](#架构与设计原则)
@@ -42,7 +42,7 @@
 
 ## 模块架构一览
 
-**Antigravity Hub v1.7.2** 采用统一的 `Module Registry` 可插拔模块架构——默认仅展示 **3 个零篡改安全核心模块**（宽屏 `56px` 左侧图标栏 / 窄屏顶部 3 项切换条），在 **「设置 → 模块管理」** 中可免重启自由显隐可选模块（关闭仅隐藏并停止扫描，绝不删数据），支持 **简体中文 / English 免刷新实时切换**。
+**Antigravity Hub v1.7.3** 采用统一的 `Module Registry` 可插拔模块架构——默认仅展示零篡改安全核心模块（宽屏 `56px` 左侧图标栏 / 窄屏顶部切换条），在 **「设置 → 模块管理」** 中可免重启自由显隐可选模块（关闭仅隐藏并停止扫描，绝不删数据），支持 **简体中文 / English 免刷新实时切换**。
 
 | 模块 | 层级与默认状态 | 解决什么痛点 | 核心能力 |
 | :--- | :--- | :--- | :--- |
@@ -75,6 +75,13 @@
 ## v1.7.x / v1.6.x 新版亮点
 
 如果你是从旧版本升级或刚了解本项目，以下为 `v1.7.x` 与 `v1.6.x` 核心升级内容：
+
+- **v1.7.3 Antigravity `2.38.0` 全链路兼容性修复 & 提示词预设模块（Prompt Presets）**：
+  - **修复 `PostInvocation` Hook 在 Antigravity `2.38.0` 的 Go Panic**：将内联 Telemetry 横幅载荷从触发 `type mismatch: cannot convert string to message` 的 `metadata.user_markdown` 迁移至宿主原生 proto 字段 `renderInfo.markdown`，真机 `language_server.log` 实测清零 Panic。
+  - **Hook 契约漂移止血与自愈清理**：`normalize.mjs` 完整收录 `2.38.0` 新增的 `rootConversationId`、`parentConversationId`、`executionId`、`agentName`、`isBattleMode`、`callerContext`、`trajectorySource`、`invokedBy`；`doctor --repair` 自动清理已解决的历史漂移记录；Stop 快照 ID 混入 `projectId` 避免跨目录冲突，Doctor 按唯一记忆 ID 校验索引一致性。
+  - **Audit Monitor 2.38+ 日志静默感知 & `plugin.json` 合规**：检测宿主 `language_server.log` 默认不再输出 `LLM Monitor` 调试行并在统计卡片展示清晰注记（完整保留历史记录）；将 `suggestedPrompts` 精简至 3 条消除 `plugins.go:439` 截断警告。
+  - **Client Mods 适配 `2.38.0` 顶部菜单与三层 WCV 挖孔架构**：主进程新增 `Menu.setApplicationMenu` / `Menu.getApplicationMenu` 非破坏性克隆汉化（兼容 `dist/menu.js` 异步英文 `'File'` 查找）；壁纸引擎优先解析 `--background` CSS 变量防透明背景主题误判，并通过 `clip-path: polygon(evenodd, ...)` 自动避让 `[data-browser-hole]` 内置浏览器挖孔。
+  - **新增可插拔「提示词预设（Prompt Presets）」模块**：支持独立侧栏与控制台管理可复用提示词模板、变量填充、一键发送与 CLI 操作（`ctx prompts`），**25 个测试文件 117 项自动化测试全部通过**。
 
 - **v1.7.2 关键热修（修复自定义下拉短路 & 壁纸启动随机切换）**：
   - **修复全部模块自定义下拉失效（#3）**：将全局下拉派发器 `handleSelectPick` 升级为串行 `async/await`，修复 `reviewModule` 异步处理函数返回 `Promise` 在条件链中恒真短路导致 `i18n` 与 `appearance` 模块所有下拉选单失效的问题，并在点击瞬间同步收起菜单。
@@ -134,16 +141,16 @@
 
 ### 方式一：下载 Release 免构建插件包（推荐，3 步解压即用，零 `npm install`）
 
-1. 前往 [Releases 页面](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest) 下载 `context-cache-v1.7.2-plugin.zip`（全明文 `.mjs` 源码 + 预编译单文件 UI，零 `node_modules`）。
+1. 前往 [Releases 页面](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest) 下载 `context-cache-v1.7.3-plugin.zip`（全明文 `.mjs` 源码 + 预编译单文件 UI，零 `node_modules`）。
 2. 解压至 Antigravity 本地插件目录，确保目录结构为 `~/.gemini/config/plugins/context-cache/plugin.json`：
    - **Windows PowerShell**：
      ```powershell
-     Expand-Archive -Path .\context-cache-v1.7.2-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
+     Expand-Archive -Path .\context-cache-v1.7.3-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
      ```
    - **macOS / Linux**：
      ```bash
      mkdir -p ~/.gemini/config/plugins
-     unzip -o context-cache-v1.7.2-plugin.zip -d ~/.gemini/config/plugins
+     unzip -o context-cache-v1.7.3-plugin.zip -d ~/.gemini/config/plugins
      ```
 3. Antigravity 会自动发现并加载插件（无需重启）：
    - **左侧边栏**：点击 **`Antigravity Hub`** 打开全页控制台（带左侧窄图标导航栏）；
@@ -294,7 +301,7 @@ node --no-warnings bin/ctx.mjs i18n restore
 
 ### 平滑升级到最新版
 - **插件内一键更新（v1.5.4+ 推荐）**：进入 **「插件设置 → 维护与操作」** 点击 **「检查更新」**，发现新版后点击 **「一键更新（SHA-256 校验）」** 即可完成强校验下载、原子目录切换与安全重启引导（如遇网络超时或文件占用自动回滚并可跳转 Release 手动下载）。
-- **Release 包手动覆盖**：也可直接下载新版 `context-cache-v1.7.2-plugin.zip` 并覆盖解压到 `~/.gemini/config/plugins`。你的记忆库、壁纸库、汉化词典、治理偏好与配置快照全部存放在 `%USERPROFILE%\.context-cache`，**升级零数据丢失**。
+- **Release 包手动覆盖**：也可直接下载新版 `context-cache-v1.7.3-plugin.zip` 并覆盖解压到 `~/.gemini/config/plugins`。你的记忆库、壁纸库、汉化词典、治理偏好与配置快照全部存放在 `%USERPROFILE%\.context-cache`，**升级零数据丢失**。
 - **源码用户**：在仓库目录执行 `git pull && npm run deploy`。
 
 ### 完整卸载与无损还原

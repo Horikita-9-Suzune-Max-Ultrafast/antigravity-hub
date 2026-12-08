@@ -13,16 +13,19 @@ import { handleConfigManage } from './handlers/config.mjs';
 import { handleCtxDoctor, handleDoctorAction } from './handlers/doctor.mjs';
 import { handleI18nManage, handleGovernanceManage, handleAppearanceManage } from './handlers/extensions.mjs';
 import { dispatchReviewTool } from './handlers/review.mjs';
-import { APP_RESOURCE_URI, STEPS_RESOURCE_URI, APP_RESOURCE_MIME, TOOL_DEFINITIONS } from './tool-definitions.mjs';
+import { dispatchPromptsTool, handleOpenPrompts } from './handlers/prompts.mjs';
+import {
+  APP_RESOURCE_URI, STEPS_RESOURCE_URI, PROMPTS_RESOURCE_URI, APP_RESOURCE_MIME, TOOL_DEFINITIONS,
+} from './tool-definitions.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
-export { APP_RESOURCE_URI, STEPS_RESOURCE_URI, APP_RESOURCE_MIME, TOOL_DEFINITIONS };
+export { APP_RESOURCE_URI, STEPS_RESOURCE_URI, PROMPTS_RESOURCE_URI, APP_RESOURCE_MIME, TOOL_DEFINITIONS };
 export const SERVER_INFO = {
   name: 'context-cache-server',
-  version: '1.7.2',
+  version: '1.7.3',
 };
 
 const WALLPAPER_MIME_BY_EXT = {
@@ -86,8 +89,21 @@ function readUiHtml(options = {}) {
   return readHtmlCached(resolveUiHtmlPath(options), 'Context Cache');
 }
 
+function resolvePromptsUiHtmlPath(options = {}) {
+  const candidates = [
+    options.promptsUiHtmlPath,
+    process.env.CONTEXT_CACHE_PROMPTS_HTML,
+    path.join(ROOT_DIR, 'dist', 'prompts.html'),
+  ].filter(Boolean);
+  return candidates.find((p) => fs.existsSync(p)) || candidates[candidates.length - 1];
+}
+
 function readStepsUiHtml(options = {}) {
   return readHtmlCached(resolveStepsUiHtmlPath(options), 'Antigravity Steps');
+}
+
+function readPromptsUiHtml(options = {}) {
+  return readHtmlCached(resolvePromptsUiHtmlPath(options), 'Prompt Presets');
 }
 
 function resolveSafeWallpaper(rawId, options = {}) {
@@ -265,8 +281,12 @@ export function createMcpDispatcher(options = {}) {
           return await handleAppearanceManage(args, options);
         case 'app_review_manage':
           return await dispatchReviewTool(args, { ...options, defaultWorkspace });
+        case 'app_prompts_manage':
+          return dispatchPromptsTool(args, options);
         case 'app_open_steps':
           return handleOpenMonitor(args, ctx);
+        case 'app_open_prompts':
+          return handleOpenPrompts(args, ctx);
         default:
           return toolErr(`Unknown tool: ${name}`);
       }
@@ -313,6 +333,13 @@ export function createMcpDispatcher(options = {}) {
             mimeType: APP_RESOURCE_MIME,
             _meta: { ui: { prefersBorder: false } },
           },
+          {
+            uri: PROMPTS_RESOURCE_URI,
+            name: 'Prompt Presets Quick Pane',
+            description: 'Compact auxiliary side-pane prompt presets library for one-click send, attach, or copy.',
+            mimeType: APP_RESOURCE_MIME,
+            _meta: { ui: { prefersBorder: false } },
+          },
         ],
       });
     }
@@ -337,6 +364,18 @@ export function createMcpDispatcher(options = {}) {
               uri: STEPS_RESOURCE_URI,
               mimeType: APP_RESOURCE_MIME,
               text: readStepsUiHtml(options),
+              _meta: { ui: { prefersBorder: false } },
+            },
+          ],
+        });
+      }
+      if (uri === PROMPTS_RESOURCE_URI) {
+        return reply({
+          contents: [
+            {
+              uri: PROMPTS_RESOURCE_URI,
+              mimeType: APP_RESOURCE_MIME,
+              text: readPromptsUiHtml(options),
               _meta: { ui: { prefersBorder: false } },
             },
           ],

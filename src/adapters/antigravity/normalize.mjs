@@ -2,25 +2,39 @@ import { getDataPaths } from '../../core/paths.mjs';
 import { appendJsonl, ensureDataDirs } from '../../core/storage.mjs';
 import { redactObject } from '../../core/redact.mjs';
 
-const KNOWN_KEYS = new Set([
+export const KNOWN_KEYS = new Set([
   'conversationId',
   'conversation_id',
+  'rootConversationId',
+  'root_conversation_id',
+  'parentConversationId',
+  'parent_conversation_id',
   'workspacePaths',
   'workspace_paths',
   'transcriptPath',
   'transcript_path',
   'artifactDirectoryPath',
   'artifact_directory_path',
+  'executionId',
+  'execution_id',
   'modelName',
   'model_name',
   'model',
+  'isBattleMode',
+  'is_battle_mode',
   'lastUserInput',
   'last_user_input',
+  'agentName',
+  'agent_name',
+  'callerContext',
+  'caller_context',
   'hookEventName',
   'hook_event_name',
   'event',
   'cwd',
   'working_directory',
+  'trajectorySource',
+  'trajectory_source',
   'invocationNum',
   'invocation_num',
   'initialNumSteps',
@@ -40,20 +54,47 @@ const KNOWN_KEYS = new Set([
   'step_idx',
   'stepIndex',
   'step_index',
+  'invokedBy',
+  'invoked_by',
 ]);
 
 const SNAKE_COMPAT_KEYS = [
   'conversation_id',
+  'root_conversation_id',
+  'parent_conversation_id',
   'workspace_paths',
   'transcript_path',
   'artifact_directory_path',
+  'execution_id',
   'model_name',
+  'is_battle_mode',
+  'agent_name',
+  'caller_context',
   'hook_event_name',
+  'trajectory_source',
   'invocation_num',
   'continuation_active',
   'termination_reason',
   'working_directory',
+  'invoked_by',
 ];
+
+/**
+ * Returns true if a historical schema-drift entry was solely caused by unknown keys
+ * that have since been adopted into KNOWN_KEYS.
+ */
+export function isDriftEntryResolvedByKnownKeys(entry) {
+  if (!entry || typeof entry !== 'object') return false;
+  const reasons = Array.isArray(entry.reasons) ? entry.reasons : [];
+  if (reasons.length === 0) return false;
+  if (!reasons.every((r) => typeof r === 'string' && r.startsWith('unknown_keys:'))) {
+    return false;
+  }
+  const unknownKeys = Array.isArray(entry.unknownKeys)
+    ? entry.unknownKeys
+    : reasons.flatMap((r) => r.slice('unknown_keys:'.length).split(',').filter(Boolean));
+  return unknownKeys.length > 0 && unknownKeys.every((k) => KNOWN_KEYS.has(k));
+}
 
 /**
  * Normalize Antigravity Hook stdin payload across schema versions (camelCase & snake_case)
@@ -127,6 +168,10 @@ export function normalizeHookPayload(raw, fallbackEvent = '', options = {}) {
   const cwd = String(payload.cwd ?? payload.working_directory ?? workspacePaths[0] ?? '').trim();
   const event = String(payload.hookEventName ?? payload.hook_event_name ?? payload.event ?? fallbackEvent ?? '').trim();
   const conversationId = String(payload.conversationId ?? payload.conversation_id ?? '').trim();
+  const rootConversationId = String(payload.rootConversationId ?? payload.root_conversation_id ?? '').trim();
+  const parentConversationId = String(payload.parentConversationId ?? payload.parent_conversation_id ?? '').trim();
+  const executionId = String(payload.executionId ?? payload.execution_id ?? '').trim();
+  const agentName = String(payload.agentName ?? payload.agent_name ?? '').trim();
   const transcriptPath = String(payload.transcriptPath ?? payload.transcript_path ?? '').trim();
   const artifactDirectoryPath = String(payload.artifactDirectoryPath ?? payload.artifact_directory_path ?? '').trim();
   const modelName = String(payload.modelName ?? payload.model_name ?? payload.model ?? '').trim();
@@ -137,6 +182,10 @@ export function normalizeHookPayload(raw, fallbackEvent = '', options = {}) {
   const normalized = {
     event,
     conversationId,
+    rootConversationId,
+    parentConversationId,
+    executionId,
+    agentName,
     workspacePaths,
     projectDir: cwd || workspacePaths[0] || '',
     transcriptPath,

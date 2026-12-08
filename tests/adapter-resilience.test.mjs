@@ -98,7 +98,8 @@ test('Hook adapter fails open ({}, exit 0) on truncated JSON, normalizes snake_c
     assert.equal(postRes.status, 0);
     const postJson = JSON.parse(postRes.stdout.trim());
     assert.equal(postJson.injectSteps[0].systemMessage.systemMessage, '');
-    assert.match(postJson.injectSteps[0].systemMessage.metadata.user_markdown, /^⚡ /);
+    assert.equal(postJson.injectSteps[0].systemMessage.metadata, undefined);
+    assert.match(postJson.injectSteps[0].systemMessage.renderInfo.markdown, /^⚡ /);
 
     // 4. Stop with continuationActive: true does NOT write checkpoint; continuationActive: false DOES write checkpoint
     const stopSkip = runHook(

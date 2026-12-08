@@ -22,6 +22,7 @@ export function bindGlobalUiEvents({
   monitorVault,
   reviewModule,
   governanceModule,
+  promptsModule,
   appearanceModule,
   i18nModule,
   settingsModule,
@@ -115,6 +116,7 @@ export function bindGlobalUiEvents({
     }
     renderAllSelects();
     if (await reviewModule.handleSelectPick?.(id, val)) return;
+    if (await promptsModule?.handleSelectPick?.(id, val)) return;
     if (await i18nModule.handleSelectPick?.(id, val)) return;
     if (await appearanceModule.handleSelectPick?.(id, val)) return;
   }

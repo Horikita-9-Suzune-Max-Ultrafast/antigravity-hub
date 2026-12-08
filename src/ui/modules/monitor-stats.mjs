@@ -56,7 +56,7 @@ export function createMonitorStatsModule({ state, tr, getUiLang, callAppTool, pe
     renderSelects();
 
     const audit = d.backgroundAudit || null;
-    const nextSig = `${lang}|${cur}|${rate}|${state.statsRange}|${state.statsModelFilter}|${d.updatedAt || ''}|${d.totalRequests ?? 0}|${d.totalTokens ?? 0}|${d.totalCostUsd ?? 0}|${d.cacheHitRate ?? 0}|${d.avgTps ?? 0}|${d.avgTtftMs ?? 0}|${models.length}|${byModel.length}|${audit?.liteRuns ?? 0}|${audit?.heavyRuns ?? 0}|${audit?.totalChars ?? 0}|${audit?.shareOfUncachedInputPct ?? 0}|${audit?.suggestHandoff ? 1 : 0}`;
+    const nextSig = `${lang}|${cur}|${rate}|${state.statsRange}|${state.statsModelFilter}|${d.updatedAt || ''}|${d.totalRequests ?? 0}|${d.totalTokens ?? 0}|${d.totalCostUsd ?? 0}|${d.cacheHitRate ?? 0}|${d.avgTps ?? 0}|${d.avgTtftMs ?? 0}|${models.length}|${byModel.length}|${audit?.liteRuns ?? 0}|${audit?.heavyRuns ?? 0}|${audit?.totalChars ?? 0}|${audit?.shareOfUncachedInputPct ?? 0}|${audit?.suggestHandoff ? 1 : 0}|${audit?.logSilent ? 1 : 0}|${audit?.lastEventAt || ''}`;
     if (nextSig === sig) return;
     sig = nextSig;
 
@@ -124,8 +124,12 @@ export function createMonitorStatsModule({ state, tr, getUiLang, callAppTool, pe
     if (meta) {
       meta.textContent = ts('auditMeta', { cpt: a?.charsPerToken || 3.5 });
     }
+    const lastDate = a?.lastEventAt ? String(a.lastEventAt).slice(0, 10) : '';
     if (!a || totalRuns === 0) {
-      body.innerHTML = `<div class="py-2 text-center text-xs text-muted">${esc(ts('auditEmpty'))}</div>`;
+      const emptyMsg = a?.logSilent
+        ? (lastDate ? ts('auditLogSilentWithLast', { date: lastDate }) : ts('auditLogSilent'))
+        : ts('auditEmpty');
+      body.innerHTML = `<div class="py-2 text-center text-xs text-muted">${esc(emptyMsg)}</div>`;
       if (bar) bar.classList.add('hidden');
       return;
     }
@@ -146,6 +150,10 @@ export function createMonitorStatsModule({ state, tr, getUiLang, callAppTool, pe
           .join('')}</div>`
       : '';
 
+    const silentNote = a.logSilent
+      ? `<div class="pt-1 text-xs text-muted">${esc(lastDate ? ts('auditHistoryNote', { date: lastDate }) : ts('auditLogSilent'))}</div>`
+      : '';
+
     body.innerHTML =
       `<div class="flex flex-wrap items-baseline justify-between gap-2">` +
       `<span class="text-xs text-muted">${esc(ts('auditEstTokens'))}</span>` +
@@ -155,7 +163,8 @@ export function createMonitorStatsModule({ state, tr, getUiLang, callAppTool, pe
       `<div>${esc(ts('auditLiteRow', { runs: a.liteRuns, esc: a.liteEscalations, rate: Number(a.escalationRate || 0).toFixed(1) }))}</div>` +
       `<div class="${a.heavyRuns > 0 ? 'text-fg' : 'text-muted'}">${esc(ts('auditHeavyRow', { runs: a.heavyRuns, avg: formatStatsTokens(a.heavyAvgChars, lang), max: formatStatsTokens(a.heavyMaxChars, lang), fp: Number(a.falsePositiveRate || 0).toFixed(1) }))}</div>` +
       `</div>` +
-      catHtml;
+      catHtml +
+      silentNote;
 
     if (bar && hint) {
       if (a.suggestHandoff) {

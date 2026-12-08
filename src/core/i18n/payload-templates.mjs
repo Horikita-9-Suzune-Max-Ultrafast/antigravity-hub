@@ -913,13 +913,35 @@ export function buildRendererRuntimeSource(bundleSnapshot, bundleFilePath = '', 
       revokeTimers: [null, null],
     };
 
-    function parseOpaqueLum(el) {
-      if (!el || typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') return null;
-      var bg = window.getComputedStyle(el).backgroundColor || '';
-      var m = bg.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/i);
+    function parseCssColorLum(rawColor) {
+      if (!rawColor || typeof rawColor !== 'string') return null;
+      var s = rawColor.trim();
+      if (!s) return null;
+      var hex3 = s.match(/^#([0-9a-f]{3})$/i);
+      if (hex3) {
+        var r3 = parseInt(hex3[1][0] + hex3[1][0], 16);
+        var g3 = parseInt(hex3[1][1] + hex3[1][1], 16);
+        var b3 = parseInt(hex3[1][2] + hex3[1][2], 16);
+        return r3 * 0.299 + g3 * 0.587 + b3 * 0.114;
+      }
+      var hex6 = s.match(/^#([0-9a-f]{6})(?:([0-9a-f]{2}))?$/i);
+      if (hex6) {
+        if (hex6[2] !== undefined && parseInt(hex6[2], 16) <= 12) return null;
+        var r6 = parseInt(hex6[1].slice(0, 2), 16);
+        var g6 = parseInt(hex6[1].slice(2, 4), 16);
+        var b6 = parseInt(hex6[1].slice(4, 6), 16);
+        return r6 * 0.299 + g6 * 0.587 + b6 * 0.114;
+      }
+      var m = s.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/i);
       if (!m) return null;
       if (m[4] !== undefined && Number(m[4]) <= 0.05) return null;
       return Number(m[1]) * 0.299 + Number(m[2]) * 0.587 + Number(m[3]) * 0.114;
+    }
+
+    function parseOpaqueLum(el) {
+      if (!el || typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') return null;
+      var bg = window.getComputedStyle(el).backgroundColor || '';
+      return parseCssColorLum(bg);
     }
 
     function detectDarkTheme() {
@@ -930,6 +952,20 @@ export function buildRendererRuntimeSource(bundleSnapshot, bundleFilePath = '', 
         if (dt === 'light') return false;
         if (root && root.classList && root.classList.contains('dark')) return true;
         if (document.body && document.body.classList && document.body.classList.contains('vscode-dark')) return true;
+        if (root && typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+          var rootStyle = window.getComputedStyle(root);
+          var bgVar = rootStyle && typeof rootStyle.getPropertyValue === 'function'
+            ? String(rootStyle.getPropertyValue('--background') || '').trim()
+            : '';
+          if (bgVar) {
+            var varMatch = bgVar.match(/^var\\((--[^,)]+)(?:,\\s*([^)]+))?\\)$/);
+            if (varMatch && typeof rootStyle.getPropertyValue === 'function') {
+              bgVar = String(rootStyle.getPropertyValue(varMatch[1]) || varMatch[2] || '').trim();
+            }
+            var varLum = parseCssColorLum(bgVar);
+            if (varLum !== null) return varLum < 140;
+          }
+        }
         var candidates = [
           document.body,
           document.getElementById('root'),
@@ -1125,6 +1161,61 @@ export function buildRendererRuntimeSource(bundleSnapshot, bundleFilePath = '', 
       }
     }
 
+    var WCV_HOLE_SEL = '[data-browser-hole]:not([data-browser-hole="false"]):not([data-browser-hole=""])';
+    var LAYER_BLEED_PX = 16;
+
+    function syncWcvHoleMask(layerEl) {
+      try {
+        var layer = layerEl || (typeof document !== 'undefined' ? document.getElementById(LAYER_ID) : null);
+        if (!layer || typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+        var holes = document.querySelectorAll(WCV_HOLE_SEL);
+        if (!holes || holes.length === 0) {
+          if (layer.dataset && layer.dataset.holeSig) {
+            layer.style.removeProperty('clip-path');
+            delete layer.dataset.holeSig;
+          }
+          return;
+        }
+        var rects = [];
+        for (var i = 0; i < holes.length; i++) {
+          var el = holes[i];
+          if (!el || typeof el.getBoundingClientRect !== 'function') continue;
+          var r = el.getBoundingClientRect();
+          if (!r || !(r.width > 2) || !(r.height > 2)) continue;
+          var x1 = Math.max(0, Math.round(r.left + LAYER_BLEED_PX));
+          var y1 = Math.max(0, Math.round(r.top + LAYER_BLEED_PX));
+          var x2 = Math.max(x1, Math.round(r.right + LAYER_BLEED_PX));
+          var y2 = Math.max(y1, Math.round(r.bottom + LAYER_BLEED_PX));
+          if (x2 > x1 && y2 > y1) {
+            rects.push([x1, y1, x2, y2]);
+          }
+        }
+        if (rects.length === 0) {
+          if (layer.dataset && layer.dataset.holeSig) {
+            layer.style.removeProperty('clip-path');
+            delete layer.dataset.holeSig;
+          }
+          return;
+        }
+        var sig = rects.map(function (q) { return q.join(','); }).join(';');
+        if (layer.dataset && layer.dataset.holeSig === sig) return;
+        if (layer.dataset) layer.dataset.holeSig = sig;
+        var pts = ['0px 0px', '100% 0px', '100% 100%', '0px 100%', '0px 0px'];
+        for (var j = 0; j < rects.length; j++) {
+          var b = rects[j];
+          pts.push(
+            b[0] + 'px ' + b[1] + 'px',
+            b[2] + 'px ' + b[1] + 'px',
+            b[2] + 'px ' + b[3] + 'px',
+            b[0] + 'px ' + b[3] + 'px',
+            b[0] + 'px ' + b[1] + 'px',
+            '0px 0px'
+          );
+        }
+        layer.style.setProperty('clip-path', 'polygon(evenodd, ' + pts.join(', ') + ')', 'important');
+      } catch (_) {}
+    }
+
     function ensureLayerAndSlots() {
       var layer = document.getElementById(LAYER_ID);
       if (!layer) {
@@ -1242,6 +1333,7 @@ export function buildRendererRuntimeSource(bundleSnapshot, bundleFilePath = '', 
       var dom = ensureLayerAndSlots();
       var layer = dom.layer;
       var slots = dom.slots;
+      syncWcvHoleMask(layer);
 
       // Outer container receives real-time slider parameters with zero transition lag
       layer.style.setProperty('mix-blend-mode', blendMode, 'important');
@@ -1454,6 +1546,18 @@ export function buildRendererRuntimeSource(bundleSnapshot, bundleFilePath = '', 
       var themeObserver = null;
       var themeDebounceTimer = null;
       var mediaQuery = null;
+      var holeObserver = null;
+      var holeSyncTimer = null;
+      var scheduleHoleSync = function () {
+        if (appearanceDisposed || !st.cfg || st.cfg.enabled !== true) return;
+        if (holeSyncTimer) return;
+        holeSyncTimer = setTimeout(function () {
+          holeSyncTimer = null;
+          if (!appearanceDisposed && st.cfg && st.cfg.enabled === true) {
+            syncWcvHoleMask(null);
+          }
+        }, 80);
+      };
       var onThemeMutation = function () {
         if (appearanceDisposed || !st.cfg || st.cfg.enabled !== true) return;
         if (themeDebounceTimer) clearTimeout(themeDebounceTimer);
@@ -1479,6 +1583,22 @@ export function buildRendererRuntimeSource(bundleSnapshot, bundleFilePath = '', 
           var themeOpts = { attributes: true, attributeFilter: ['class', 'data-theme', 'style'] };
           if (document.documentElement) themeObserver.observe(document.documentElement, themeOpts);
           if (document.body) themeObserver.observe(document.body, themeOpts);
+        } catch (_) {}
+        try {
+          if (document.body) {
+            holeObserver = new MutationObserver(scheduleHoleSync);
+            holeObserver.observe(document.body, {
+              childList: true,
+              subtree: true,
+              attributes: true,
+              attributeFilter: ['data-browser-hole'],
+            });
+          }
+        } catch (_) {}
+      }
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        try {
+          window.addEventListener('resize', scheduleHoleSync);
         } catch (_) {}
       }
       try {
@@ -1575,6 +1695,10 @@ export function buildRendererRuntimeSource(bundleSnapshot, bundleFilePath = '', 
             clearTimeout(themeDebounceTimer);
             themeDebounceTimer = null;
           }
+          if (holeSyncTimer) {
+            clearTimeout(holeSyncTimer);
+            holeSyncTimer = null;
+          }
           if (watchTimer) {
             clearTimeout(watchTimer);
             watchTimer = null;
@@ -1582,6 +1706,13 @@ export function buildRendererRuntimeSource(bundleSnapshot, bundleFilePath = '', 
           if (themeObserver) {
             themeObserver.disconnect();
             themeObserver = null;
+          }
+          if (holeObserver) {
+            holeObserver.disconnect();
+            holeObserver = null;
+          }
+          if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('resize', scheduleHoleSync);
           }
           if (fsWatcher && typeof fsWatcher.close === 'function') {
             fsWatcher.close();
@@ -1928,6 +2059,97 @@ export function buildMainRuntimeSource(bundleSnapshot, bundleFilePath = '') {
           return origBuildFromTemplate(template);
         }
       };
+    }
+
+    if (
+      electron &&
+      electron.Menu &&
+      typeof electron.Menu.setApplicationMenu === 'function' &&
+      typeof electron.MenuItem === 'function'
+    ) {
+      var origSetApplicationMenu = electron.Menu.setApplicationMenu.bind(electron.Menu);
+      var origGetApplicationMenu =
+        typeof electron.Menu.getApplicationMenu === 'function'
+          ? electron.Menu.getApplicationMenu.bind(electron.Menu)
+          : null;
+      var lastRawAppMenu = null;
+
+      var cloneAndLocalizeMenuItem = function (item, bundle) {
+        if (!item || typeof item !== 'object') return item;
+        var opts = {};
+        if (item.id !== undefined && item.id !== '') opts.id = item.id;
+        if (item.type !== undefined) opts.type = item.type;
+        if (typeof item.visible === 'boolean') opts.visible = item.visible;
+        if (item.type === 'separator') {
+          return new electron.MenuItem(opts);
+        }
+        var hasSubmenu = Boolean(item.submenu && Array.isArray(item.submenu.items));
+        if (!hasSubmenu && item.role !== undefined && item.role !== '') {
+          opts.role = item.role;
+        }
+        if (typeof item.label === 'string') {
+          opts.label = translateMenuLabel(item.label, bundle);
+        }
+        if (typeof item.sublabel === 'string') {
+          opts.sublabel = translateMenuLabel(item.sublabel, bundle);
+        }
+        if (typeof item.toolTip === 'string') {
+          opts.toolTip = translateMenuLabel(item.toolTip, bundle);
+        }
+        if (item.accelerator !== undefined && item.accelerator !== '') {
+          opts.accelerator = item.accelerator;
+        }
+        if (item.icon !== undefined) opts.icon = item.icon;
+        if (typeof item.enabled === 'boolean') opts.enabled = item.enabled;
+        if (typeof item.checked === 'boolean') opts.checked = item.checked;
+        if (typeof item.registerAccelerator === 'boolean') {
+          opts.registerAccelerator = item.registerAccelerator;
+        }
+        if (typeof item.acceleratorWorksWhenHidden === 'boolean') {
+          opts.acceleratorWorksWhenHidden = item.acceleratorWorksWhenHidden;
+        }
+        if (typeof item.click === 'function') {
+          opts.click = item.click;
+        }
+        if (hasSubmenu) {
+          opts.submenu = cloneAndLocalizeElectronMenu(item.submenu, bundle);
+        }
+        return new electron.MenuItem(opts);
+      };
+
+      var cloneAndLocalizeElectronMenu = function (menu, bundle) {
+        if (!menu || !Array.isArray(menu.items)) return menu;
+        var nextMenu = new electron.Menu();
+        for (var i = 0; i < menu.items.length; i++) {
+          nextMenu.append(cloneAndLocalizeMenuItem(menu.items[i], bundle));
+        }
+        return nextMenu;
+      };
+
+      electron.Menu.setApplicationMenu = function (menu) {
+        lastRawAppMenu = menu || null;
+        try {
+          if (!menu || !Array.isArray(menu.items)) {
+            return origSetApplicationMenu(menu);
+          }
+          var bundle = getLiveBundle();
+          var cfg = (bundle && bundle.config) || {};
+          if (cfg.translationEnabled === false || cfg.menuLocalizationEnabled === false) {
+            return origSetApplicationMenu(menu);
+          }
+          var localizedMenu = cloneAndLocalizeElectronMenu(menu, bundle);
+          return origSetApplicationMenu(localizedMenu);
+        } catch (_) {
+          return origSetApplicationMenu(menu);
+        }
+      };
+
+      if (origGetApplicationMenu) {
+        electron.Menu.getApplicationMenu = function () {
+          if (lastRawAppMenu) return lastRawAppMenu;
+          return origGetApplicationMenu();
+        };
+      }
     }
   } catch (_) {
     // Fail-open guarantee: never crash Electron main process

@@ -7,7 +7,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
 
-export const MAX_UI_BUNDLE_BYTES = 501_760; // 490 KiB hard gate (v1.6.1+)
+export const MAX_UI_BUNDLE_BYTES = 542_720; // 530 KiB hard gate (v1.7.2+ with Prompt Presets module)
 
 const HTML_INCLUDE_RE = /<!--\s*INCLUDE:([a-zA-Z0-9._/-]+)\s*-->/g;
 
@@ -428,14 +428,31 @@ export async function buildStepsUi(options = {}) {
   });
 }
 
+export async function buildPromptsUi(options = {}) {
+  const uiDir = options.uiDir || path.join(PROJECT_ROOT, 'src', 'ui');
+  return buildUi({
+    ...options,
+    uiDir,
+    entryPoint: options.entryPoint || path.join(uiDir, 'prompts-app.mjs'),
+    htmlPath: options.htmlPath || path.join(uiDir, 'prompts.html'),
+    cssPath: options.cssPath || path.join(uiDir, 'prompts.css'),
+    outPath: options.outPath || path.join(PROJECT_ROOT, 'dist', 'prompts.html'),
+    maxBytes: options.maxBytes ?? 65_536,
+  });
+}
+
 const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 if (isMain) {
   const res = await buildUi();
   const stepsRes = await buildStepsUi();
+  const promptsRes = await buildPromptsUi();
   console.log(
     `Built single-file MCP App UI: ${res.outPath} (${(res.byteSize / 1024).toFixed(1)} KiB; JS ${(res.jsBytes / 1024).toFixed(1)} KiB, CSS ${(res.cssBytes / 1024).toFixed(1)} KiB)`
   );
   console.log(
     `Built standalone Steps UI: ${stepsRes.outPath} (${(stepsRes.byteSize / 1024).toFixed(1)} KiB; JS ${(stepsRes.jsBytes / 1024).toFixed(1)} KiB, CSS ${(stepsRes.cssBytes / 1024).toFixed(1)} KiB)`
+  );
+  console.log(
+    `Built standalone Prompts UI: ${promptsRes.outPath} (${(promptsRes.byteSize / 1024).toFixed(1)} KiB; JS ${(promptsRes.jsBytes / 1024).toFixed(1)} KiB, CSS ${(promptsRes.cssBytes / 1024).toFixed(1)} KiB)`
   );
 }

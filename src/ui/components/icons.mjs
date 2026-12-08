@@ -93,6 +93,7 @@ export const ICON_SPRITE_HTML = `<svg id="agyIconSprite" class="hidden" aria-hid
     <path d="M12 3l8 4v5c0 5-3.5 8.5-8 9-4.5-.5-8-4-8-9V7l8-4z"/>
     <path d="M9 12l2 2 4-4"/>
   </symbol>
+  <symbol id="ico-prompts" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3L5 14h6l-1 7 9-11h-6z"/></symbol>
   <symbol id="ico-appearance" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
     <rect x="3" y="4" width="18" height="16" rx="3"/>
     <circle cx="9" cy="10" r="1.5"/>

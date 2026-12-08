@@ -495,3 +495,123 @@
       </div>
     </div>
   </div>
+
+  <!-- 模态框 14：新建/编辑提示词预设 -->
+  <div id="promptEditModal" class="modal-backdrop" data-open="false">
+    <form id="promptEditForm" class="modal-card wide p-5 space-y-3.5">
+      <div class="flex items-center justify-between gap-2">
+        <span id="promptEditModalTitle" class="text-base font-semibold" data-i18n="prompts.editModal.titleNew">新建提示词预设</span>
+        <button type="button" data-close-modal="promptEditModal" class="agy-btn agy-btn-secondary agy-icon-btn" aria-label="Close"><svg width="14" height="14" class="agy-ico"><use href="#ico-close"/></svg></button>
+      </div>
+      <input id="promptEditId" type="hidden" value="" />
+      <div class="space-y-1">
+        <label for="promptEditTitle" class="text-xs font-medium text-muted" data-i18n="prompts.editModal.nameLabel">标题</label>
+        <input id="promptEditTitle" type="text" required maxlength="80" class="agy-input w-full text-xs" placeholder="例如：最小改动重构" data-i18n-placeholder="prompts.editModal.namePlaceholder" />
+      </div>
+      <div class="grid-2 gap-3">
+        <div class="space-y-1">
+          <label for="promptEditCategory" class="text-xs font-medium text-muted" data-i18n="prompts.editModal.catLabel">分类</label>
+          <input id="promptEditCategory" type="text" list="promptCategoryDatalist" maxlength="24" class="agy-input w-full text-xs" placeholder="常用" />
+          <datalist id="promptCategoryDatalist"></datalist>
+        </div>
+        <div class="space-y-1">
+          <label for="promptEditAction" class="text-xs font-medium text-muted" data-i18n="prompts.editModal.actionLabel">点击默认行为</label>
+          <select id="promptEditAction" class="agy-input w-full text-xs">
+            <option value="inherit" data-i18n="prompts.mode.inherit">跟随全局默认</option>
+            <option value="send" data-i18n="prompts.mode.send">发送</option>
+            <option value="attach" data-i18n="prompts.mode.attach">附着</option>
+            <option value="copy" data-i18n="prompts.mode.copy">复制</option>
+          </select>
+        </div>
+      </div>
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <label for="promptEditContent" class="text-xs font-medium text-muted" data-i18n="prompts.editModal.contentLabel">提示词内容（可选用 {{变量}} 或 {{变量=默认}}）</label>
+          <button id="promptInsertVarBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="prompts.editModal.insertVar">+ 插入变量</button>
+        </div>
+        <textarea id="promptEditContent" required rows="7" maxlength="16000" class="agy-textarea w-full text-xs scroll-thin" placeholder="输入快捷提示词正文..." data-i18n-placeholder="prompts.editModal.contentPlaceholder"></textarea>
+        <div id="promptEditVarsPreview" class="flex flex-wrap items-center gap-1.5 hidden"></div>
+      </div>
+      <label class="flex items-center gap-2 text-xs text-fg cursor-pointer">
+        <input id="promptEditPinned" type="checkbox" />
+        <span data-i18n="prompts.editModal.pinLabel">置顶到列表顶部</span>
+      </label>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" data-close-modal="promptEditModal" class="agy-btn agy-btn-secondary" data-i18n="common.cancel">取消</button>
+        <button type="submit" class="agy-btn agy-btn-primary" data-i18n="common.save">保存</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- 模态框 15：填参执行提示词预设 -->
+  <div id="promptRunModal" class="modal-backdrop" data-open="false">
+    <form id="promptRunForm" class="modal-card wide p-5 space-y-3.5">
+      <div class="flex items-center justify-between gap-2">
+        <span id="promptRunTitle" class="text-base font-semibold truncate"></span>
+        <button type="button" data-close-modal="promptRunModal" class="agy-btn agy-btn-secondary agy-icon-btn" aria-label="Close"><svg width="14" height="14" class="agy-ico"><use href="#ico-close"/></svg></button>
+      </div>
+      <div id="promptRunFields" class="space-y-2.5"></div>
+      <div class="space-y-1">
+        <div class="text-xs text-muted" data-i18n="prompts.runModal.preview">实时预览</div>
+        <pre id="promptRunPreview" class="gov-preview-pre scroll-thin" style="max-height: 160px;"></pre>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <span class="text-xs text-muted" data-i18n="prompts.runModal.hotkey">Ctrl+Enter 执行</span>
+        <div class="flex items-center gap-1.5">
+          <button id="promptRunCopyBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="prompts.mode.copy">复制</button>
+          <button id="promptRunAttachBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="prompts.mode.attach">附着</button>
+          <button id="promptRunSubmitBtn" type="submit" class="agy-btn agy-btn-primary agy-btn-sm text-xs" data-i18n="prompts.mode.send">发送</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <!-- 模态框 16：预设导入/导出 -->
+  <div id="promptIoModal" class="modal-backdrop" data-open="false">
+    <div class="modal-card wide p-5 space-y-3.5">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-base font-semibold" data-i18n="prompts.ioModal.title">导入 / 导出预设</span>
+        <button type="button" data-close-modal="promptIoModal" class="agy-btn agy-btn-secondary agy-icon-btn" aria-label="Close"><svg width="14" height="14" class="agy-ico"><use href="#ico-close"/></svg></button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="promptExportCopyBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="prompts.ioModal.copyJson">复制导出 JSON</button>
+        <button id="promptExportDownloadBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="prompts.ioModal.downloadJson">下载 .json 文件</button>
+        <button id="promptImportFileBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="prompts.ioModal.pickFile">选择 JSON 文件</button>
+        <input id="promptImportFileInput" type="file" accept=".json,application/json" class="hidden" />
+      </div>
+      <textarea id="promptIoTextarea" rows="8" class="agy-textarea w-full mono-num text-xs scroll-thin" placeholder="在此粘贴预设 JSON..." data-i18n-placeholder="prompts.ioModal.placeholder"></textarea>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <button id="promptIoResetStartersBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="prompts.starter.resetBtn">恢复 6 条默认示例</button>
+        <div class="flex items-center gap-2">
+          <button id="promptImportMergeBtn" type="button" class="agy-btn agy-btn-primary agy-btn-sm text-xs" data-i18n="prompts.ioModal.importMerge">合并导入</button>
+          <button id="promptImportReplaceBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="prompts.ioModal.importReplace">覆盖导入</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 模态框 17：AI 生成提示词预设（Prompt-Preset Creator） -->
+  <div id="promptCreatorModal" class="modal-backdrop" data-open="false">
+    <form id="promptCreatorForm" class="modal-card wide p-5 space-y-3.5">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-base font-semibold" data-i18n="prompts.creator.title">AI 生成提示词预设</span>
+        <button type="button" data-close-modal="promptCreatorModal" class="agy-btn agy-btn-secondary agy-icon-btn" aria-label="Close"><svg width="14" height="14" class="agy-ico"><use href="#ico-close"/></svg></button>
+      </div>
+      <p class="text-xs text-muted m-0 leading-relaxed" data-i18n="prompts.creator.desc">将内置「预设生成元提示词」导入对话，结合你的需求打磨高质量提示词并自动写入预设库。</p>
+      <div class="space-y-1">
+        <label for="promptCreatorInput" class="text-xs font-medium text-muted" data-i18n="prompts.creator.reqLabel">描述你想要的预设（可留空，先附着元提示词再去聊天框写需求）</label>
+        <textarea id="promptCreatorInput" rows="4" class="agy-textarea w-full text-xs scroll-thin" placeholder="例如：帮我做一个排查前端白屏的快捷预设，支持填写组件名..." data-i18n-placeholder="prompts.creator.reqPlaceholder"></textarea>
+      </div>
+      <details class="text-xs">
+        <summary class="text-muted cursor-pointer" data-i18n="prompts.creator.previewToggle">查看元提示词预览</summary>
+        <pre id="promptCreatorPreview" class="gov-preview-pre scroll-thin mt-2" style="max-height: 150px;"></pre>
+      </details>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <button id="promptCreatorCopyBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="prompts.creator.copyBtn">复制元提示词</button>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button id="promptCreatorAttachBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="prompts.creator.attachBtn">附着到对话框</button>
+          <button id="promptCreatorSendBtn" type="submit" class="agy-btn agy-btn-primary agy-btn-sm text-xs" data-i18n="prompts.creator.sendBtn">结合发送给 AI</button>
+        </div>
+      </div>
+    </form>
+  </div>

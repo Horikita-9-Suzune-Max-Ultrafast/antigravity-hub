@@ -1,8 +1,10 @@
 import { ACCEPTED_MODULE_INPUTS } from '../core/module-registry.mjs';
 import { APP_REVIEW_TOOL_DEF } from './handlers/review.mjs';
+import { APP_PROMPTS_TOOL_DEF } from './handlers/prompts.mjs';
 
 export const APP_RESOURCE_URI = 'ui://context-cache/dashboard.html';
 export const STEPS_RESOURCE_URI = 'ui://context-cache/steps.html';
+export const PROMPTS_RESOURCE_URI = 'ui://context-cache/prompts.html';
 export const APP_RESOURCE_MIME = 'text/html;profile=mcp-app';
 
 const APP_ONLY_META = { ui: { visibility: ['app'] } };
@@ -280,6 +282,7 @@ export const TOOL_DEFINITIONS = [
     _meta: APP_ONLY_META,
   },
   APP_REVIEW_TOOL_DEF,
+  APP_PROMPTS_TOOL_DEF,
   {
     name: 'app_open_steps',
     title: '步骤清单',
@@ -299,6 +302,27 @@ export const TOOL_DEFINITIONS = [
       'com.google.antigravity/ui': {
         entrypoints: [
           { type: 'aux_pane', title: '步骤清单' },
+        ],
+      },
+    },
+  },
+  {
+    name: 'app_open_prompts',
+    title: '提示词预设',
+    description: 'Standalone pinned Prompt Presets quick-trigger panel for the auxiliary side pane.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: {
+        resourceUri: PROMPTS_RESOURCE_URI,
+        visibility: ['app'],
+      },
+      'com.google.antigravity/ui': {
+        entrypoints: [
+          { type: 'aux_pane', title: '提示词预设' },
         ],
       },
     },

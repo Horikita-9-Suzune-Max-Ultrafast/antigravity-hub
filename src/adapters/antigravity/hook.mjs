@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadConfig } from '../../core/config.mjs';
+import { getGitContext } from '../../core/git-context.mjs';
 import { buildCompactBrief, saveMemory, pruneAutoStopCheckpoints } from '../../core/vault.mjs';
 import {
   recordHookTiming,
@@ -122,8 +123,8 @@ export async function handleHookEvent(rawInput, fallbackEvent = '', options = {}
               {
                 systemMessage: {
                   systemMessage: '',
-                  metadata: {
-                    user_markdown: banner,
+                  renderInfo: {
+                    markdown: banner,
                   },
                 },
               },
@@ -155,8 +156,9 @@ export async function handleHookEvent(rawInput, fallbackEvent = '', options = {}
           ? p.lastUserInput.replace(/<\/?USER_REQUEST>/gi, '').replace(/\s+/g, ' ').trim().slice(0, 72)
           : `会话 ${p.conversationId.slice(0, 8)}`;
 
+        const gitCtx = getGitContext(p.projectDir);
         const stopCheckpointId = p.conversationId
-          ? `mem_stop_${crypto.createHash('sha256').update(String(p.conversationId)).digest('hex').slice(0, 12)}`
+          ? `mem_stop_${crypto.createHash('sha256').update(`${gitCtx.projectId}:${p.conversationId}`).digest('hex').slice(0, 12)}`
           : undefined;
 
         const saved = saveMemory(

@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { PopoutServerManager, timingSafeTokenEqual } from '../src/core/popout-server.mjs';
+import { MAX_UI_BUNDLE_BYTES } from '../src/ui/build-ui.mjs';
 import { getGitContext, clearGitContextCache } from '../src/core/git-context.mjs';
 import { listConversations, clearTranscriptCache } from '../src/core/transcript-parser.mjs';
 import {
@@ -50,15 +51,15 @@ function makeFakeGitRepo(dir) {
   execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
 }
 
-test('Bundle slimming: dist/dashboard.html <= 490 KiB (501,760 B), 0 bytes zod, 0 middle-dots, and valid design tokens', () => {
+test('Bundle slimming: dist/dashboard.html <= 530 KiB (542,720 B), 0 bytes zod, 0 middle-dots, and valid design tokens', () => {
   const htmlPath = path.join(ROOT_DIR, 'dist', 'dashboard.html');
   assert.ok(fs.existsSync(htmlPath), 'dist/dashboard.html must exist (run npm run build:ui)');
   const html = fs.readFileSync(htmlPath, 'utf8');
   const bytes = Buffer.byteLength(html, 'utf8');
 
   assert.ok(
-    bytes <= 501_760,
-    `Expected dist/dashboard.html to be <= 501,760 B (490 KiB), got ${bytes} B (${(bytes / 1024).toFixed(1)} KiB)`
+    bytes <= MAX_UI_BUNDLE_BYTES,
+    `Expected dist/dashboard.html to be <= ${MAX_UI_BUNDLE_BYTES} B (${(MAX_UI_BUNDLE_BYTES / 1024).toFixed(0)} KiB), got ${bytes} B (${(bytes / 1024).toFixed(1)} KiB)`
   );
 
   // Zero zod residue in built bundle (SEP-1865 lightweight client replaces @modelcontextprotocol/ext-apps)

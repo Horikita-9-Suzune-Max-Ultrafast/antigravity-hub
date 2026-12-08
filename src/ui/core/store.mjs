@@ -4,7 +4,7 @@
 
 import { CONSOLE_MODULES, DEFAULT_MODULE_STATES } from '../../core/module-registry.mjs';
 
-export const APP_VERSION = '1.7.2';
+export const APP_VERSION = '1.7.3';
 export const CALLS_INITIAL_RENDER_LIMIT = 120;
 export const MINI_BAR_DEFAULT_ORDER = ['context', 'cache', 'kv', 'tps', 'model'];
 export const SHARED_WIDTH_PRESETS = [380, 460, 640];

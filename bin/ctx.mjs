@@ -24,6 +24,12 @@ import {
   pickNextWallpaper,
 } from '../src/core/appearance/index.mjs';
 import { handleReviewAction } from '../src/core/review/index.mjs';
+import {
+  listPromptsState,
+  upsertPrompt,
+  importPromptsBundle,
+  exportPromptsBundle,
+} from '../src/core/prompts/index.mjs';
 
 const MAX_REVIEW_STDIN_BYTES = 2 * 1024 * 1024; // 2 MiB
 
@@ -412,6 +418,61 @@ async function main() {
       console.error('Usage: ctx review <scan|gates|save|list> [--scope ...] [--run <gateId>] [--stdin|--file <path>] [--history] [--project <dir>] [--json]');
       process.exit(1);
     }
+    case 'prompts': {
+      const sub = rest[0] || 'list';
+      if (sub === 'list') {
+        const res = listPromptsState(opts);
+        const lines = res.presets.length
+          ? res.presets.map((p) => `- [${p.category}] ${p.pinned ? '* ' : ''}${p.title} (${p.id}, action=${p.action}, used=${p.useCount})`)
+          : ['No prompt presets found.'];
+        print(res, lines.join('\n'));
+        break;
+      }
+      if (sub === 'export') {
+        const bundle = exportPromptsBundle(opts);
+        print(bundle, JSON.stringify(bundle, null, 2));
+        break;
+      }
+      if (sub === 'add' || sub === 'import') {
+        try {
+          let raw = '';
+          if (flags.file && typeof flags.file === 'string') {
+            raw = fs.readFileSync(flags.file, 'utf8');
+          } else if (flags.stdin || (!flags.title && !flags.content && !process.stdin.isTTY)) {
+            raw = await readStdinUtf8(MAX_REVIEW_STDIN_BYTES);
+          }
+          if (raw.trim()) {
+            const mode = flags.replace ? 'replace' : 'merge';
+            const res = importPromptsBundle(raw, mode, opts);
+            print(
+              res,
+              `Saved prompt presets: added=${res.importResult.added}, skipped=${res.importResult.skipped}, total=${res.totalCount}`
+            );
+            break;
+          }
+          if (flags.title && flags.content) {
+            const res = upsertPrompt(
+              {
+                title: String(flags.title),
+                content: String(flags.content),
+                category: typeof flags.category === 'string' ? flags.category : undefined,
+                action: typeof flags.action === 'string' ? flags.action : 'inherit',
+                pinned: Boolean(flags.pinned),
+              },
+              opts
+            );
+            print(res, `Saved prompt preset "${res.saved.title}" (id=${res.saved.id}, total=${res.totalCount})`);
+            break;
+          }
+          throw new Error('Provide --stdin, --file <path>, or --title <text> --content <text>');
+        } catch (err) {
+          console.error(`Failed to save prompt preset: ${err?.message || err}`);
+          process.exit(1);
+        }
+      }
+      console.error('Usage: ctx prompts <list|add|export> [--stdin|--file <path>|--title <text> --content <text>] [--category <cat>] [--action send|attach|copy|inherit] [--pinned] [--json]');
+      process.exit(1);
+    }
     default: {
       console.log(`Antigravity Hub CLI
 Commands:
@@ -422,6 +483,7 @@ Commands:
   modules   <status|enable <id>|disable <id>> [--accept-risk] [--json]
   doctor    [--repair] [--resync-telemetry] [--json]
   export    [--json]
+  prompts   <list|add|export> [--stdin|--file <path>|--title <text> --content <text>] [--json]
   review    <scan|gates|save|list> [--scope ...] [--base <ref>] [--run <id>] [--stdin|--file <path>] [--history] [--project <dir>] [--json]
   gov       <status|lint|snapshots|rollback [snapshotId]> [--project <dir>] [--json]
   wallpaper <status|off|next> [--json]

@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getDataPaths, getPluginDeployDir, formatDisplayPath } from './paths.mjs';
-import { ensureDataDirs, readJsonSafe, readJsonlSafe, scanAllMemoryFiles, atomicWriteJson } from './storage.mjs';
+import { ensureDataDirs, readJsonSafe, readJsonlSafe, scanAllMemoryFiles, atomicWriteJson, atomicWriteFile } from './storage.mjs';
 import { rebuildIndex, withIndexDb } from './index-db.mjs';
 import { redactObject } from './redact.mjs';
+import { isDriftEntryResolvedByKnownKeys } from '../adapters/antigravity/normalize.mjs';
 
 /**
  * Run comprehensive health & anti-fragile update diagnostics.
@@ -15,6 +16,16 @@ export function runDoctor(options = {}) {
 
   // 1. Truth sources
   const truthMemories = scanAllMemoryFiles(options);
+  const memoryIdCounts = new Map();
+  for (const m of truthMemories) {
+    if (m && m.id) {
+      memoryIdCounts.set(m.id, (memoryIdCounts.get(m.id) || 0) + 1);
+    }
+  }
+  const truthUniqueMemories = memoryIdCounts.size;
+  const duplicateMemoryIds = [...memoryIdCounts.entries()]
+    .filter(([, count]) => count > 1)
+    .map(([id]) => id);
   const truthCalls = readJsonlSafe(paths.callsLogFile);
   const truthRawCallLines = truthCalls.length;
   const uniqueCallUids = new Set();
@@ -37,11 +48,13 @@ export function runDoctor(options = {}) {
       });
       dbMemories = stats.m;
       dbCalls = stats.c;
-      if (stats.m !== truthMemories.length || stats.fts !== stats.m) {
+      if (stats.m !== truthUniqueMemories || stats.fts !== stats.m) {
         dbOk = false;
-        issues.push(`SQLite 索引与真相源不一致（DB=${stats.m}, FTS=${stats.fts}, Truth=${truthMemories.length}）`);
+        issues.push(`SQLite 索引与真相源不一致（DB=${stats.m}, FTS=${stats.fts}, Truth=${truthUniqueMemories}）`);
+      } else if (duplicateMemoryIds.length > 0) {
+        issues.push(`检测到 ${duplicateMemoryIds.length} 个跨目录重复记忆 ID（文件数 ${truthMemories.length}，唯一 ID ${truthUniqueMemories}，SQLite 已去重索引：${duplicateMemoryIds.slice(0, 3).join(', ')}）`);
       }
-    } else if (truthMemories.length > 0 || truthCalls.length > 0) {
+    } else if (truthUniqueMemories > 0 || truthCalls.length > 0) {
       dbOk = false;
       issues.push('SQLite 索引缺失但存在真相源文件，需重建索引');
     }
@@ -110,7 +123,7 @@ export function runDoctor(options = {}) {
   return {
     healthy,
     status: healthy ? 'healthy' : 'attention',
-    version: deployManifest?.version || '1.6.1',
+    version: deployManifest?.version || '1.7.3',
     dataDir: formatDisplayPath(paths.dataDir),
     pluginDir: formatDisplayPath(pluginDir),
     drift: {
@@ -126,7 +139,9 @@ export function runDoctor(options = {}) {
     },
     index: {
       ok: dbOk,
-      truthMemories: truthMemories.length,
+      truthMemories: truthUniqueMemories,
+      truthRawMemoryFiles: truthMemories.length,
+      duplicateMemoryIds,
       dbMemories,
       truthCalls: truthRawCallLines,
       truthUniqueCalls,
@@ -166,17 +181,21 @@ export function exportBackup(options = {}) {
   const memories = scanAllMemoryFiles(options).map((m) => redactObject(m));
   const calls = readJsonlSafe(paths.callsLogFile).map((c) => redactObject(c));
   const config = redactObject(readJsonSafe(paths.configFile, {}));
+  const rawPrompts = readJsonSafe(paths.promptsFile, null);
+  const prompts = rawPrompts ? redactObject(rawPrompts) : null;
 
   const payload = {
     exportedAt: new Date().toISOString(),
-    version: '1.7.2',
+    version: '1.7.3',
     counts: {
       memories: memories.length,
       calls: calls.length,
+      prompts: Array.isArray(prompts?.presets) ? prompts.presets.length : 0,
     },
     config,
     memories,
     calls,
+    ...(prompts ? { prompts } : {}),
   };
 
   atomicWriteJson(outFile, payload);
@@ -188,8 +207,29 @@ export function exportBackup(options = {}) {
 }
 
 /**
+ * Remove historical drift log lines whose unknown keys are now officially supported in KNOWN_KEYS.
+ */
+export function pruneResolvedDriftEntries(options = {}) {
+  const paths = ensureDataDirs(options);
+  if (!fs.existsSync(paths.driftLogFile)) {
+    return { removed: 0, remaining: 0 };
+  }
+  const entries = readJsonlSafe(paths.driftLogFile);
+  if (entries.length === 0) {
+    return { removed: 0, remaining: 0 };
+  }
+  const kept = entries.filter((entry) => !isDriftEntryResolvedByKnownKeys(entry));
+  const removed = entries.length - kept.length;
+  if (removed > 0) {
+    const content = kept.length > 0 ? `${kept.map((item) => JSON.stringify(item)).join('\n')}\n` : '';
+    atomicWriteFile(paths.driftLogFile, content);
+  }
+  return { removed, remaining: kept.length };
+}
+
+/**
  * Self-healing repair: optionally resync historical telemetry, rebuild SQLite WAL+FTS5 index
- * from truth sources & reset circuit breaker.
+ * from truth sources, prune resolved contract drift entries & reset circuit breaker.
  */
 export async function repairLocalState(options = {}) {
   let telemetryResync = null;
@@ -200,12 +240,14 @@ export async function repairLocalState(options = {}) {
     }
   }
   const rebuild = telemetryResync?.rebuild || rebuildIndex(options);
+  const driftPruned = pruneResolvedDriftEntries(options);
   const circuit = resetCircuitBreaker(options);
   const report = runDoctor(options);
   return {
     repaired: true,
     ...(telemetryResync ? { telemetryResync } : {}),
     rebuild,
+    driftPruned,
     circuit,
     report,
   };

@@ -1,0 +1,64 @@
+      <!-- ==================== 模块 4：提示词预设 ==================== -->
+      <div id="module-prompts" class="console-module hidden">
+        <header class="agy-header space-y-2.5">
+          <div class="header-top flex-wrap gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-sm font-semibold text-fg truncate" data-i18n="prompts.title">提示词预设</span>
+              <span id="promptsCountPill" class="agy-pill mono-num shrink-0">0</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="promptsCreatorBtn" type="button" class="agy-btn agy-btn-primary agy-btn-sm text-xs shrink-0" data-i18n="prompts.action.aiCreate">AI 生成</button>
+              <button id="promptsAddBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs shrink-0" data-i18n="prompts.action.new">新建预设</button>
+              <button id="promptsIoBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs shrink-0" data-i18n="prompts.action.io">导入/导出</button>
+              <button id="promptsRefreshBtn" type="button" title="刷新预设列表" data-i18n-title="prompts.action.refresh" class="agy-btn agy-btn-secondary agy-icon-btn shrink-0">
+                <svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-refresh"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-xs text-muted shrink-0" data-i18n="prompts.defaultActionLabel">默认点击</span>
+              <div id="promptsDefaultActionSeg" class="prompts-seg" role="radiogroup">
+                <button type="button" class="prompts-seg-btn" data-def-action="send" data-active="true" data-i18n="prompts.mode.send">发送</button>
+                <button type="button" class="prompts-seg-btn" data-def-action="attach" data-active="false" data-i18n="prompts.mode.attach">附着</button>
+                <button type="button" class="prompts-seg-btn" data-def-action="copy" data-active="false" data-i18n="prompts.mode.copy">复制</button>
+              </div>
+            </div>
+            <span id="promptsCapabilityHint" class="text-xs text-muted truncate"></span>
+          </div>
+        </header>
+
+        <main class="agy-main space-y-4">
+          <section class="agy-group p-4 space-y-3 panel-enter">
+            <div class="flex items-center gap-2">
+              <input id="promptsSearchInput" type="search" class="agy-input text-xs flex-1 min-w-0" placeholder="搜索预设标题、正文或分类..." data-i18n-placeholder="prompts.searchPlaceholder" />
+              <div class="agy-select-wrap shrink-0" id="promptsSortSelectHost"></div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div id="promptsCatChips" class="flex flex-wrap items-center gap-1.5 min-w-0 flex-1"></div>
+              <button id="promptsAddCatBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs shrink-0" data-i18n="prompts.action.addCat">+ 分类</button>
+            </div>
+            <form id="promptsAddCatForm" class="hidden flex items-center gap-1.5">
+              <input id="promptsAddCatInput" type="text" maxlength="24" class="agy-input text-xs flex-1 min-w-0" placeholder="输入新分类名称（回车添加）" data-i18n-placeholder="prompts.prompt.newCat" />
+              <button type="submit" class="agy-btn agy-btn-primary agy-btn-sm text-xs shrink-0" data-i18n="common.save">保存</button>
+              <button id="promptsAddCatCancelBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs shrink-0" data-i18n="common.cancel">取消</button>
+            </form>
+            <div id="promptsStarterBar" class="hidden agy-subtle px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span id="promptsStarterText" class="text-muted"></span>
+              <button id="promptsClearStartersBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs shrink-0" data-i18n="prompts.starter.clearBtn">清空示例</button>
+            </div>
+          </section>
+
+          <section id="promptsListWrap" class="space-y-2.5 panel-enter"></section>
+
+          <section id="promptsEmptyState" class="hidden agy-group p-6 text-center space-y-2.5 panel-enter">
+            <div id="promptsEmptyTitle" class="text-sm font-semibold text-fg" data-i18n="prompts.empty.title">暂无匹配的提示词预设</div>
+            <p id="promptsEmptyDesc" class="text-xs text-muted m-0" data-i18n="prompts.empty.desc">点击右上角新建一条常用提示词，或恢复默认示例快速上手。</p>
+            <div class="flex flex-wrap items-center gap-2 pt-1" style="justify-content:center">
+              <button id="promptsClearFilterBtn" type="button" class="hidden agy-btn agy-btn-primary agy-btn-sm text-xs" data-i18n="prompts.action.clearFilter">清除筛选</button>
+              <button id="promptsEmptyNewBtn" type="button" class="agy-btn agy-btn-primary agy-btn-sm text-xs" data-i18n="prompts.action.new">新建预设</button>
+              <button id="promptsResetStartersBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="prompts.starter.resetBtn">恢复 6 条默认示例</button>
+            </div>
+          </section>
+        </main>
+      </div>

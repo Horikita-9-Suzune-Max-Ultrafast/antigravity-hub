@@ -42,6 +42,17 @@ export const MODULE_REGISTRY = Object.freeze([
     subTabs: Object.freeze(['overview', 'assets', 'profiles']),
   }),
   Object.freeze({
+    id: 'prompts',
+    tier: 'optional',
+    locked: false,
+    defaultEnabled: true,
+    iconId: 'ico-prompts',
+    navLabelKey: 'nav.prompts',
+    navTitleKey: 'nav.promptsTitle',
+    descKey: 'settings.modules.promptsDesc',
+    subTabs: Object.freeze([]),
+  }),
+  Object.freeze({
     id: 'clientMods',
     tier: 'high_risk',
     locked: false,

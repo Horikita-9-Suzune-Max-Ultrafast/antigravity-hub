@@ -8,7 +8,7 @@
             <button id="exitSettingsBtn" type="button" class="agy-btn agy-btn-secondary" style="height: 30px; padding: 0 10px;" data-i18n="settings.back">← 返回</button>
             <span class="text-base font-semibold" data-i18n="settings.title">插件设置</span>
           </div>
-          <span id="settingsVersionLabel" class="agy-pill mono-num text-xs">Antigravity Hub v1.7.2</span>
+          <span id="settingsVersionLabel" class="agy-pill mono-num text-xs">Antigravity Hub v1.7.3</span>
         </div>
 
         <!-- 1. 模块管理（可插拔启停，免重启生效） -->
@@ -49,6 +49,18 @@
                 <div class="text-xs text-muted mt-0.5" data-i18n="settings.modules.governanceDesc">4 支柱离线健康体检、插件/MCP 与 P1–P4 生效栈管理、场景预设与快照回滚</div>
               </div>
               <button id="settingsModGovernanceSwitch" type="button" class="agy-switch shrink-0" data-module-toggle="governance" data-on="true">
+                <span class="agy-switch-thumb"></span>
+              </button>
+            </div>
+
+            <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <div class="text-sm font-medium flex items-center gap-2 flex-wrap">
+                  <span data-i18n="nav.promptsTitle">提示词预设</span>
+                </div>
+                <div class="text-xs text-muted mt-0.5" data-i18n="settings.modules.promptsDesc">全局快捷提示词库、分类与置顶管理、手动变量轻填参及导入导出</div>
+              </div>
+              <button id="settingsModPromptsSwitch" type="button" class="agy-switch shrink-0" data-module-toggle="prompts" data-on="true">
                 <span class="agy-switch-thumb"></span>
               </button>
             </div>

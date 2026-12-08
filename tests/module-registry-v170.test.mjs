@@ -44,10 +44,11 @@ function createFakeClientInstall(root) {
   return { installDir, dataDir, asarPath };
 }
 
-test('MODULE_REGISTRY defines 3 zero-tamper core modules + 1 optional clientMods with legacy aliases', () => {
-  assert.deepEqual(CONSOLE_MODULES, ['monitor', 'review', 'governance', 'clientMods']);
-  assert.deepEqual(OPTIONAL_MODULE_IDS, ['review', 'governance', 'clientMods']);
+test('MODULE_REGISTRY defines 4 zero-tamper core modules + 1 optional clientMods with legacy aliases', () => {
+  assert.deepEqual(CONSOLE_MODULES, ['monitor', 'review', 'governance', 'prompts', 'clientMods']);
+  assert.deepEqual(OPTIONAL_MODULE_IDS, ['review', 'governance', 'prompts', 'clientMods']);
   assert.equal(MODULE_REGISTRY.find((m) => m.id === 'monitor')?.locked, true);
+  assert.equal(MODULE_REGISTRY.find((m) => m.id === 'prompts')?.defaultEnabled, true);
   assert.equal(MODULE_REGISTRY.find((m) => m.id === 'clientMods')?.defaultEnabled, false);
 
   assert.deepEqual(resolveModuleTarget('i18n', 'dict'), {
@@ -64,8 +65,9 @@ test('MODULE_REGISTRY defines 3 zero-tamper core modules + 1 optional clientMods
   });
   assert.equal(resolveModuleTarget('unknown-mod').module, 'monitor');
 
-  assert.deepEqual(getEnabledModules(DEFAULT_CONFIG), ['monitor', 'review', 'governance']);
+  assert.deepEqual(getEnabledModules(DEFAULT_CONFIG), ['monitor', 'review', 'governance', 'prompts']);
   assert.equal(isModuleEnabled(DEFAULT_CONFIG, 'clientMods'), false);
+  assert.equal(isModuleEnabled(DEFAULT_CONFIG, 'prompts'), true);
   assert.equal(isModuleEnabled(DEFAULT_CONFIG, 'monitor'), true);
 });
 
@@ -76,6 +78,7 @@ test('config v2 -> v3 migration preserves legacy i18n/appearance opt-in and stri
   assert.deepEqual(DEFAULT_CONFIG.modules, {
     review: true,
     governance: true,
+    prompts: true,
     clientMods: false,
   });
 
@@ -241,6 +244,8 @@ test('HTML partial resolver guards traversal and built dashboard meets v1.7.0 mo
   );
 
   const html = fs.readFileSync(path.join(PROJECT_ROOT, 'dist/dashboard.html'), 'utf8');
+  assert.ok(html.includes('id="module-prompts"'), 'Prompt Presets module must be present');
+  assert.ok(html.includes('id="settingsModPromptsSwitch"'), 'Settings toggle for Prompt Presets must be present');
   assert.ok(html.includes('id="module-clientMods"'), 'Unified clientMods module must be present');
   assert.ok(html.includes('id="settingsModulesSection"'), 'Settings Module Manager section must be present');
   assert.ok(html.includes('id="gov-panel-assets"'), 'Merged Governance Assets tab panel must be present');

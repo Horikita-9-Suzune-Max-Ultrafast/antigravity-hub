@@ -273,18 +273,18 @@ export function syncAuditMonitorLog(options = {}) {
   const logPath = getAntigravityLogPath(options);
   try {
     if (!fs.existsSync(logPath)) {
-      return { available: false, logPath, syncedNew: 0 };
+      return { available: false, logPath, syncedNew: 0, logSize: 0, logMtimeMs: 0 };
     }
     const stat = fs.statSync(logPath);
     if (!stat.isFile() || stat.size === 0) {
-      return { available: true, logPath, syncedNew: 0 };
+      return { available: true, logPath, syncedNew: 0, logSize: 0, logMtimeMs: Math.trunc(stat.mtimeMs || 0) };
     }
 
     const paths = ensureDataDirs(options);
     const memoKey = `${paths.dataDir}|${logPath}`;
     const statSig = `${stat.size}:${Math.trunc(stat.mtimeMs)}`;
     if (!options.force && AUDIT_SYNC_MEMO.get(memoKey) === statSig && fs.existsSync(paths.auditCursorFile)) {
-      return { available: true, logPath, syncedNew: 0 };
+      return { available: true, logPath, syncedNew: 0, logSize: stat.size, logMtimeMs: Math.trunc(stat.mtimeMs || 0) };
     }
     ensureIndexReady(options);
 
@@ -301,7 +301,7 @@ export function syncAuditMonitorLog(options = {}) {
     let pendingState = sameFile ? prevCursor?.pending : null;
     if (startOffset >= stat.size) {
       AUDIT_SYNC_MEMO.set(memoKey, statSig);
-      return { available: true, logPath, syncedNew: 0 };
+      return { available: true, logPath, syncedNew: 0, logSize: stat.size, logMtimeMs: Math.trunc(stat.mtimeMs || 0) };
     }
 
     const maxReadBytes = Number(options.maxReadBytes) > 0 ? Number(options.maxReadBytes) : MAX_SYNC_READ_BYTES;
@@ -357,7 +357,7 @@ export function syncAuditMonitorLog(options = {}) {
     }
 
     if (nextOffset === startOffset && allEvents.length === 0) {
-      return { available: true, logPath, syncedNew: 0 };
+      return { available: true, logPath, syncedNew: 0, logSize: stat.size, logMtimeMs: Math.trunc(stat.mtimeMs || 0) };
     }
 
     if (allEvents.length > 0) {
@@ -389,7 +389,7 @@ export function syncAuditMonitorLog(options = {}) {
         updatedAt: new Date().toISOString(),
       });
       AUDIT_SYNC_MEMO.set(memoKey, statSig);
-      return { available: true, logPath, syncedNew: inserted.length };
+      return { available: true, logPath, syncedNew: inserted.length, logSize: stat.size, logMtimeMs: Math.trunc(stat.mtimeMs || 0) };
     }
 
     atomicWriteJson(paths.auditCursorFile, {
@@ -400,9 +400,9 @@ export function syncAuditMonitorLog(options = {}) {
       updatedAt: new Date().toISOString(),
     });
     AUDIT_SYNC_MEMO.set(memoKey, statSig);
-    return { available: true, logPath, syncedNew: 0 };
+    return { available: true, logPath, syncedNew: 0, logSize: stat.size, logMtimeMs: Math.trunc(stat.mtimeMs || 0) };
   } catch {
-    return { available: false, logPath, syncedNew: 0 };
+    return { available: false, logPath, syncedNew: 0, logSize: 0, logMtimeMs: 0 };
   }
 }
 
@@ -484,10 +484,26 @@ export function queryAuditStats(sinceMs = 0, foregroundInputTokens = 0, options 
 
       const byCategory = catRows.map((r) => ({ category: r.category || 'other', count: Number(r.cnt) || 0 }));
 
+      const latestRow = prepareCached(
+        db,
+        'SELECT MAX(ts_ms) AS max_ts FROM audit_events'
+      ).get();
+      const lastEventTsMs = Number(latestRow?.max_ts) || 0;
+      const lastEventAt = lastEventTsMs > 0 ? new Date(lastEventTsMs).toISOString() : null;
+      const silentGapMs = 24 * 3_600_000;
+      const logSilent = Boolean(
+        sync.available &&
+        (sync.syncedNew || 0) === 0 &&
+        (sync.logSize || 0) >= 10_240 &&
+        (lastEventTsMs === 0 || (sync.logMtimeMs || 0) - lastEventTsMs > silentGapMs)
+      );
+
       const suggestHandoff = heavyMaxChars >= 150_000 || recentHeavy10m >= 2;
 
       return {
         available: sync.available || totalRows > 0,
+        logSilent,
+        lastEventAt,
         charsPerToken: options.charsPerToken || DEFAULT_CHARS_PER_TOKEN,
         liteRuns,
         liteEscalations,
@@ -513,6 +529,8 @@ export function queryAuditStats(sinceMs = 0, foregroundInputTokens = 0, options 
   } catch {
     return {
       available: false,
+      logSilent: false,
+      lastEventAt: null,
       charsPerToken: DEFAULT_CHARS_PER_TOKEN,
       liteRuns: 0,
       liteEscalations: 0,

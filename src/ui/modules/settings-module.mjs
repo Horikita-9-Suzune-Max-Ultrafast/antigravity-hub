@@ -420,6 +420,10 @@ export function createSettingsModule({
     const govSw = document.getElementById('settingsModGovernanceSwitch');
     if (govSw) govSw.dataset.on = String(govOn);
 
+    const promptsOn = isModuleEnabled(cfg, 'prompts');
+    const promptsSw = document.getElementById('settingsModPromptsSwitch');
+    if (promptsSw) promptsSw.dataset.on = String(promptsOn);
+
     const clientModsOn = isModuleEnabled(cfg, 'clientMods');
     const cmSw = document.getElementById('settingsModClientModsSwitch');
     if (cmSw) cmSw.dataset.on = String(clientModsOn);
@@ -875,33 +879,24 @@ export function createSettingsModule({
         });
     });
 
-    document.getElementById('settingsModReviewSwitch')?.addEventListener('click', () => {
-      const next = !isModuleEnabled(state.config, 'review');
-      void persistConfigPatch({ modules: { review: next } })
-        .then(() => {
-          onModulesChanged?.();
-          renderSettings();
-          showToast(tr(next ? 'toast.moduleEnabled' : 'toast.moduleDisabled', { name: tr('nav.reviewTitle') }));
-        })
-        .catch((err) => {
-          renderSettings();
-          showToast(tr('toast.syncFailed', { error: err?.message || String(err) }), 'error');
-        });
-    });
-
-    document.getElementById('settingsModGovernanceSwitch')?.addEventListener('click', () => {
-      const next = !isModuleEnabled(state.config, 'governance');
-      void persistConfigPatch({ modules: { governance: next } })
-        .then(() => {
-          onModulesChanged?.();
-          renderSettings();
-          showToast(tr(next ? 'toast.moduleEnabled' : 'toast.moduleDisabled', { name: tr('nav.governanceTitle') }));
-        })
-        .catch((err) => {
-          renderSettings();
-          showToast(tr('toast.syncFailed', { error: err?.message || String(err) }), 'error');
-        });
-    });
+    const bindSimpleModuleSwitch = (elId, modKey, titleKey) => {
+      document.getElementById(elId)?.addEventListener('click', () => {
+        const next = !isModuleEnabled(state.config, modKey);
+        void persistConfigPatch({ modules: { [modKey]: next } })
+          .then(() => {
+            onModulesChanged?.();
+            renderSettings();
+            showToast(tr(next ? 'toast.moduleEnabled' : 'toast.moduleDisabled', { name: tr(titleKey) }));
+          })
+          .catch((err) => {
+            renderSettings();
+            showToast(tr('toast.syncFailed', { error: err?.message || String(err) }), 'error');
+          });
+      });
+    };
+    bindSimpleModuleSwitch('settingsModReviewSwitch', 'review', 'nav.reviewTitle');
+    bindSimpleModuleSwitch('settingsModGovernanceSwitch', 'governance', 'nav.governanceTitle');
+    bindSimpleModuleSwitch('settingsModPromptsSwitch', 'prompts', 'nav.promptsTitle');
 
     document.getElementById('settingsModClientModsSwitch')?.addEventListener('click', () => {
       const currentlyOn = isModuleEnabled(state.config, 'clientMods');
