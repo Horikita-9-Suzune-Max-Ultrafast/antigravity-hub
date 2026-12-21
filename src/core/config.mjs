@@ -13,7 +13,7 @@ import {
 export const VALID_POLL_INTERVALS = [3, 5, 10, 30, 60, 0];
 export const VALID_UI_LANGUAGES = ['zh-CN', 'en'];
 export const VALID_CURRENCIES = ['CNY', 'USD'];
-export const VALID_MINI_BAR_MODULES = ['context', 'cache', 'kv', 'tps', 'model'];
+export const VALID_MINI_BAR_MODULES = ['context', 'cache', 'elapsed', 'kv', 'tps', 'model'];
 export const VALID_MINI_BAR_PRESETS = ['full', 'wide', 'standard', 'compact', 'minimal', 'custom'];
 export const VALID_CONSOLE_MODULES = [...CONSOLE_MODULES];
 export const VALID_WINDOW_MODES = ['console', 'minibar', 'orb'];
@@ -64,7 +64,13 @@ export const DEFAULT_CONFIG = {
     ttlMinutes: 15,
   },
   uiBanner: {
-    enabled: true,
+    enabled: false,
+  },
+  hooks: {
+    sessionStartBrief: false,
+    postInvocationBanner: false,
+    stopAutoSnapshot: false,
+    timingHooks: false,
   },
   console: {
     defaultModule: 'monitor', // 'monitor' | 'review' | 'governance' | 'clientMods'
@@ -87,7 +93,7 @@ export const DEFAULT_CONFIG = {
       customSelectors: [],
     },
   },
-  sessionStartBudgetTokens: 450,
+  sessionStartBudgetTokens: 0,
   alerts: {
     contextWarningPct: 75,
     cacheDropThresholdPct: 50,
@@ -98,6 +104,8 @@ export const DEFAULT_CONFIG = {
     mcpServerWarnTokens: 15000,
   },
   modelLimits: {
+    'gemini-4-helium': 512000,
+    'gemini-helium': 512000,
     'gemini-4-hydrogen': 512000,
     'gemini-4-neon': 512000,
     'gemini-4-carbon': 512000,
@@ -117,8 +125,10 @@ export const DEFAULT_CONFIG = {
     o4: 200000,
     default: 200000,
   },
-  // USD per 1,000,000 tokens
+  // USD per 1,000,000 tokens (null = unverified / unconfigured, never fabricated)
   pricing: {
+    'gemini-4-helium': null,
+    'gemini-helium': null,
     'gemini-4-hydrogen': { input: 2.5, cacheRead: 0.25, output: 15.0 },
     'gemini-4-neon': { input: 2.5, cacheRead: 0.25, output: 15.0 },
     'gemini-4-carbon': { input: 2.5, cacheRead: 0.25, output: 15.0 },
@@ -181,7 +191,13 @@ function sanitizePricing(rawPricing) {
   for (const [rawKey, rawVal] of Object.entries(src)) {
     const key = String(rawKey || '').trim().slice(0, 64);
     if (!key || UNSAFE_MERGE_KEYS.has(key)) continue;
-    if (rawVal === null || typeof rawVal !== 'object' || Array.isArray(rawVal)) continue;
+    if (rawVal === null) {
+      if (Object.prototype.hasOwnProperty.call(DEFAULT_CONFIG.pricing, key) && DEFAULT_CONFIG.pricing[key] === null) {
+        out[key] = null;
+      }
+      continue;
+    }
+    if (typeof rawVal !== 'object' || Array.isArray(rawVal)) continue;
     const def = DEFAULT_CONFIG.pricing[key] || DEFAULT_CONFIG.pricing.default;
     out[key] = {
       input: clampPrice(rawVal.input, def.input),
@@ -281,7 +297,12 @@ export function sanitizeConfig(cfg, migrationHints = null) {
       }
     }
     for (const defMod of VALID_MINI_BAR_MODULES) {
-      if (!seen.has(defMod)) cleaned.push(defMod);
+      if (defMod === 'elapsed' && (seen.has('kv') || cleaned.includes('kv'))) continue;
+      if (defMod === 'kv' && (seen.has('elapsed') || cleaned.includes('elapsed'))) continue;
+      if (!seen.has(defMod)) {
+        seen.add(defMod);
+        cleaned.push(defMod);
+      }
     }
     out.popout.miniBarModules = cleaned;
   }
@@ -324,7 +345,19 @@ export function sanitizeConfig(cfg, migrationHints = null) {
   }
   out.popout.orbPosition = sanitizePoint(out.popout.orbPosition);
   out.uiBanner.enabled = Boolean(out.uiBanner.enabled);
-  out.sessionStartBudgetTokens = Math.max(150, Math.min(490, Number(out.sessionStartBudgetTokens) || 450));
+  const rawHooks = out.hooks && typeof out.hooks === 'object' ? out.hooks : {};
+  out.hooks = {
+    sessionStartBrief: rawHooks.sessionStartBrief === true,
+    postInvocationBanner: rawHooks.postInvocationBanner === true,
+    stopAutoSnapshot: rawHooks.stopAutoSnapshot === true,
+    timingHooks: rawHooks.timingHooks === true,
+  };
+  const rawBudget = out.sessionStartBudgetTokens;
+  if (rawBudget === 0 || rawBudget === '0' || (Number.isFinite(Number(rawBudget)) && Number(rawBudget) <= 0)) {
+    out.sessionStartBudgetTokens = 0;
+  } else {
+    out.sessionStartBudgetTokens = Math.max(150, Math.min(490, Number(rawBudget) || 0));
+  }
   out.alerts.contextWarningPct = Math.max(50, Math.min(95, Number(out.alerts.contextWarningPct) || 75));
   out.alerts.cacheDropThresholdPct = Math.max(20, Math.min(90, Number(out.alerts.cacheDropThresholdPct) || 50));
   out.alerts.lowTpsThreshold = Math.max(5, Math.min(100, Number(out.alerts.lowTpsThreshold) || 15));
@@ -488,10 +521,66 @@ export function getModelPricing(modelName, config = DEFAULT_CONFIG) {
 }
 
 /**
+ * Evaluate 4-state call pricing contract (R1A-08):
+ * Returns { status: 'unconfigured' | 'free' | 'priced', costUsd: number | null }.
+ * Does NOT fabricate 0 cost when pricing is missing/null or cache field is unknown.
+ */
+export function evaluateCallPricing(
+  { model, inputTokens = null, cacheReadTokens = null, outputTokens = null } = {},
+  config = DEFAULT_CONFIG
+) {
+  const pricing = config?.pricing || DEFAULT_CONFIG.pricing;
+  if (!model || !pricing || typeof pricing !== 'object') {
+    return { status: 'unconfigured', costUsd: null };
+  }
+  const lower = String(model).toLowerCase();
+  let bestKey = '';
+  let matched = undefined;
+  for (const [k, v] of Object.entries(pricing)) {
+    if (k === 'default') continue;
+    if (lower.includes(k.toLowerCase()) && k.length > bestKey.length) {
+      bestKey = k;
+      matched = v;
+    }
+  }
+  // Explicit null entry (e.g. gemini-4-helium) or unmatched model when default is absent/null => unconfigured
+  const entry = bestKey ? matched : undefined;
+  if (!entry || typeof entry !== 'object') {
+    return { status: 'unconfigured', costUsd: null };
+  }
+
+  const inRate = Number(entry.input);
+  const cacheRate = Number(entry.cacheRead);
+  const outRate = Number(entry.output);
+  if (entry.isFree === true || (inRate === 0 && cacheRate === 0 && outRate === 0)) {
+    return { status: 'free', costUsd: 0 };
+  }
+  if (!Number.isFinite(inRate) || !Number.isFinite(cacheRate) || !Number.isFinite(outRate)) {
+    return { status: 'unconfigured', costUsd: null };
+  }
+
+  // If cacheReadTokens is unknown (null) and cache pricing is non-zero, avoid fabricating cost
+  if (cacheReadTokens === null && cacheRate > 0) {
+    return { status: 'unconfigured', costUsd: null };
+  }
+  if (inputTokens === null && inRate > 0) {
+    return { status: 'unconfigured', costUsd: null };
+  }
+
+  const freshIn = Math.max(0, Number(inputTokens) || 0);
+  const cachedIn = Math.max(0, Number(cacheReadTokens) || 0);
+  const out = Math.max(0, Number(outputTokens) || 0);
+  const usd = (freshIn * inRate + cachedIn * cacheRate + out * outRate) / 1_000_000;
+  return { status: 'priced', costUsd: Number(usd.toFixed(6)) };
+}
+
+/**
  * Estimate call cost in USD from token counts.
+ * Preserved for legacy callers/tests; prefer evaluateCallPricing for 4-state contract.
  */
 export function estimateCallCostUsd({ model, inputTokens = 0, cacheReadTokens = 0, outputTokens = 0 }, config = DEFAULT_CONFIG) {
   const p = getModelPricing(model, config);
+  if (!p || typeof p !== 'object') return 0;
   const freshIn = Math.max(0, Number(inputTokens) || 0);
   const cachedIn = Math.max(0, Number(cacheReadTokens) || 0);
   const out = Math.max(0, Number(outputTokens) || 0);

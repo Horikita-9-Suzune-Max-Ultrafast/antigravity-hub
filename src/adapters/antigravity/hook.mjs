@@ -33,8 +33,29 @@ export async function handleHookEvent(rawInput, fallbackEvent = '', options = {}
     const p = parsed.normalized;
     const event = p.event || fallbackEvent;
     const config = loadConfig(options);
+    const hooksCfg = config.hooks || {
+      sessionStartBrief: false,
+      postInvocationBanner: false,
+      stopAutoSnapshot: false,
+      timingHooks: false,
+    };
 
-    // Track active conversation + workspace for real-time monitor auto-follow across all views
+    const allowSessionStart = hooksCfg.sessionStartBrief === true && Number(config.sessionStartBudgetTokens) > 0;
+    const allowTiming = hooksCfg.timingHooks === true;
+    const allowBanner = hooksCfg.postInvocationBanner === true && config.uiBanner?.enabled === true;
+    const allowStopSnapshot = hooksCfg.stopAutoSnapshot === true;
+
+    const eventEnabled =
+      (event === 'SessionStart' && allowSessionStart) ||
+      (event === 'PreInvocation' && allowTiming) ||
+      (event === 'PostInvocation' && (allowTiming || allowBanner)) ||
+      (event === 'Stop' && allowStopSnapshot);
+
+    if (!eventEnabled) {
+      return {};
+    }
+
+    // Track active conversation + workspace only when at least one hook feature is explicitly enabled
     if (
       p.conversationId &&
       (event === 'SessionStart' || event === 'PreInvocation' || event === 'PostInvocation' || event === 'Stop')
@@ -53,7 +74,7 @@ export async function handleHookEvent(rawInput, fallbackEvent = '', options = {}
     }
 
     if (event === 'SessionStart') {
-      if (!p.projectDir) {
+      if (!p.projectDir || !allowSessionStart) {
         recordHookSuccess(options);
         return {};
       }
@@ -78,7 +99,7 @@ export async function handleHookEvent(rawInput, fallbackEvent = '', options = {}
     }
 
     if (event === 'PreInvocation') {
-      if (p.conversationId) {
+      if (allowTiming && p.conversationId) {
         recordHookTiming(
           {
             conversationId: p.conversationId,
@@ -94,7 +115,7 @@ export async function handleHookEvent(rawInput, fallbackEvent = '', options = {}
     }
 
     if (event === 'PostInvocation') {
-      if (p.conversationId) {
+      if (allowTiming && p.conversationId) {
         recordHookTiming(
           {
             conversationId: p.conversationId,
@@ -105,6 +126,9 @@ export async function handleHookEvent(rawInput, fallbackEvent = '', options = {}
           options
         );
       }
+      if (!allowTiming && !allowBanner) {
+        return {};
+      }
       const synced = syncConversationTelemetry(
         {
           conversationId: p.conversationId || undefined,
@@ -114,7 +138,7 @@ export async function handleHookEvent(rawInput, fallbackEvent = '', options = {}
       );
       recordHookSuccess(options);
 
-      if (config.uiBanner?.enabled && synced.calls.length > 0) {
+      if (allowBanner && synced.calls.length > 0) {
         const latestMain = synced.calls.find((c) => c.agentType === 'main') || synced.calls[0];
         const banner = formatUserMarkdownBanner(latestMain);
         if (banner) {
@@ -136,7 +160,7 @@ export async function handleHookEvent(rawInput, fallbackEvent = '', options = {}
     }
 
     if (event === 'Stop') {
-      if (p.continuationActive === true) {
+      if (!allowStopSnapshot || p.continuationActive === true) {
         recordHookSuccess(options);
         return {};
       }

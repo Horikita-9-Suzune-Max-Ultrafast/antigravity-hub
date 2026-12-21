@@ -358,3 +358,112 @@ export function resolveTargetSession(
     activeSession: active,
   };
 }
+
+/**
+ * Pure three-mode follow resolver for the standalone monitor.
+ * Modes:
+ * - 'view' (default): strictly follows annotations last_user_view_time; background writes never steal focus.
+ *   Degrades explicitly to 'recent' when no view timestamp signal is available.
+ * - 'recent': strictly follows the session with the freshest request/transcript timestamp.
+ * - 'pin': strictly locks pinnedId; never silently switches away even if deleted.
+ */
+export function resolveFollowTarget({
+  mode = 'view',
+  pinnedId = null,
+  sessions = [],
+  latestViewed = null,
+} = {}) {
+  const normalizedMode = mode === 'recent' || mode === 'pin' || mode === 'view' ? mode : 'view';
+  const list = Array.isArray(sessions) ? sessions : [];
+
+  const findById = (id) => (id ? list.find((s) => s && s.conversationId === id) || null : null);
+
+  if (normalizedMode === 'pin' && pinnedId) {
+    const match = findById(pinnedId);
+    return {
+      conversationId: pinnedId,
+      mode: 'pin',
+      effectiveMode: 'pin',
+      source: 'pinned',
+      degraded: false,
+      degradeReason: null,
+      missingPinned: !match,
+      transcriptPath: match?.transcriptPath || null,
+      title: match?.title || '',
+    };
+  }
+
+  const pickRecent = () => {
+    let best = null;
+    let bestTs = -1;
+    for (const s of list) {
+      if (!s || !s.conversationId) continue;
+      const ts = Math.max(Number(s.latestReqTsMs) || 0, Number(s.mtimeMs) || 0);
+      if (ts > bestTs) {
+        bestTs = ts;
+        best = s;
+      }
+    }
+    return best;
+  };
+
+  if (normalizedMode === 'view') {
+    let bestViewed = null;
+    let bestViewMs = 0;
+    for (const s of list) {
+      const vm = Number(s?.lastViewMs) || 0;
+      if (vm > bestViewMs && s.conversationId) {
+        bestViewMs = vm;
+        bestViewed = s;
+      }
+    }
+    if (latestViewed && latestViewed.conversationId && (Number(latestViewed.lastViewMs) || 0) >= bestViewMs) {
+      bestViewed = {
+        ...findById(latestViewed.conversationId),
+        ...latestViewed,
+      };
+      bestViewMs = Number(latestViewed.lastViewMs) || bestViewMs;
+    }
+
+    if (bestViewed && bestViewMs > 0) {
+      return {
+        conversationId: bestViewed.conversationId,
+        mode: 'view',
+        effectiveMode: 'view',
+        source: 'antigravity_view',
+        degraded: false,
+        degradeReason: null,
+        missingPinned: false,
+        transcriptPath: bestViewed.transcriptPath || null,
+        title: bestViewed.title || '',
+      };
+    }
+
+    const fallback = pickRecent();
+    return {
+      conversationId: fallback?.conversationId || null,
+      mode: 'view',
+      effectiveMode: 'recent',
+      source: fallback ? 'recent_fallback' : 'none',
+      degraded: list.length > 0,
+      degradeReason: list.length > 0 ? 'view_signal_unavailable' : null,
+      missingPinned: false,
+      transcriptPath: fallback?.transcriptPath || null,
+      title: fallback?.title || '',
+    };
+  }
+
+  // 'recent' mode (or 'pin' without pinnedId)
+  const recent = pickRecent();
+  return {
+    conversationId: recent?.conversationId || null,
+    mode: normalizedMode === 'pin' ? 'recent' : normalizedMode,
+    effectiveMode: 'recent',
+    source: recent ? 'recent_activity' : 'none',
+    degraded: normalizedMode === 'pin',
+    degradeReason: normalizedMode === 'pin' ? 'pin_id_missing' : null,
+    missingPinned: false,
+    transcriptPath: recent?.transcriptPath || null,
+    title: recent?.title || '',
+  };
+}

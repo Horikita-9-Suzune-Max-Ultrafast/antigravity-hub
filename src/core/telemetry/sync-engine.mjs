@@ -280,46 +280,113 @@ function computeStepDuration(steps, idx, timingsEntry, usedSampleIndices = null,
   };
 }
 
-function evaluateCacheDrop(prev, cur, thresholdPct) {
-  if (!prev) return { cacheDrop: false, dropReason: null, dropDetail: null };
+/**
+ * Neutral, evidence-only cache drop diagnostics (6 canonical categories).
+ * Never claims unverified server TTLs or blames local plugin mutations without evidence.
+ */
+export function evaluateCacheDiagnostics(prev, cur, { wasTruncated = false, thresholdPct = 50 } = {}) {
+  if (!cur || cur.seqInConv === 1) {
+    return {
+      code: 'first_request',
+      observed: '会话首轮请求，无前置前缀缓存。',
+      note: '',
+    };
+  }
+  if (wasTruncated || !prev || !cur.tsMs || !prev.tsMs) {
+    return {
+      code: 'insufficient_data',
+      observed: '缺少时间戳、前序步骤缺失或发生日志截断。',
+      note: '数据不足，无法进行相邻对比。',
+    };
+  }
 
-  const dropDelta = prev.cacheHitRate - cur.cacheHitRate;
-  const isModelSwitchDrop = prev.model && cur.model && prev.model !== cur.model && cur.cacheHitRate < 25;
-  const isLargeDrop = prev.cacheHitRate >= 50 && dropDelta >= thresholdPct;
+  // Strictly preserve cache field nullability: missing cache field is NOT zero-hit or sharp drop
+  if (cur.cacheReadTokens === null || cur.cacheReadTokens === undefined || cur.cacheHitRate === null || cur.cacheHitRate === undefined) {
+    return {
+      code: 'insufficient_data',
+      observed: '当前步骤缺少缓存字段，无法判定命中率或是否零命中。',
+      note: '未知状态，不计入零命中或骤降。',
+    };
+  }
 
-  if (!isModelSwitchDrop && !isLargeDrop) {
-    return { cacheDrop: false, dropReason: null, dropDetail: null };
+  const prevKnown =
+    prev.cacheReadTokens !== null &&
+    prev.cacheReadTokens !== undefined &&
+    prev.cacheHitRate !== null &&
+    prev.cacheHitRate !== undefined &&
+    prev.contextTokens !== null &&
+    prev.contextTokens !== undefined;
+
+  const curPct = cur.cacheHitRate > 1 ? cur.cacheHitRate : cur.cacheHitRate * 100;
+  const curCtx = cur.contextTokens;
+  const isZero = curCtx != null && curCtx > 0 && cur.cacheReadTokens === 0 && (cur.inputTokens ?? 0) > 0;
+  const prevPct = prevKnown ? (prev.cacheHitRate > 1 ? prev.cacheHitRate : prev.cacheHitRate * 100) : null;
+  const dropDelta = prevPct != null ? prevPct - curPct : 0;
+  const isModelSwitchDrop = Boolean(prev.model && cur.model && prev.model !== cur.model && (isZero || curPct < 25));
+  const isLargeDrop = prevPct != null && prevPct >= 50 && dropDelta >= thresholdPct;
+  const shrunk = prevKnown && curCtx != null && prev.contextTokens > 0 && curCtx < prev.contextTokens * 0.85;
+
+  if (!isZero && !isModelSwitchDrop && !isLargeDrop && !shrunk) {
+    return { code: null, observed: '', note: '' };
   }
 
   const gapMs = cur.tsMs && prev.tsMs ? Math.max(0, cur.tsMs - prev.tsMs) : 0;
   const gapMin = Math.floor(gapMs / 60000);
   const gapSec = Math.floor((gapMs % 60000) / 1000);
 
-  if (prev.model && cur.model && prev.model !== cur.model) {
+  if (prev.model && cur.model && prev.model !== cur.model && (isZero || isLargeDrop || curPct < 25)) {
     return {
-      cacheDrop: true,
-      dropReason: 'model_changed',
-      dropDetail: `模型由 ${prev.model} 切换至 ${cur.model}，跨模型切换触发前缀缓存重建。`,
+      code: 'model_changed',
+      observed: `模型由 ${prev.model} 切换至 ${cur.model}。`,
+      note: '跨模型通常触发缓存重建；不排除同时存在其他服务端因素。',
     };
   }
-  if (gapMs >= 5 * 60 * 1000) {
+  if (shrunk) {
     return {
-      cacheDrop: true,
-      dropReason: 'idle_ttl_expired',
-      dropDetail: `距上一步 #${prev.stepIndex} 间隔 ${gapMin}m ${gapSec}s，前缀缓存由 ${prev.cacheHitRate.toFixed(1)}% 骤降至 ${cur.cacheHitRate.toFixed(1)}%，疑似超出前缀缓存 TTL。`,
+      code: 'context_shrunk',
+      observed: `上下文由 ${Math.round(prev.contextTokens / 1000)}K 回落至 ${Math.round(curCtx / 1000)}K。`,
+      note: '疑似压缩、截断或历史重置。',
     };
   }
-  if (prev.contextTokens > 0 && cur.contextTokens < prev.contextTokens * 0.75) {
+  if (gapMs >= 5 * 60 * 1000 && (isZero || isLargeDrop)) {
     return {
-      cacheDrop: true,
-      dropReason: 'context_compacted_or_reset',
-      dropDetail: `上下文由 ${Math.round(prev.contextTokens / 1000)}K 回落至 ${Math.round(cur.contextTokens / 1000)}K，疑似发生对话压缩或历史重置。`,
+      code: 'long_idle_gap',
+      observed: `距上次请求间隔 ${gapMin}m ${gapSec}s 后未命中。`,
+      note: '可能与服务端前缀缓存过期有关，非确定 TTL。',
     };
+  }
+  if (isZero || isLargeDrop) {
+    const sec = Math.round(gapMs / 1000);
+    return {
+      code: 'short_gap_miss_unknown',
+      observed: `短间隔（${sec}s）零命中/骤降，本地未见模型切换或上下文回落。`,
+      note: '原因未知，常见于服务端缓存淘汰/节点切换或宿主内部变动，不代表本地插件故障。',
+    };
+  }
+  return { code: null, observed: '', note: '' };
+}
+
+function evaluateCacheDrop(prev, cur, thresholdPct) {
+  if (!prev) return { cacheDrop: false, dropReason: null, dropDetail: null };
+  const diag = evaluateCacheDiagnostics(prev, cur, { thresholdPct });
+  if (!diag.code || diag.code === 'first_request' || diag.code === 'insufficient_data' || diag.code === 'context_shrunk') {
+    if (diag.code === 'context_shrunk') {
+      const prevPct = prev.cacheHitRate > 1 ? prev.cacheHitRate : (prev.cacheHitRate || 0) * 100;
+      const curPct = cur.cacheHitRate > 1 ? cur.cacheHitRate : (cur.cacheHitRate || 0) * 100;
+      if (prevPct >= 50 && prevPct - curPct >= thresholdPct) {
+        return {
+          cacheDrop: true,
+          dropReason: diag.code,
+          dropDetail: diag.note ? `${diag.observed} ${diag.note}` : diag.observed,
+        };
+      }
+    }
+    return { cacheDrop: false, dropReason: null, dropDetail: null };
   }
   return {
     cacheDrop: true,
-    dropReason: 'prefix_mutated_unknown',
-    dropDetail: `前缀缓存由 ${prev.cacheHitRate.toFixed(1)}% 降至 ${cur.cacheHitRate.toFixed(1)}%，系统前缀或工具列表可能发生变更。`,
+    dropReason: diag.code,
+    dropDetail: diag.note ? `${diag.observed} ${diag.note}` : diag.observed,
   };
 }
 

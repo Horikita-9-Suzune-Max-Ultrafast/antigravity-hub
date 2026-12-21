@@ -38,6 +38,16 @@ test('Hook adapter fails open ({}, exit 0) on truncated JSON, normalizes snake_c
   };
 
   try {
+    // Explicitly opt in to legacy hooks in this test's isolated config
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dataDir, 'config.json'),
+      JSON.stringify({
+        sessionStartBudgetTokens: 450,
+        uiBanner: { enabled: true },
+        hooks: { sessionStartBrief: true, postInvocationBanner: true, stopAutoSnapshot: true, timingHooks: true },
+      })
+    );
     // 1. Truncated / malformed JSON -> must return {} with exit code 0 and log redacted drift
     const badRes = runHook('PreInvocation', '{"conversationId": "abc", "apiKey": "sk-proj-secret12345678901234567890"', env);
     assert.equal(badRes.status, 0);

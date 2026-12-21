@@ -6,13 +6,16 @@
   "type": "module",
   "private": true,
   "bin": {
-    "ctx-cache": "./bin/ctx.mjs"
+    "ctx-cache": "./bin/ctx.mjs",
+    "antigravity-hub": "./bin/hub-monitor.mjs"
   },
   "engines": {
     "node": ">=24.0.0"
   },
   "scripts": {
     "build:ui": "node --no-warnings src/ui/build-ui.mjs",
+    "build:monitor": "node --no-warnings src/ui/build-ui.mjs --monitor-only",
+    "monitor": "node --no-warnings bin/hub-monitor.mjs",
     "deploy": "node --no-warnings scripts/deploy.mjs",
     "pack:release": "node --no-warnings scripts/pack-release.mjs",
     "doctor": "node --no-warnings scripts/doctor.mjs",

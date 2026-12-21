@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Antigravity Hub Monitor</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Crect x='1' y='1' width='18' height='18' rx='5' fill='%230090ff'/%3E%3Cpath d='M10 4L15 8L10 12L5 8L10 4Z' fill='%23FFFFFF'/%3E%3Cpath d='M5 13L10 16L15 13' stroke='%23D5EFFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <style>
+/* INLINE_STYLES */
+  </style>
+</head>
+<body class="monitor-standalone" data-win-mode="console">
+  <!-- Inline 1:1 Original Antigravity Hub SVG Icon Sprite (zero external assets) -->
+  <svg id="agyIconSprite" class="hidden" aria-hidden="true">
+    <symbol id="hub-logo-mark" viewBox="0 0 128 128" fill="none">
+      <rect class="brand-bg" x="10" y="10" width="108" height="108" rx="28" fill="currentColor"/>
+      <path class="brand-core" d="M64 26L92 50L64 74L36 50L64 26Z" fill="#FFFFFF"/>
+      <path class="brand-facet" d="M64 26L92 50L64 74V26Z" fill="#D5EFFF" fill-opacity="0.42"/>
+      <path class="brand-wing" d="M32 78L64 98L96 78" stroke="#D5EFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="hub-logo-sm" viewBox="0 0 20 20" fill="none">
+      <rect class="brand-bg" x="1" y="1" width="18" height="18" rx="5" fill="currentColor"/>
+      <path class="brand-core" d="M10 4L15 8L10 12L5 8L10 4Z" fill="#FFFFFF"/>
+      <path class="brand-wing" d="M5 13L10 16L15 13" stroke="#D5EFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="ico-close" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 4l8 8M12 4l-8 8"/>
+    </symbol>
+    <symbol id="ico-chevron-right" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 3.5L10.5 8L6 12.5"/>
+    </symbol>
+    <symbol id="ico-chevron-down" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 6l4 4 4-4"/>
+    </symbol>
+    <symbol id="ico-chevron-up" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 10l4-4 4 4"/>
+    </symbol>
+    <symbol id="ico-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3.5 8.5L6.5 11.5L12.5 4.8"/>
+    </symbol>
+    <symbol id="ico-info" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="8" cy="8" r="6"/>
+      <path d="M8 7.2v3.6M8 4.8h.01"/>
+    </symbol>
+    <symbol id="ico-help" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 6.2a2.2 2.2 0 1 1 3.5 1.8c-.9.6-1.5 1.1-1.5 2"/>
+      <path d="M8 12.2h.01"/>
+    </symbol>
+    <symbol id="ico-arrow-left" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10.5 3.5L6 8l4.5 4.5"/>
+    </symbol>
+    <symbol id="ico-arrow-right" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5.5 3.5L10 8l-4.5 4.5"/>
+    </symbol>
+    <symbol id="ico-target" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="8" cy="8" r="2.2"/>
+      <path d="M8 2v2M8 12v2M2 8h2M12 8h2"/>
+    </symbol>
+    <symbol id="ico-lock" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/>
+      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>
+    </symbol>
+    <symbol id="ico-refresh" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.6"/>
+      <path d="M13.5 2.4v2.9h-2.9"/>
+    </symbol>
+    <symbol id="ico-pin" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9.8 2.2l4 4-1.4 1.4-1.2-.5-2.7 2.7.5 1.8-1.1 1.1-2.8-2.8-2.9 2.9-.7-.7 2.9-2.9L1.6 6.4l1.1-1.1 1.8.5 2.7-2.7-.5-1.2 1.4-1.4z"/>
+    </symbol>
+    <symbol id="ico-minimize" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
+      <path d="M3.5 8.5h9"/>
+    </symbol>
+    <symbol id="ico-maximize" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round">
+      <rect x="3" y="3" width="10" height="10" rx="2"/>
+    </symbol>
+    <symbol id="ico-git" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="5" cy="4" r="1.8"/>
+      <circle cx="11" cy="12" r="1.8"/>
+      <path d="M5 5.8V12M5 8.5c0-1.6 6-1.2 6 1.7"/>
+    </symbol>
+    <symbol id="ico-capsule" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2" y="4.2" width="12" height="7.6" rx="3.8"/>
+      <path d="M8 4.2v7.6"/>
+    </symbol>
+    <symbol id="ico-sliders" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.5 4.5h3M9.5 4.5h4M2.5 11.5h7M13.5 11.5h0"/>
+      <circle cx="7.5" cy="4.5" r="1.8"/>
+      <circle cx="11.5" cy="11.5" r="1.8"/>
+    </symbol>
+    <symbol id="ico-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="8" cy="8" r="3"/>
+      <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/>
+    </symbol>
+    <symbol id="ico-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5z"/>
+    </symbol>
+    <symbol id="ico-copy" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/>
+      <path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/>
+    </symbol>
+    <symbol id="ico-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 12h4l3-7 4 14 3-7h4"/>
+    </symbol>
+    <symbol id="ico-review" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/>
+      <path d="M14 3v6h6"/>
+      <path d="M9 14l2 2 4-4"/>
+    </symbol>
+    <symbol id="ico-governance" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3l8 4v5c0 5-3.5 8.5-8 9-4.5-.5-8-4-8-9V7l8-4z"/>
+      <path d="M9 12l2 2 4-4"/>
+    </symbol>
+    <symbol id="ico-prompts" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M13 3L5 14h6l-1 7 9-11h-6z"/>
+    </symbol>
+    <symbol id="ico-client-mods" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/>
+      <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/>
+    </symbol>
+    <symbol id="ico-vault" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <ellipse cx="12" cy="6" rx="7" ry="3"/>
+      <path d="M5 6v6c0 1.66 3.13 3 7 3s7-1.34 7-3V6"/>
+      <path d="M5 12v6c0 1.66 3.13 3 7 3s7-1.34 7-3v-6"/>
+    </symbol>
+    <symbol id="ico-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+      <circle cx="12" cy="12" r="3"/>
+    </symbol>
+  </svg>
+
+  <!-- Native Win32 8-edge resize handles (shown only when ?native=1) -->
+  <div id="nativeResizeHandles" class="hidden" aria-hidden="true">
+    <div class="win-resize win-resize-n" data-ht="12"></div>
+    <div class="win-resize win-resize-s" data-ht="15"></div>
+    <div class="win-resize win-resize-w" data-ht="10"></div>
+    <div class="win-resize win-resize-e" data-ht="11"></div>
+    <div class="win-resize win-resize-nw" data-ht="13"></div>
+    <div class="win-resize win-resize-ne" data-ht="14"></div>
+    <div class="win-resize win-resize-sw" data-ht="16"></div>
+    <div class="win-resize win-resize-se" data-ht="17"></div>
+  </div>
+
+  <div id="hubWindowFrame" class="hub-window-frame" data-win-mode="console">
+    <!-- 48x48 Floating Orb View (used in browser preview / non-layered fallback; native WebView2 renders layered Win32 orb) -->
+    <div class="orb-stage-wrap">
+      <div id="orbView" class="orb-view" data-health="safe" role="button" tabindex="0" aria-label="Antigravity Hub 悬浮球">
+        <svg class="orb-ring-svg" viewBox="0 0 44 44" aria-hidden="true">
+          <circle class="orb-ring-track" cx="22" cy="22" r="19"/>
+          <circle id="orbRingProgress" class="orb-ring-progress" cx="22" cy="22" r="19" stroke-dasharray="119.38" stroke-dashoffset="119.38"/>
+          <circle id="orbThresholdDot" class="orb-threshold-dot" cx="18.4" cy="3.3" r="2.1"/>
+        </svg>
+        <span class="orb-center-mark" aria-hidden="true">
+          <svg width="20" height="20" class="hub-brand-svg" id="orbBrandSvg" data-health="safe"><use href="#hub-logo-sm"/></svg>
+        </span>
+      </div>
+    </div>
+
+    <!-- Unified Original Antigravity Hub Frameless TitleBar / MiniBar -->
+    <div id="nativeTitleBar" class="native-titlebar">
+      <div id="titleBarDragZone" class="native-titlebar-drag">
+        <svg id="titleBarBrandIcon" width="18" height="18" class="shrink-0 hub-brand-svg" data-health="safe" aria-hidden="true"><use href="#hub-logo-sm"/></svg>
+        <span class="native-titlebar-name truncate">Antigravity Hub</span>
+        <div id="titleBarMiniModules" class="native-titlebar-modules hidden" aria-label="迷你栏状态模块"></div>
+        <span id="titleBarTpsBadge" class="native-titlebar-chip native-titlebar-tps mono-num" data-tone="muted">— tok/s</span>
+        <span id="titleBarModelBadge" class="native-titlebar-chip native-titlebar-model mono-num hidden"></span>
+      </div>
+
+      <div class="native-titlebar-actions">
+        <button id="winPinBtn" type="button" data-pinned="true" class="win-pin-btn" aria-pressed="true">
+          <svg width="12" height="12" class="agy-ico" aria-hidden="true"><use href="#ico-pin"/></svg>
+          <span id="winPinLabel">已置顶</span>
+        </button>
+        <span class="native-titlebar-sep" aria-hidden="true"></span>
+        <button id="winMinBtn" type="button" class="win-ctrl-btn" aria-label="收起或展开迷你栏">
+          <svg id="winMinSvg" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 10l4-4 4 4"/>
+          </svg>
+        </button>
+        <button id="winMinimizeBtn" type="button" class="win-ctrl-btn" aria-label="收起为悬浮球">
+          <svg width="12" height="12" class="agy-ico" aria-hidden="true"><use href="#ico-minimize"/></svg>
+        </button>
+        <button id="winMaxBtn" type="button" class="win-ctrl-btn" aria-label="切换宽窗或还原">
+          <svg width="11" height="11" class="agy-ico" aria-hidden="true"><use href="#ico-maximize"/></svg>
+        </button>
+        <button id="winCloseBtn" type="button" class="win-ctrl-btn win-ctrl-close" aria-label="关闭窗口">
+          <svg width="12" height="12" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Main Full-Width App Body Shell (no greyed-out left rail per v1.0.1) -->
+    <div id="appBodyShell">
+      <div class="workspace-scroll-wrap" id="workspaceScrollWrap">
+        <div class="workspace-scroll-viewport" id="workspaceViewport">
+          <header class="agy-header space-y-2.5">
+            <div class="header-top">
+              <div class="header-session-slot">
+                <div class="agy-select-wrap flex-1" id="sessionSelectHost"></div>
+                <div class="follow-seg" id="followModeSeg" role="radiogroup" aria-label="会话跟随模式">
+                  <button type="button" class="follow-seg-btn" data-mode="view" data-active="true" data-i18n="follow.view">查看</button>
+                  <button type="button" class="follow-seg-btn" data-mode="recent" data-active="false" data-i18n="follow.recent">最近</button>
+                  <button type="button" class="follow-seg-btn" data-mode="pin" data-active="false" data-i18n="follow.pin">固定</button>
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button id="refreshBtn" type="button" class="agy-btn agy-btn-secondary agy-icon-btn" aria-label="增量刷新">
+                  <svg id="refreshSvg" width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-refresh"/></svg>
+                </button>
+                <button id="headerThemeBtn" type="button" class="agy-btn agy-btn-secondary agy-icon-btn" aria-label="切换主题">
+                  <svg id="headerThemeSvg" width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-moon"/></svg>
+                </button>
+                <button id="openSettingsBtn" type="button" class="agy-btn agy-btn-secondary agy-icon-btn" aria-label="监控设置与模块兼容">
+                  <svg width="14" height="14" class="agy-ico gear-svg" aria-hidden="true"><use href="#ico-settings"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div id="errorNoticeBar" class="notice-strip hidden" data-tone="warning" role="alert"></div>
+            <div id="followNoticeBar" class="notice-strip hidden" role="status"></div>
+
+            <div class="header-meta-row">
+              <span id="gitBadgePill" class="git-meta-pill" data-nogit="true">
+                <svg width="12" height="12" class="agy-ico git-meta-icon" aria-hidden="true"><use href="#ico-git"/></svg>
+                <span id="gitBranchLabel" class="git-meta-branch truncate">Git 状态未知</span>
+                <span id="gitHeadLabel" class="git-meta-head mono-num shrink-0 hidden"></span>
+                <span id="gitDirtyDot" class="git-dirty-dot shrink-0 hidden" title="存在未提交改动"></span>
+              </span>
+
+              <div class="header-meta-right">
+                <div class="elapsed-pill-wrap">
+                  <div id="elapsedPillGroup" class="elapsed-pill-group" data-neutral="true">
+                    <span class="elapsed-pill-main mono-num">
+                      <span class="elapsed-state-dot" aria-hidden="true"></span>
+                      <span id="elapsedPillText">暂无请求</span>
+                    </span>
+                    <button id="elapsedHelpBtn" type="button" class="kv-help-btn" aria-label="关于距上次请求时间" aria-expanded="false">
+                      <svg width="12" height="12" class="agy-ico" aria-hidden="true"><use href="#ico-help"/></svg>
+                    </button>
+                  </div>
+                  <div id="elapsedHelpPopover" class="kv-help-popover hidden" role="tooltip">
+                    <div class="text-xs font-semibold text-fg mb-1" data-i18n="meta.elapsedHelpTitle">关于「距上次请求时间」</div>
+                    <p class="text-xs text-muted m-0 leading-relaxed" data-i18n="meta.elapsedHelpBody1"></p>
+                    <p class="text-xs text-muted m-0 mt-1.5 leading-relaxed" data-i18n="meta.elapsedHelpBody2"></p>
+                  </div>
+                </div>
+
+                <button id="alertBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" aria-expanded="false">
+                  <span id="alertDot" class="dot-sm" style="background: var(--slate-8);"></span>
+                  <span id="alertCountLabel" class="mono-num">预警未评估</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="alertsAcc" class="acc-body" data-open="false">
+              <div class="agy-group p-3.5 space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-semibold text-warning" data-i18n="meta.alertsTitle">观测预警（中性提示）</span>
+                  <button id="alertsCloseBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs" data-i18n="meta.alertsCollapse">收起</button>
+                </div>
+                <div id="alertsList" class="divide-y"></div>
+              </div>
+            </div>
+
+            <div class="pt-0.5">
+              <div class="seg-nav seg-nav-full" id="mainSegNav" role="tablist" aria-label="监控主视图">
+                <div class="seg-indicator" id="mainSegIndicator"></div>
+                <button type="button" class="seg-tab" role="tab" id="tabBtn-context" aria-selected="true" data-tab="context" data-active="true" data-i18n="tab.context">上下文</button>
+                <button type="button" class="seg-tab" role="tab" id="tabBtn-calls" aria-selected="false" data-tab="calls" data-active="false"><span data-i18n="tab.calls">明细</span> <span id="tabCallsCount" class="mono-num ml-0.5" style="opacity:0.72;">0</span></button>
+                <button type="button" class="seg-tab" role="tab" id="tabBtn-stats" aria-selected="false" data-tab="stats" data-active="false" data-i18n="tab.stats">统计</button>
+                <button type="button" class="seg-tab" role="tab" id="tabBtn-vault" aria-selected="false" data-tab="vault" data-active="false" data-i18n="tab.vault">记忆库</button>
+              </div>
+            </div>
+          </header>
+
+          <main class="agy-main space-y-4">
+            <!-- TAB 1: Context -->
+            <section id="panel-context" role="tabpanel" aria-labelledby="tabBtn-context" class="space-y-4 panel-enter">
+              <div id="ctxStepsCard" class="agy-group steps-card hidden">
+                <button id="ctxStepsToggle" type="button" class="steps-card-head" data-open="true" aria-expanded="true">
+                  <span class="steps-card-head-left min-w-0">
+                    <svg class="steps-ring shrink-0" width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
+                      <circle class="steps-ring-track" cx="10" cy="10" r="8"/>
+                      <circle id="ctxStepsRingArc" class="steps-ring-arc" cx="10" cy="10" r="8" stroke-dasharray="50.27" stroke-dashoffset="50.27"/>
+                    </svg>
+                    <span id="ctxStepsSummary" class="text-xs font-semibold text-fg mono-num truncate">0/0 steps</span>
+                    <span id="ctxStepsElapsed" class="text-xs text-muted mono-num shrink-0 hidden"></span>
+                  </span>
+                  <svg class="acc-chevron shrink-0" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M6 4l4 4-4 4"/>
+                  </svg>
+                </button>
+                <div id="ctxStepsBody" class="steps-card-body">
+                  <div id="ctxStepsFocus" class="steps-focus-row hidden"></div>
+                  <ul id="ctxStepsList" class="steps-list"></ul>
+                  <button id="ctxStepsShowAllBtn" type="button" class="steps-expand-more-btn hidden"></button>
+                </div>
+              </div>
+
+              <div id="ctxNoTaskRow" class="notice-strip hidden">
+                <span class="text-muted" data-i18n="ctx.noTaskHint">当前会话暂无活动任务步骤（update_steps）</span>
+              </div>
+
+              <div id="ctxEmptyState" class="agy-group p-5 text-center space-y-2 hidden">
+                <div class="text-sm font-semibold text-fg" data-i18n="ctx.emptyTitle">暂未发现可监控会话</div>
+                <div class="text-xs text-muted" data-i18n="ctx.emptyBody">正在监听本地会话日志目录，新会话产生请求后将自动呈现。</div>
+              </div>
+
+              <div id="ctxHeroCard" class="agy-group p-5 space-y-4">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="text-xs font-medium text-muted" data-i18n="ctx.title">上下文占用</span>
+                      <button id="ctxRelayHopBadge" type="button" class="agy-pill mono-num cursor-pointer hidden" data-tone="primary"></button>
+                      <span class="tech-tip-wrap">
+                        <button id="ctxTimingBadge" type="button" class="agy-pill tech-status-btn" aria-describedby="ctxTimingTooltip">—</button>
+                        <span id="ctxTimingTooltip" class="tech-tip-popover mono-num" role="tooltip">—</span>
+                      </span>
+                    </div>
+                    <div class="flex items-baseline gap-2.5 mt-1 flex-wrap">
+                      <span id="ctxPctBig" class="text-3xl font-semibold mono-num tracking-tight">—</span>
+                      <span class="inline-flex items-center gap-1.5">
+                        <span id="ctxRatioLabel" class="text-sm mono-num text-muted">— / —</span>
+                        <button id="ctxLimitEditBtn" type="button" class="ctx-limit-edit-btn shrink-0" aria-label="修改预警参数">
+                          <svg width="13" height="13" class="agy-ico" aria-hidden="true"><use href="#ico-sliders"/></svg>
+                        </button>
+                      </span>
+                      <span id="ctxHoverHint" class="agy-pill mono-num ctx-hover-hint" data-show="false"></span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="space-y-1.5">
+                  <div class="ctx-bar-wrap" id="ctxBarWrap">
+                    <div id="ctxSegBar" class="ctx-seg-bar"></div>
+                    <div id="ctxRelaySoftTick" class="ctx-relay-tick" data-level="soft" style="left:72%;">
+                      <span id="ctxRelaySoftLbl" class="ctx-relay-lbl mono-num">72%</span>
+                    </div>
+                    <div id="ctxRelayHardTick" class="ctx-relay-tick" data-level="hard" style="left:84%;">
+                      <span id="ctxRelayHardLbl" class="ctx-relay-lbl mono-num">84%</span>
+                    </div>
+                    <div id="ctxRelayEmergTick" class="ctx-relay-tick" data-level="emergency" style="left:91%;">
+                      <span id="ctxRelayEmergLbl" class="ctx-relay-lbl mono-num">91%</span>
+                    </div>
+                    <div id="ctxThresholdLine" class="ctx-threshold-line" style="left:75%;">
+                      <span id="ctxThresholdLabel" class="ctx-threshold-label mono-num">预警 75%</span>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                    <span class="inline-flex items-center gap-2">
+                      <span><span class="dot-sm" style="background: var(--blue-9);"></span> <span data-i18n="ctx.relayTicksLegend">接力配置刻度（只读）</span> <span id="ctxRelayTicksLegendVals" class="mono-num">72 / 84 / 91%</span></span>
+                    </span>
+                    <span><span class="dot-sm" style="background: var(--amber-9);"></span> <span data-i18n="ctx.alertTickLegend">用户预警线</span> <span id="ctxAlertLegendVal" class="mono-num">75%</span></span>
+                  </div>
+                </div>
+
+                <div class="kpi-grid pt-2.5 border-t">
+                  <div class="space-y-0.5">
+                    <div class="text-xs text-muted" data-i18n="ctx.kpiCache">加权缓存</div>
+                    <div id="kpiCache" class="text-base font-semibold mono-num">—</div>
+                    <div id="kpiCacheSub" class="text-xs text-muted mono-num">—</div>
+                  </div>
+                  <div class="space-y-0.5">
+                    <div class="text-xs text-muted" data-i18n="ctx.kpiTps">会话均速</div>
+                    <div id="kpiTps" class="text-base font-semibold mono-num">—</div>
+                    <div id="kpiTpsSubHost" class="text-xs text-muted"></div>
+                  </div>
+                  <div class="space-y-0.5">
+                    <div class="text-xs text-muted" data-i18n="ctx.kpiFree">剩余空间</div>
+                    <div id="kpiFree" class="text-base font-semibold mono-num">—</div>
+                    <div id="kpiFreeSub" class="text-xs text-muted mono-num">—</div>
+                  </div>
+                  <div class="space-y-0.5">
+                    <div class="text-xs text-muted" data-i18n="ctx.kpiCost">估算费用</div>
+                    <div id="kpiCost" class="text-base font-semibold text-muted">—</div>
+                    <div id="kpiCostSub" class="text-xs text-muted">—</div>
+                  </div>
+                </div>
+
+                <div class="pt-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div class="flex items-center gap-2">
+                    <span class="text-muted shrink-0" data-i18n="ctx.modelSimLabel">切模型模拟</span>
+                    <div class="agy-select-wrap" id="ctxModelSimSelectHost"></div>
+                  </div>
+                  <span id="ctxModelSimResult" class="mono-num text-muted">选择目标窗口预览占比</span>
+                </div>
+              </div>
+
+              <div id="ctxObsStrip" class="agy-group px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-start gap-2.5 flex-1 min-w-0">
+                  <span class="dot-sm mt-1.5" style="background: var(--primary);"></span>
+                  <div class="text-xs leading-relaxed">
+                    <span class="font-semibold text-fg" data-i18n="ctx.attributionLabel">最新观测：</span>
+                    <span id="ctxAttribution" class="text-muted">—</span>
+                  </div>
+                </div>
+                <button id="jumpCallsBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm text-xs shrink-0" data-i18n="ctx.viewCalls">查看归因明细 →</button>
+              </div>
+
+              <div id="ctxLowerGrid" class="split-5">
+                <div id="ctxBreakdownCard" class="agy-group p-4 space-y-3">
+                  <div class="flex items-center justify-between pb-2 border-b gap-2">
+                    <span id="ctxBreakdownTitle" class="text-sm font-semibold" data-i18n="ctx.breakdownTitleMeasuredOnly">上下文实测构成</span>
+                    <span class="text-xs mono-num text-muted">Tokens / %</span>
+                  </div>
+                  <div id="ctxBreakdownHint" class="text-xs text-muted leading-relaxed" data-i18n="ctx.breakdownMeasuredOnlyHint"></div>
+                  <div id="ctxBreakdownList" class="space-y-0.5"></div>
+                </div>
+
+                <div id="ctxRightCol" class="space-y-3 hidden">
+                  <div id="subagentsCard" class="agy-group p-4 space-y-2 hidden">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-xs font-semibold text-fg" data-i18n="ctx.subagentTitle">子代理独立统计</span>
+                      <span id="subagentsCountPill" class="agy-pill mono-num" data-tone="warning">0</span>
+                    </div>
+                    <div class="text-xs text-muted" data-i18n="ctx.subagentNote">子代理消耗独立统计，绝不混入主会话增量</div>
+                    <div id="subagentsList" class="space-y-1.5"></div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- TAB 2: Details -->
+            <section id="panel-calls" role="tabpanel" aria-labelledby="tabBtn-calls" class="hidden space-y-4 panel-enter">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="seg-nav" id="callsModeNav" role="tablist" aria-label="明细视角">
+                  <div class="seg-indicator" id="callsModeIndicator"></div>
+                  <button type="button" class="seg-tab seg-tab-sm" role="tab" data-cmode="timeline" data-active="true" data-i18n="calls.modeTimeline">时间线</button>
+                  <button type="button" class="seg-tab seg-tab-sm" role="tab" data-cmode="growth" data-active="false" data-i18n="calls.modeGrowth">增长排行</button>
+                  <button type="button" class="seg-tab seg-tab-sm" role="tab" data-cmode="uncached" data-active="false" data-i18n="calls.modeUncached">未缓存输入</button>
+                  <button type="button" class="seg-tab seg-tab-sm" role="tab" data-cmode="summary" data-active="false" data-i18n="calls.modeSummary">总汇总</button>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button id="onlyMidTurnBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm hidden" data-on="true">
+                    <span class="dot-sm" id="onlyMidTurnDot" style="background: var(--primary);"></span>
+                    <span data-i18n="calls.onlyMidTurn">仅看中途（不含首轮）</span>
+                  </button>
+                  <button id="onlyDiagBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm" data-on="false">
+                    <span class="dot-sm" id="onlyDiagDot" style="background: var(--border);"></span>
+                    <span data-i18n="calls.onlyDiag">仅看缓存异动</span>
+                  </button>
+                  <div class="agy-select-wrap" id="callsAgentSelectHost"></div>
+                </div>
+              </div>
+
+              <div class="calls-hero-strip agy-group">
+                <div class="calls-hero-item">
+                  <span class="calls-hero-label" data-i18n="calls.heroSteps">请求步数</span>
+                  <span id="callsHeroSteps" class="calls-hero-val mono-num">0</span>
+                </div>
+                <div class="calls-hero-sep" aria-hidden="true"></div>
+                <div class="calls-hero-item">
+                  <span class="calls-hero-label" data-i18n="calls.heroWeightedCache">加权缓存</span>
+                  <span id="callsHeroCache" class="calls-hero-val mono-num">—</span>
+                  <span id="callsHeroCacheCov" class="text-xs text-muted mono-num hidden"></span>
+                </div>
+                <div class="calls-hero-sep" aria-hidden="true"></div>
+                <div class="calls-hero-item">
+                  <span class="calls-hero-label" data-i18n="calls.heroUncached">累计未缓存</span>
+                  <span id="callsHeroUncached" class="calls-hero-val mono-num text-fg">—</span>
+                </div>
+                <div class="calls-hero-sep" aria-hidden="true"></div>
+                <div class="calls-hero-item">
+                  <span class="calls-hero-label" data-i18n="calls.heroAvgTps">会话均速</span>
+                  <span id="callsHeroTps" class="calls-hero-val mono-num text-primary">—</span>
+                </div>
+                <span class="tech-tip-wrap" data-align="right" style="margin-left:auto;">
+                  <button id="callsTimingQualityPill" type="button" class="agy-pill tech-status-btn" aria-describedby="callsTimingQualityTooltip">—</button>
+                  <span id="callsTimingQualityTooltip" class="tech-tip-popover mono-num" role="tooltip">—</span>
+                </span>
+              </div>
+
+              <div id="callsContentHost"></div>
+            </section>
+
+            <!-- TAB 3: Stats & Branched Relay Chains -->
+            <section id="panel-stats" role="tabpanel" aria-labelledby="tabBtn-stats" class="hidden space-y-4 panel-enter">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div id="statsRangeNav" class="follow-seg" role="tablist" aria-label="统计时间范围">
+                  <button type="button" class="follow-seg-btn" data-range="today" data-active="true" data-i18n="stats.rangeToday">今天</button>
+                  <button type="button" class="follow-seg-btn" data-range="24h" data-active="false" data-i18n="stats.range24h">24 小时</button>
+                  <button type="button" class="follow-seg-btn" data-range="7d" data-active="false" data-i18n="stats.range7d">7 天</button>
+                  <button type="button" class="follow-seg-btn" data-range="30d" data-active="false" data-i18n="stats.range30d">30 天</button>
+                  <button type="button" class="follow-seg-btn" data-range="all" data-active="false" data-i18n="stats.rangeAll">全部</button>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button id="statsCurrencyBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm mono-num">$ USD</button>
+                </div>
+              </div>
+
+              <div id="statsIndexingBanner" class="notice-strip hidden" data-tone="info"></div>
+              <div id="statsBentoGrid" class="stats-bento-grid"></div>
+
+              <div id="statsCompareCard" class="agy-group p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-sm font-semibold" data-i18n="stats.compareTitle">当前会话 vs 历史会话对照</span>
+                  <span id="statsCompareHint" class="text-xs text-muted" data-i18n="stats.compareHint">点击下方历史或接力节点切换对照目标</span>
+                </div>
+                <div id="statsCompareBody" class="compare-grid"></div>
+              </div>
+
+              <div id="statsRelayCard" class="agy-group p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div class="text-sm font-semibold" data-i18n="stats.relayTitle">只读接力链观测（.context-handoff-chains.json）</div>
+                    <div class="text-xs text-muted mt-0.5" data-i18n="stats.relayDesc">严格按 parentConversationId 串联，conversationId 唯一选中，绝不按顺序或 hop-1 猜测</div>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <span id="statsRelayChainId" class="agy-pill mono-num hidden"></span>
+                  </div>
+                </div>
+                <div id="statsRelayTrack"></div>
+                <div id="statsRelayDeltaBox" class="agy-subtle p-3 text-xs space-y-1 hidden"></div>
+              </div>
+
+              <div class="agy-group overflow-hidden">
+                <div class="p-4 border-b space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-sm font-semibold" data-i18n="stats.historyTitle">本地历史会话列表</span>
+                    <span id="statsHistoryCount" class="agy-pill mono-num">0</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <input id="historySearchInput" type="text" class="agy-input flex-1" style="min-width:140px;" placeholder="搜索会话标题或模型...">
+                    <div class="agy-select-wrap" id="historyModelSelectHost"></div>
+                    <div class="agy-select-wrap" id="historySortSelectHost"></div>
+                  </div>
+                </div>
+                <div id="statsHistoryList" class="divide-y"></div>
+                <div id="statsHistoryLoadMoreWrap" class="px-4 py-2.5 border-t text-center hidden">
+                  <button id="statsHistoryLoadMoreBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm"></button>
+                </div>
+              </div>
+            </section>
+
+            <!-- TAB 4: Read-only Memory Vault -->
+            <section id="panel-vault" role="tabpanel" aria-labelledby="tabBtn-vault" class="hidden space-y-4 panel-enter">
+              <div class="agy-group overflow-hidden">
+                <div class="p-4 border-b space-y-3">
+                  <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-sm font-semibold" data-i18n="vault.title">跨会话工作记忆库</span>
+                        <span class="agy-pill" data-tone="primary" data-i18n="vault.readonlyBadge">只读浏览</span>
+                      </div>
+                      <div class="text-xs text-muted mt-1" data-i18n="vault.storageNote">仅只读检索当前项目的本地工作记忆，绝不自动注入或写库</div>
+                    </div>
+                  </div>
+                  <div class="notice-strip" data-tone="info">
+                    <span data-i18n="vault.readonlyNote"></span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <input id="vaultSearchInput" type="text" class="agy-input flex-1" style="min-width:160px;" placeholder="搜索记忆标题、摘要或标签...">
+                    <div class="agy-select-wrap" id="vaultKindSelectHost"></div>
+                  </div>
+                </div>
+                <div id="vaultList" class="divide-y"></div>
+              </div>
+            </section>
+          </main>
+        </div>
+
+        <div class="overlay-scroll-track" id="overlayScrollTrack" data-scrollable="false" aria-hidden="true">
+          <div class="overlay-scroll-thumb" id="overlayScrollThumb"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Browser-mode Context Menu for Orb / MiniBar -->
+  <div id="simContextMenu" class="sim-context-menu" role="menu">
+    <button type="button" class="sim-menu-item" data-ctx-action="mode:console"><span>展开完整控制台</span><span class="text-muted mono-num">Console</span></button>
+    <button type="button" class="sim-menu-item" data-ctx-action="mode:minibar"><span>切换为迷你栏</span><span class="text-muted mono-num">MiniBar</span></button>
+    <button type="button" class="sim-menu-item" data-ctx-action="mode:orb"><span>收起为 48px 悬浮球</span><span class="text-muted mono-num">Orb</span></button>
+    <div class="sim-menu-sep"></div>
+    <button type="button" class="sim-menu-item" data-ctx-action="follow:view"><span>跟随当前查看</span><span class="text-muted">view</span></button>
+    <button type="button" class="sim-menu-item" data-ctx-action="follow:recent"><span>跟随最近运行</span><span class="text-muted">recent</span></button>
+    <button type="button" class="sim-menu-item" data-ctx-action="follow:pin"><span>固定当前会话</span><span class="text-muted">pin</span></button>
+    <div class="sim-menu-sep"></div>
+    <button type="button" class="sim-menu-item" data-ctx-action="win:pin"><span>切换窗口置顶</span><span class="text-muted">TopMost</span></button>
+    <button type="button" class="sim-menu-item" data-ctx-action="win:close"><span class="text-error">退出监控</span><span class="text-muted">Exit</span></button>
+  </div>
+
+  <!-- Settings & Module Compatibility Modal -->
+  <div id="settingsModal" class="modal-backdrop" data-open="false" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-card wide">
+      <div class="px-5 py-4 border-b flex items-center justify-between gap-2">
+        <span id="settingsModalTitle" class="text-base font-semibold" data-i18n="settings.title">监控设置与模块兼容</span>
+        <button type="button" data-close-modal="settingsModal" class="agy-btn agy-btn-secondary agy-icon-btn" aria-label="关闭"><svg width="14" height="14" class="agy-ico"><use href="#ico-close"/></svg></button>
+      </div>
+      <div class="p-5 space-y-4 modal-body-scroll text-xs">
+        <div class="agy-group divide-y">
+          <div class="px-4 py-3 flex items-center justify-between gap-3">
+            <div>
+              <div class="text-sm font-medium" data-i18n="settings.theme">界面主题</div>
+              <div class="text-xs text-muted" data-i18n="settings.themeDesc">延续原版 Radix 12 阶浅色与深色体系（偏好键 theme）</div>
+            </div>
+            <div class="follow-seg" id="settingsThemeSeg">
+              <button type="button" class="follow-seg-btn" data-set-theme="light" data-active="true" data-i18n="settings.themeLight">浅色</button>
+              <button type="button" class="follow-seg-btn" data-set-theme="dark" data-active="false" data-i18n="settings.themeDark">深色</button>
+            </div>
+          </div>
+          <div class="px-4 py-3 flex items-center justify-between gap-3">
+            <div>
+              <div class="text-sm font-medium" data-i18n="settings.lang">界面语言</div>
+              <div class="text-xs text-muted" data-i18n="settings.langDesc">中英文即时切换（偏好键 language）</div>
+            </div>
+            <div class="follow-seg" id="settingsLangSeg">
+              <button type="button" class="follow-seg-btn" data-set-lang="zh-CN" data-active="true">简体中文</button>
+              <button type="button" class="follow-seg-btn" data-set-lang="en-US" data-active="false">English</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="agy-group p-4 space-y-2.5">
+          <div class="text-sm font-semibold" data-i18n="settings.thresholds">阈值区分（用户预警 vs 只读接力配置）</div>
+          <div class="grid-2">
+            <label class="agy-subtle p-3 space-y-1.5 block">
+              <span class="text-muted block" data-i18n="settings.warnPctLabel">用户预警线（contextWarningPct，50–95%）</span>
+              <input id="settingsWarnPctInput" type="number" min="50" max="95" step="1" value="75" class="agy-input w-full mono-num">
+            </label>
+            <div class="agy-subtle p-3 space-y-1">
+              <span class="text-muted block" data-i18n="settings.relayTicksLabel">自动接力刻度（只读读取配置）</span>
+              <div id="settingsRelayTicksVal" class="mono-num font-semibold text-fg">软 72% / 硬 84% / 紧急 91%</div>
+              <div class="mono-num text-muted truncate">context-handoff.config.json</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="agy-group p-4 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-sm font-semibold" data-i18n="settings.minibarStudio">迷你栏宽度与模块排序（miniBarModules | 默认 744px）</span>
+            <button id="settingsResetMiniBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm" data-i18n="settings.minibarReset">恢复默认顺序</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5" id="settingsMiniWidthRow">
+            <button type="button" class="mini-width-btn mono-num" data-mini-w="420">420px</button>
+            <button type="button" class="mini-width-btn mono-num" data-mini-w="520">520px</button>
+            <button type="button" class="mini-width-btn mono-num" data-mini-w="640">640px</button>
+            <button type="button" class="mini-width-btn mono-num" data-mini-w="744" data-active="true">744px</button>
+          </div>
+          <div class="minibar-studio">
+            <div id="settingsMiniTrack" class="minibar-preview-shell"></div>
+            <div class="text-muted mt-2" data-i18n="settings.minibarNote">默认顺序 context → cache → elapsed → tps → model；合法宽度 420–1400px，R1 验收 420–744px；历史键 kv 自动迁移为 elapsed。</div>
+          </div>
+        </div>
+
+        <div class="agy-group p-4 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-sm font-semibold" data-i18n="settings.maintTitle">衍生缓存与脱敏诊断</span>
+            <span id="settingsMaintStatusPill" class="agy-pill mono-num">—</span>
+          </div>
+          <div id="settingsMaintSummary" class="agy-subtle p-3 text-muted mono-num">—</div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="maintStatusBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm" data-i18n="settings.maintRefresh">刷新状态</button>
+            <button id="maintRebuildBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm" data-i18n="settings.maintRebuild">重建衍生缓存</button>
+            <button id="maintExportBtn" type="button" class="agy-btn agy-btn-primary agy-btn-sm" data-i18n="settings.maintExport">导出脱敏诊断</button>
+          </div>
+          <pre id="maintDiagPreview" class="agy-subtle p-3 mono-num text-xs m-0 hidden" style="white-space:pre-wrap;max-height:180px;overflow-y:auto;"></pre>
+        </div>
+
+        <div class="agy-group overflow-hidden">
+          <div class="px-4 py-3 border-b">
+            <div class="text-sm font-semibold" data-i18n="settings.futureTitle">模块兼容与原插件保留项</div>
+            <div class="text-xs text-muted mt-0.5" data-i18n="settings.futureDesc"></div>
+          </div>
+          <div id="settingsFutureModulesList" class="divide-y"></div>
+        </div>
+      </div>
+      <div class="px-5 py-3 border-t flex justify-end">
+        <button type="button" data-close-modal="settingsModal" class="agy-btn agy-btn-primary" data-i18n="settings.done">完成</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="agy-toast" data-show="false" role="status" aria-live="polite"></div>
+
+  <script>
+/* INLINE_SCRIPT */
+  </script>
+</body>
+</html>

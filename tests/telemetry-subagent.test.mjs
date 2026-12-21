@@ -126,7 +126,7 @@ test('Telemetry merges main + invoke_subagent transcripts, computes dual-source 
 
     const step3 = report.calls.find((c) => c.agentTag === '主' && c.stepIndex === 3);
     assert.equal(step3.cacheDrop, true);
-    assert.equal(step3.dropReason, 'idle_ttl_expired');
+    assert.equal(step3.dropReason, 'long_idle_gap');
     assert.equal(step3.ttftMs, 850);
 
     const step5 = report.calls.find((c) => c.agentTag === '主' && c.stepIndex === 5);

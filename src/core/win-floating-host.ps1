@@ -12,7 +12,8 @@
   [int]$OrbY = -99999,
   [int]$MiniBarX = -99999,
   [int]$MiniBarY = -99999,
-  [int]$Maximized = 0
+  [int]$Maximized = 0,
+  [string]$FocusEventPrefix = 'Local\ContextCacheFocus_'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -286,6 +287,7 @@ namespace ContextCacheHost {
         const int WS_EX_LAYERED = 0x00080000;
         const int WS_EX_TOOLWINDOW = 0x00000080;
         const int WS_EX_APPWINDOW = 0x00040000;
+        const int WM_CLOSE = 0x0010;
         const int WM_DPICHANGED = 0x02E0;
         const int ULW_ALPHA = 0x02;
         const byte AC_SRC_OVER = 0x00;
@@ -298,6 +300,7 @@ namespace ContextCacheHost {
         public const int ORB_DISC_LOGICAL = 48;
         public const int ORB_SHADOW_PAD_LOGICAL = 8;
         public const int ORB_CANVAS_LOGICAL = ORB_DISC_LOGICAL + ORB_SHADOW_PAD_LOGICAL * 2; // 64px
+        public const int DOUBLE_CLICK_WINDOW_MS = 240;
 
         private float _dpiScale = 1.0f;
         private bool _isDark = false;
@@ -312,7 +315,10 @@ namespace ContextCacheHost {
         private bool _dragging = false;
         private Point _dragStartCursor;
         private Point _dragStartLocation;
-        private int _lastClickTick = 0;
+        private bool _pendingClickActive = false;
+        private long _pendingClickStamp = 0;
+        private bool _secondDownWithinWindow = false;
+        private bool _allowClose = false;
         private Timer _singleClickTimer;
         private ToolTip _toolTip;
         public bool IsMorphing = false;
@@ -320,6 +326,7 @@ namespace ContextCacheHost {
         public Action OnSingleClick;
         public Action OnDoubleClick;
         public Action OnContextMenuRequested;
+        public Action OnCloseRequested;
         public Action<Point> OnDragFinished;
 
         public OrbOverlayForm(float dpiScale, bool isDark, bool topMost) {
@@ -333,10 +340,25 @@ namespace ContextCacheHost {
             int px = CanvasPx();
             Size = new Size(px, px);
 
-            _singleClickTimer = new Timer { Interval = 160 };
+            _singleClickTimer = new Timer { Interval = DOUBLE_CLICK_WINDOW_MS };
             _singleClickTimer.Tick += delegate {
-                _singleClickTimer.Stop();
-                _lastClickTick = 0;
+                if (!_pendingClickActive || IsDisposed || IsMorphing || !Visible) {
+                    CancelPendingClick();
+                    return;
+                }
+                if (_mouseDown) {
+                    // Defer firing while second press is held; OnMouseUp resolves click vs drag vs double-click
+                    _singleClickTimer.Stop();
+                    return;
+                }
+                double elapsedMs = ElapsedSincePendingClickMs();
+                if (elapsedMs < DOUBLE_CLICK_WINDOW_MS) {
+                    int remain = Math.Max(15, (int)Math.Ceiling(DOUBLE_CLICK_WINDOW_MS - elapsedMs));
+                    _singleClickTimer.Interval = remain;
+                    _singleClickTimer.Start();
+                    return;
+                }
+                CancelPendingClick();
                 if (OnSingleClick != null) OnSingleClick();
             };
 
@@ -347,6 +369,27 @@ namespace ContextCacheHost {
                 ReshowDelay = 100,
                 ShowAlways = true
             };
+        }
+
+        private double ElapsedSincePendingClickMs() {
+            if (!_pendingClickActive || _pendingClickStamp == 0) return double.MaxValue;
+            return (Stopwatch.GetTimestamp() - _pendingClickStamp) * 1000.0 / Stopwatch.Frequency;
+        }
+
+        public void CancelPendingClick() {
+            if (_singleClickTimer != null) {
+                try { _singleClickTimer.Stop(); } catch {}
+            }
+            _pendingClickActive = false;
+            _pendingClickStamp = 0;
+            _secondDownWithinWindow = false;
+        }
+
+        public void AllowAndDispose() {
+            _allowClose = true;
+            CancelPendingClick();
+            try { HideOrb(); } catch {}
+            try { Dispose(); } catch {}
         }
 
         public int CanvasPx() {
@@ -378,6 +421,12 @@ namespace ContextCacheHost {
         }
 
         protected override void WndProc(ref Message m) {
+            if (m.Msg == WM_CLOSE && !_allowClose) {
+                CancelPendingClick();
+                if (OnCloseRequested != null) OnCloseRequested();
+                m.Result = IntPtr.Zero;
+                return;
+            }
             if (m.Msg == WM_DPICHANGED) {
                 try {
                     long wp = m.WParam.ToInt64();
@@ -468,7 +517,7 @@ namespace ContextCacheHost {
         }
 
         public void HideOrb() {
-            if (_singleClickTimer != null) _singleClickTimer.Stop();
+            CancelPendingClick();
             _mouseDown = false;
             _dragging = false;
             _pressed = false;
@@ -480,6 +529,16 @@ namespace ContextCacheHost {
                 ShowWindow(Handle, 0); // SW_HIDE
             }
             Visible = false;
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e) {
+            CancelPendingClick();
+            if (!_allowClose && e.CloseReason == CloseReason.UserClosing) {
+                e.Cancel = true;
+                if (OnCloseRequested != null) OnCloseRequested();
+                return;
+            }
+            base.OnFormClosing(e);
         }
 
         private Color GetAccentColor() {
@@ -792,13 +851,30 @@ namespace ContextCacheHost {
         protected override void OnMouseDown(MouseEventArgs e) {
             base.OnMouseDown(e);
             if (IsMorphing) return;
+            if (e.Button == MouseButtons.Right) {
+                CancelPendingClick();
+                return;
+            }
             if (e.Button == MouseButtons.Left) {
                 _mouseDown = true;
                 _dragging = false;
                 _pressed = true;
+                _secondDownWithinWindow = _pendingClickActive && ElapsedSincePendingClickMs() <= DOUBLE_CLICK_WINDOW_MS;
                 _dragStartCursor = Cursor.Position;
                 _dragStartLocation = Location;
                 Capture = true;
+                RepaintLayered();
+            }
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e) {
+            base.OnMouseCaptureChanged(e);
+            if (!Capture && _mouseDown) {
+                _mouseDown = false;
+                _dragging = false;
+                _pressed = false;
+                Cursor = Cursors.Hand;
+                CancelPendingClick();
                 RepaintLayered();
             }
         }
@@ -813,8 +889,7 @@ namespace ContextCacheHost {
                 int threshold = Math.Max(4, (int)Math.Round(4 * _dpiScale));
                 if (dx * dx + dy * dy < threshold * threshold) return;
                 _dragging = true;
-                _singleClickTimer.Stop();
-                _lastClickTick = 0;
+                CancelPendingClick();
                 Cursor = Cursors.SizeAll;
                 if (_toolTip != null && IsHandleCreated) {
                     try { _toolTip.Hide(this); } catch {}
@@ -829,37 +904,42 @@ namespace ContextCacheHost {
             base.OnMouseUp(e);
             if (IsMorphing) return;
             if (e.Button == MouseButtons.Right) {
+                CancelPendingClick();
                 if (OnContextMenuRequested != null) OnContextMenuRequested();
                 return;
             }
             if (e.Button != MouseButtons.Left || !_mouseDown) return;
             bool wasDragging = _dragging;
+            bool secondDownEligible = _secondDownWithinWindow;
             _mouseDown = false;
             _dragging = false;
             _pressed = false;
+            _secondDownWithinWindow = false;
             Capture = false;
             Cursor = Cursors.Hand;
             RepaintLayered();
 
             if (wasDragging) {
+                CancelPendingClick();
                 if (OnDragFinished != null) OnDragFinished(Location);
                 return;
             }
 
-            int now = Environment.TickCount;
-            if (_lastClickTick != 0 && unchecked(now - _lastClickTick) <= 220) {
-                _singleClickTimer.Stop();
-                _lastClickTick = 0;
+            if (_pendingClickActive && (secondDownEligible || ElapsedSincePendingClickMs() <= DOUBLE_CLICK_WINDOW_MS)) {
+                CancelPendingClick();
                 if (OnDoubleClick != null) OnDoubleClick();
             } else {
-                _lastClickTick = now;
+                _pendingClickActive = true;
+                _pendingClickStamp = Stopwatch.GetTimestamp();
                 _singleClickTimer.Stop();
+                _singleClickTimer.Interval = DOUBLE_CLICK_WINDOW_MS;
                 _singleClickTimer.Start();
             }
         }
 
         protected override void Dispose(bool disposing) {
             if (disposing) {
+                CancelPendingClick();
                 if (_singleClickTimer != null) {
                     try { _singleClickTimer.Stop(); _singleClickTimer.Dispose(); } catch {}
                     _singleClickTimer = null;
@@ -1011,6 +1091,7 @@ namespace ContextCacheHost {
 
         private readonly string _url;
         private readonly string _userDataDir;
+        private readonly string _focusEventPrefix;
         private bool _isDark;
         private readonly int _logicalW;
         private readonly int _logicalH;
@@ -1081,10 +1162,15 @@ namespace ContextCacheHost {
             : this(url, width, height, posX, posY, topMost, isDark, userDataDir, initialMode, orbX, orbY, -99999, -99999, false) {
         }
 
-        public FloatingForm(string url, int width, int height, int posX, int posY, bool topMost, bool isDark, string userDataDir, string initialMode, int orbX, int orbY, int miniBarX, int miniBarY, bool initialMaximized) {
+        public FloatingForm(string url, int width, int height, int posX, int posY, bool topMost, bool isDark, string userDataDir, string initialMode, int orbX, int orbY, int miniBarX, int miniBarY, bool initialMaximized)
+            : this(url, width, height, posX, posY, topMost, isDark, userDataDir, initialMode, orbX, orbY, miniBarX, miniBarY, initialMaximized, @"Local\ContextCacheFocus_") {
+        }
+
+        public FloatingForm(string url, int width, int height, int posX, int posY, bool topMost, bool isDark, string userDataDir, string initialMode, int orbX, int orbY, int miniBarX, int miniBarY, bool initialMaximized, string focusEventPrefix) {
             _url = url;
             _isDark = isDark;
             _userDataDir = userDataDir;
+            _focusEventPrefix = string.IsNullOrWhiteSpace(focusEventPrefix) ? @"Local\ContextCacheFocus_" : focusEventPrefix;
             _logicalW = Math.Max(MIN_SHARED_LOGICAL_WIDTH, Math.Min(MAX_SHARED_LOGICAL_WIDTH, width));
             _logicalH = Math.Max(MIN_CONSOLE_LOGICAL_HEIGHT, Math.Min(1200, height));
             _sharedLogicalWidth = _logicalW;
@@ -1734,6 +1820,7 @@ namespace ContextCacheHost {
             _orbForm.OnSingleClick = delegate { EnterMiniBarMode(_miniBarLogicalHeight); };
             _orbForm.OnDoubleClick = delegate { EnterConsoleMode(); };
             _orbForm.OnContextMenuRequested = delegate { ShowOrbContextMenu(); };
+            _orbForm.OnCloseRequested = delegate { RequestGracefulClose(); };
             _orbForm.OnDragFinished = delegate(Point loc) {
                 int canvasPx = _orbForm != null ? _orbForm.CanvasPx() : OrbPx();
                 Point clamped = ClampToWorkingArea(loc.X, loc.Y, canvasPx, canvasPx);
@@ -1986,6 +2073,7 @@ namespace ContextCacheHost {
 
         private void EnterOrbMode() {
             CancelMorphAnimation();
+            if (_orbForm != null && !_orbForm.IsDisposed) _orbForm.CancelPendingClick();
             if (_windowMode == WindowMode.Orb) {
                 EnsureOrbForm();
                 if (_orbForm != null && !_orbForm.Visible) {
@@ -2084,6 +2172,7 @@ namespace ContextCacheHost {
 
         private void EnterMiniBarMode(int logicalHeight) {
             CancelMorphAnimation();
+            if (_orbForm != null && !_orbForm.IsDisposed) _orbForm.CancelPendingClick();
             if (logicalHeight > 0) {
                 _miniBarLogicalHeight = Math.Max(36, Math.Min(120, logicalHeight));
             }
@@ -2187,6 +2276,7 @@ namespace ContextCacheHost {
 
         private void EnterConsoleMode() {
             CancelMorphAnimation();
+            if (_orbForm != null && !_orbForm.IsDisposed) _orbForm.CancelPendingClick();
             bool leavingOrb = (_windowMode == WindowMode.Orb);
             bool animateFromOrb = leavingOrb && _orbForm != null && !_orbForm.IsDisposed && _orbForm.Visible && _webview != null && IsHandleCreated;
             Point clamped;
@@ -2497,7 +2587,8 @@ namespace ContextCacheHost {
             ApplyDwmChrome();
             if (_focusEvent == null) {
                 try {
-                    string evName = @"Local\ContextCacheFocus_" + Process.GetCurrentProcess().Id;
+                    string pfx = string.IsNullOrWhiteSpace(_focusEventPrefix) ? @"Local\ContextCacheFocus_" : _focusEventPrefix;
+                    string evName = pfx + Process.GetCurrentProcess().Id;
                     _focusEvent = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset, evName);
                     _focusWaitHandle = System.Threading.ThreadPool.RegisterWaitForSingleObject(_focusEvent, (state, timedOut) => {
                         if (!IsDisposed && IsHandleCreated) {
@@ -2636,7 +2727,7 @@ namespace ContextCacheHost {
                 _orbToolTip = null;
             }
             if (_orbForm != null) {
-                try { _orbForm.HideOrb(); _orbForm.Dispose(); } catch {}
+                try { _orbForm.AllowAndDispose(); } catch {}
                 _orbForm = null;
             }
             if (_controller != null) {
@@ -2699,8 +2790,151 @@ namespace ContextCacheHost {
             }
         }
 
+        private static System.Collections.Generic.List<string> TokenizeBrowserArgs(string raw) {
+            var tokens = new System.Collections.Generic.List<string>();
+            if (string.IsNullOrWhiteSpace(raw)) return tokens;
+            var cur = new System.Text.StringBuilder();
+            bool inQuotes = false;
+            bool escaped = false;
+            for (int i = 0; i < raw.Length; i++) {
+                char ch = raw[i];
+                if (escaped) {
+                    cur.Append(ch);
+                    escaped = false;
+                    continue;
+                }
+                if (ch == '\\' && inQuotes && i + 1 < raw.Length && (raw[i + 1] == '"' || raw[i + 1] == '\\')) {
+                    cur.Append(ch);
+                    escaped = true;
+                    continue;
+                }
+                if (ch == '"') {
+                    inQuotes = !inQuotes;
+                    cur.Append(ch);
+                    continue;
+                }
+                if (char.IsWhiteSpace(ch) && !inQuotes) {
+                    if (cur.Length > 0) {
+                        tokens.Add(cur.ToString());
+                        cur.Length = 0;
+                    }
+                    continue;
+                }
+                cur.Append(ch);
+            }
+            if (cur.Length > 0) tokens.Add(cur.ToString());
+            return tokens;
+        }
+
+        private static string UnquoteArgValue(string val) {
+            if (string.IsNullOrEmpty(val)) return "";
+            if (val.Length >= 2 && val[0] == '"' && val[val.Length - 1] == '"') {
+                return val.Substring(1, val.Length - 2);
+            }
+            return val;
+        }
+
+        public static string MergeOfflineWebViewArgs(string existing) {
+            string[] requiredSimpleFlags = new[] {
+                "--disable-background-networking",
+                "--disable-component-update",
+                "--disable-default-apps",
+                "--disable-domain-reliability",
+                "--disable-breakpad",
+                "--disable-client-side-phishing-detection",
+                "--disable-sync",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--no-pings",
+                "--safebrowsing-disable-auto-update",
+                "--disable-quic"
+            };
+            string[] requiredDisabledFeatures = new[] {
+                "msSmartScreenProtection",
+                "msEdgeAutofill",
+                "msEdgeCollections",
+                "msEdgeHubApps",
+                "msEdgeShopping",
+                "msEdgeTranslate",
+                "msEdgeComponentUpdater",
+                "msEdgeDomainActions",
+                "OptimizationHints",
+                "OptimizationGuideModelDownloading",
+                "MediaRouter",
+                "AutofillServerCommunication",
+                "CertificateTransparencyComponentUpdater",
+                "Translate"
+            };
+            const string defaultHostResolverRule = "--host-resolver-rules=\"MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost\"";
+
+            var simpleFlagSet = new System.Collections.Generic.HashSet<string>(requiredSimpleFlags, StringComparer.OrdinalIgnoreCase);
+            var seenSimple = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var features = new System.Collections.Generic.List<string>();
+            var seenFeatures = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var output = new System.Collections.Generic.List<string>();
+            bool hasHostResolverRules = false;
+            bool hasDisableFeatures = false;
+
+            var tokens = TokenizeBrowserArgs(existing);
+            for (int i = 0; i < tokens.Count; i++) {
+                string tok = tokens[i];
+                if (simpleFlagSet.Contains(tok)) {
+                    if (seenSimple.Add(tok)) output.Add(tok);
+                    continue;
+                }
+                if (tok.StartsWith("--disable-features=", StringComparison.OrdinalIgnoreCase)) {
+                    hasDisableFeatures = true;
+                    string rawVal = UnquoteArgValue(tok.Substring("--disable-features=".Length));
+                    string[] parts = rawVal.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                    for (int j = 0; j < parts.Length; j++) {
+                        string feat = parts[j].Trim();
+                        if (feat.Length > 0 && seenFeatures.Add(feat)) {
+                            features.Add(feat);
+                        }
+                    }
+                    continue;
+                }
+                if (tok.StartsWith("--host-resolver-rules=", StringComparison.OrdinalIgnoreCase)) {
+                    if (!hasHostResolverRules) {
+                        hasHostResolverRules = true;
+                        output.Add(tok);
+                    }
+                    continue;
+                }
+                output.Add(tok);
+            }
+
+            for (int i = 0; i < requiredSimpleFlags.Length; i++) {
+                string flag = requiredSimpleFlags[i];
+                if (seenSimple.Add(flag)) output.Add(flag);
+            }
+
+            for (int i = 0; i < requiredDisabledFeatures.Length; i++) {
+                string feat = requiredDisabledFeatures[i];
+                if (seenFeatures.Add(feat)) features.Add(feat);
+            }
+            if (features.Count > 0 || !hasDisableFeatures) {
+                output.Add("--disable-features=" + string.Join(",", features.ToArray()));
+            }
+
+            if (!hasHostResolverRules) {
+                output.Add(defaultHostResolverRule);
+            }
+
+            return string.Join(" ", output.ToArray());
+        }
+
+        private static void ApplyOfflineWebViewArgs() {
+            try {
+                string existing = Environment.GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") ?? "";
+                string merged = MergeOfflineWebViewArgs(existing);
+                Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", merged, EnvironmentVariableTarget.Process);
+            } catch {}
+        }
+
         private void InitWebView() {
             try {
+                ApplyOfflineWebViewArgs();
                 string dllPath = FindEmbeddedWebViewDll();
                 if (string.IsNullOrEmpty(dllPath)) {
                     FailAndClose("EmbeddedBrowserWebView.dll not found");
@@ -2866,6 +3100,7 @@ namespace ContextCacheHost {
             int miniBarX = -99999;
             int miniBarY = -99999;
             int maximized = 0;
+            string focusEventPrefix = @"Local\ContextCacheFocus_";
 
             if (args != null) {
                 for (int i = 0; i < args.Length; i++) {
@@ -2900,6 +3135,8 @@ namespace ContextCacheHost {
                         miniBarY = parsedInt; i++;
                     } else if (IsFlag(a, "Maximized") && next != null && int.TryParse(next, out parsedInt)) {
                         maximized = parsedInt; i++;
+                    } else if (IsFlag(a, "FocusEventPrefix") && next != null) {
+                        focusEventPrefix = next; i++;
                     }
                 }
             }
@@ -2922,7 +3159,7 @@ namespace ContextCacheHost {
             bool isMaximized = (maximized != 0);
             FloatingForm form = null;
             try {
-                form = new FloatingForm(url, width, height, posX, posY, isTopMost, isDark, userDataDir, mode, orbX, orbY, miniBarX, miniBarY, isMaximized);
+                form = new FloatingForm(url, width, height, posX, posY, isTopMost, isDark, userDataDir, mode, orbX, orbY, miniBarX, miniBarY, isMaximized, focusEventPrefix);
                 form.Show();
                 Application.Run(form);
             } catch (Exception ex) {
@@ -2953,7 +3190,7 @@ Add-Type -TypeDefinition $csharp -ReferencedAssemblies System.Windows.Forms,Syst
 $isDark = ($Theme -eq 'dark')
 $isTopMost = ($TopMost -ne 0)
 $isMaximized = ($Maximized -ne 0)
-$form = New-Object ContextCacheHost.FloatingForm($Url, $Width, $Height, $PosX, $PosY, $isTopMost, $isDark, $UserDataDir, $Mode, $OrbX, $OrbY, $MiniBarX, $MiniBarY, $isMaximized)
+$form = New-Object ContextCacheHost.FloatingForm($Url, $Width, $Height, $PosX, $PosY, $isTopMost, $isDark, $UserDataDir, $Mode, $OrbX, $OrbY, $MiniBarX, $MiniBarY, $isMaximized, $FocusEventPrefix)
 $form.Show()
 try {
   [System.Windows.Forms.Application]::Run($form)

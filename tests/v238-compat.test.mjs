@@ -87,6 +87,11 @@ test('v2.38 compat: Stop checkpoint isolates IDs across projects and Doctor tole
   fs.mkdirSync(projB, { recursive: true });
 
   try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dataDir, 'config.json'),
+      JSON.stringify({ hooks: { stopAutoSnapshot: true } })
+    );
     const convId = '11111111-2222-4333-8444-555555555555';
     const tDir = path.join(appDataDir, 'brain', convId, '.system_generated', 'logs');
     fs.mkdirSync(tDir, { recursive: true });

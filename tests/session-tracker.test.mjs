@@ -48,6 +48,14 @@ test('Session tracker follows active conversation across 3 conversations, switch
   const projB = path.join(root, 'project-beta');
 
   try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dataDir, 'config.json'),
+      JSON.stringify({
+        sessionStartBudgetTokens: 450,
+        hooks: { sessionStartBrief: true, postInvocationBanner: true, stopAutoSnapshot: true, timingHooks: true },
+      })
+    );
     fs.mkdirSync(projA, { recursive: true });
     fs.mkdirSync(projB, { recursive: true });
     fs.writeFileSync(path.join(projA, 'AGENTS.md'), '# Alpha Rules\nAlpha workspace guidance.\n');

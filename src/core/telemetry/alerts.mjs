@@ -26,7 +26,7 @@ export function evaluateAlerts(calls, config, contextPct = null) {
       code: 'context_high',
       level: 'warning',
       title: `上下文占用 ${pct.toFixed(1)}%，已超过 ${config.alerts.contextWarningPct}% 警戒线`,
-      detail: `剩余空间约 ${freeK.toFixed(1)}K，建议先生成交接胶囊沉淀核心决策再执行 /compact。`,
+      detail: `剩余空间约 ${freeK.toFixed(1)}K，如需延续长任务，可整理检查点并开启新会话接续。`,
     });
   }
 
@@ -35,9 +35,9 @@ export function evaluateAlerts(calls, config, contextPct = null) {
   for (const d of recentDrops.slice(0, 2)) {
     alerts.push({
       code: 'cache_drop',
-      level: 'error',
-      title: `步骤 [${d.agentTag}] #${d.stepIndex} 发生缓存击穿（命中 ${d.cacheHitRate.toFixed(1)}%）`,
-      detail: d.dropDetail || `归因：${d.dropReason}`,
+      level: 'info',
+      title: `步骤 [${d.agentTag}] #${d.stepIndex} 缓存命中回落（${d.cacheHitRate.toFixed(1)}%）`,
+      detail: d.dropDetail || `观测归因：${d.dropReason}`,
     });
   }
 
@@ -96,9 +96,9 @@ export function evaluateAlerts(calls, config, contextPct = null) {
   if (mediaDrop) {
     alerts.push({
       code: 'long_ctx_media_cache_risk',
-      level: 'warning',
-      title: `长上下文（${Math.round(mediaDrop.contextTokens / 1000)}K）媒体注入伴随缓存击穿`,
-      detail: `步骤 [${mediaDrop.agentTag}] #${mediaDrop.stepIndex} 在高上下文中注入图片/媒体后缓存命中骤降至 ${mediaDrop.cacheHitRate.toFixed(1)}%，建议将图片查看委托给子代理返回纯文本结论。`,
+      level: 'info',
+      title: `长上下文（${Math.round(mediaDrop.contextTokens / 1000)}K）媒体注入伴随缓存回落`,
+      detail: `步骤 [${mediaDrop.agentTag}] #${mediaDrop.stepIndex} 在高上下文中注入图片/媒体后缓存命中降至 ${mediaDrop.cacheHitRate.toFixed(1)}%（仅作观测记录）。`,
     });
   }
 

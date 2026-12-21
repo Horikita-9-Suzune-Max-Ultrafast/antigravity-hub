@@ -9,6 +9,7 @@ import { getMiniBarModules, parseSizeDimensions } from '../core/store.mjs';
 import { renderIcon } from '../components/icons.mjs';
 
 const MODE_SIZE_RANK = { orb: 0, minibar: 1, console: 2 };
+const isDotChip = (m) => m === 'kv' || m === 'elapsed';
 const chipWidthCache = new Map();
 const CHIP_WIDTH_CACHE_MAX = 256;
 const ORB_RING_RADIUS = 19;
@@ -64,7 +65,7 @@ export function computeMiniBarFitPlan({ chips, availWidth, gap = 5 }) {
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
       const text = c.mod === 'model' && useShort && c.shortText ? c.shortText : c.text;
-      total += estimateChipWidthPx(text, { hasDot: c.mod === 'kv' });
+      total += estimateChipWidthPx(text, { hasDot: isDotChip(c.mod) });
       if (i > 0) total += gap;
     }
     return total;
@@ -92,7 +93,7 @@ export function computeMiniBarFitPlan({ chips, availWidth, gap = 5 }) {
   for (let i = 0; i < available.length; i++) {
     const c = available[i];
     const text = c.mod === 'model' && useShortModel && c.shortText ? c.shortText : c.text;
-    const w = estimateChipWidthPx(text, { hasDot: c.mod === 'kv' });
+    const w = estimateChipWidthPx(text, { hasDot: isDotChip(c.mod) });
     const nextUsed = used === 0 ? w : used + gap + w;
     if (nextUsed <= availWidth || i === 0) {
       used = nextUsed;
@@ -464,11 +465,11 @@ export function createNativeChromeModule({
           const label = lang === 'en' ? `${cache.toFixed(0)}% Hit` : `${cache.toFixed(0)}% 缓存`;
           return `<span class="mini-mod-chip mono-num" data-mod="cache" data-available="true" data-text="${esc(label)}" title="${esc(tr('titlebar.miniSummaryTitle', { pct: pct.toFixed(1), cache: cache.toFixed(1), mode: followTag }))}">${esc(label)}</span>`;
         }
-        if (mod === 'kv') {
+        if (isDotChip(mod)) {
           const kvText = kv?.text || '--:--';
           const kvVis = Boolean(kv?.visible);
-          const kvSt = kvVis ? kv.state : 'muted';
-          return `<span class="mini-mod-chip mono-num" data-mod="kv" data-available="${kvVis ? 'true' : 'false'}" data-kv-state="${esc(kvSt)}" data-text="${esc(kvText)}" title="${esc(kv?.title || '')}"><span class="mini-mod-dot" aria-hidden="true"></span><span class="mini-mod-val">${esc(kvText)}</span></span>`;
+          const kvSt = mod === 'kv' ? (kvVis ? kv.state : 'muted') : 'neutral';
+          return `<span class="mini-mod-chip mono-num" data-mod=${mod} data-available=${kvVis} data-kv-state=${esc(kvSt)} data-text="${esc(kvText)}" title="${esc(kv?.title || '')}"><span class=mini-mod-dot aria-hidden=true></span><span class=mini-mod-val>${esc(kvText)}</span></span>`;
         }
         if (mod === 'tps') {
           const text = hasCalls || tps > 0 ? `${tps.toFixed(1)} t/s` : '-- t/s';

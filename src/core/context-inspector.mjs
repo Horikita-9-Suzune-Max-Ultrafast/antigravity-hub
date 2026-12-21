@@ -253,9 +253,9 @@ export function inspectContext(params = {}, options = {}) {
     if (fixedActive + messagesTokens <= usedTokens) {
       systemBaselineTokens = Math.max(0, usedTokens - fixedActive - messagesTokens);
     } else {
-      systemBaselineTokens = Math.min(12000, Math.round(usedTokens * 0.1));
-      const budgetForMsg = Math.max(0, usedTokens - fixedActive - systemBaselineTokens);
-      messagesTokens = budgetForMsg;
+      // Do not fabricate a synthetic 10% residual when static estimate exceeds measured total
+      systemBaselineTokens = 0;
+      messagesTokens = Math.max(0, usedTokens - fixedActive);
     }
   }
 
@@ -388,7 +388,7 @@ export function inspectContext(params = {}, options = {}) {
   const attrParts = [];
   if (usedPercent >= config.alerts.contextWarningPct) {
     attrParts.push(
-      `当前上下文已达 ${usedPercent}%（超过 ${config.alerts.contextWarningPct}% 警戒线），建议先生成交接胶囊再执行 /compact`
+      `当前上下文已达 ${usedPercent}%（超过 ${config.alerts.contextWarningPct}% 警戒线），如需延续长任务，可整理检查点并开启新会话接续`
     );
   } else if (top1 && effectiveUsed > 0) {
     const share = ((top1.tokens / limitTokens) * 100).toFixed(1);

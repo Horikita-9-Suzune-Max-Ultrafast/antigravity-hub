@@ -26,7 +26,7 @@ test('v1.5.3 config defaults & sanitization for startup popout, mini bar, and Ge
   const def = sanitizeConfig({});
   assert.equal(def.popout.autoLaunchOnStartup, true);
   assert.equal(def.popout.miniBarPreset, 'standard');
-  assert.deepEqual(def.popout.miniBarModules, VALID_MINI_BAR_MODULES);
+  assert.deepEqual(def.popout.miniBarModules, ['context', 'cache', 'kv', 'tps', 'model']);
   assert.equal(def.popout.miniBarCustomWidth, null);
   assert.equal(def.kvCache.enabled, true);
   assert.equal(def.kvCache.ttlMinutes, 15);
@@ -45,7 +45,7 @@ test('v1.5.3 config defaults & sanitization for startup popout, mini bar, and Ge
   });
   assert.equal(custom.popout.autoLaunchOnStartup, false);
   assert.equal(custom.popout.miniBarPreset, 'standard');
-  assert.deepEqual(custom.popout.miniBarModules, ['model', 'tps', 'context', 'cache', 'kv']);
+  assert.deepEqual(custom.popout.miniBarModules, ['model', 'tps', 'context', 'cache', 'elapsed']);
   assert.equal(custom.popout.miniBarCustomWidth, 380);
   assert.equal(custom.kvCache.enabled, false);
   assert.equal(custom.kvCache.ttlMinutes, 60);

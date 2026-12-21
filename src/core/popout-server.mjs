@@ -354,6 +354,7 @@ export function buildWinHostCliArgs({
   maximized = false,
   theme = 'light',
   userDataDir = '',
+  focusEventPrefix = '',
 }) {
   const pos = normalizeHostPoint(position);
   const miniPos = normalizeHostPoint(miniBarPosition);
@@ -387,6 +388,9 @@ export function buildWinHostCliArgs({
   if (orbPos) {
     args.push('-OrbX', String(orbPos.x), '-OrbY', String(orbPos.y));
   }
+  if (focusEventPrefix && typeof focusEventPrefix === 'string' && focusEventPrefix !== 'Local\\ContextCacheFocus_') {
+    args.push('-FocusEventPrefix', focusEventPrefix);
+  }
   return args;
 }
 
@@ -403,8 +407,14 @@ export class PopoutServerManager {
     resolveWallpaper = null,
     onAutoStop = null,
     onHostState = null,
+    onHostReady = null,
+    onHostClosed = null,
     stopGraceMs = DEFAULT_STOP_GRACE_MS,
     dataDir = null,
+    userDataDir = null,
+    focusEventPrefix = 'Local\\ContextCacheFocus_',
+    windowTitle = 'Context Cache & Telemetry',
+    cspHeader = null,
   }) {
     this.getHtml = getHtml;
     this.handleAppTool = handleAppTool;
@@ -412,7 +422,13 @@ export class PopoutServerManager {
     this.resolveWallpaper = resolveWallpaper;
     this.onAutoStop = onAutoStop;
     this.onHostState = onHostState;
+    this.onHostReady = onHostReady;
+    this.onHostClosed = onHostClosed;
     this.dataDir = dataDir;
+    this.userDataDir = userDataDir;
+    this.focusEventPrefix = focusEventPrefix || 'Local\\ContextCacheFocus_';
+    this.windowTitle = windowTitle || 'Context Cache & Telemetry';
+    this.cspHeader = cspHeader || null;
     this.stopGraceMs = Math.max(50, Number(stopGraceMs) || DEFAULT_STOP_GRACE_MS);
     this.server = null;
     this.port = null;
@@ -427,6 +443,8 @@ export class PopoutServerManager {
     this.stopTimer = null;
     this.sweeperTimer = null;
     this._launchPromise = null;
+    this._launchGeneration = 0;
+    this._activeLaunchToken = 0;
     this._pendingHostStatePatch = null;
     this._hostStateTimer = null;
     this._lastPersistedHostStateKey = '';
@@ -469,6 +487,30 @@ export class PopoutServerManager {
     } catch {
       /* fail-open on host state persistence */
     }
+  }
+
+  _isLaunchActive(token) {
+    return Number(token) > 0 && token === this._activeLaunchToken;
+  }
+
+  _invalidateActiveLaunch() {
+    this._launchGeneration += 1;
+    this._activeLaunchToken = 0;
+    this._launchPromise = null;
+  }
+
+  _buildCancelledLaunchResult(size = null) {
+    return {
+      ...this.getStatus(),
+      running: false,
+      windowOpen: false,
+      launched: false,
+      reused: false,
+      cancelled: true,
+      reason: 'cancelled',
+      lastHostError: this.lastHostError,
+      ...(size ? { size } : {}),
+    };
   }
 
   _cancelPendingStop() {
@@ -619,7 +661,7 @@ export class PopoutServerManager {
     this.token = crypto.randomBytes(24).toString('hex');
     this.activeClients.clear();
 
-    this.server = http.createServer(async (req, res) => {
+    const srv = http.createServer(async (req, res) => {
       try {
         const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
         const headerToken = req.headers['x-cc-token'];
@@ -632,10 +674,14 @@ export class PopoutServerManager {
 
         if (req.method === 'GET' && urlObj.pathname === '/') {
           const html = this.getHtml();
-          res.writeHead(200, {
+          const headers = {
             'Content-Type': 'text/html; charset=utf-8',
             'Cache-Control': 'no-store',
-          });
+          };
+          if (this.cspHeader) {
+            headers['Content-Security-Policy'] = this.cspHeader;
+          }
+          res.writeHead(200, headers);
           res.end(html);
           return;
         }
@@ -733,7 +779,11 @@ export class PopoutServerManager {
         if (req.method === 'POST' && urlObj.pathname === '/api/tool') {
           const parsed = await this._readJsonBody(req);
           const result = await this.handleAppTool(parsed.name, parsed.arguments || {});
-          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          const httpStatus =
+            result?.isError && (result.statusCode === 403 || result.statusCode === 404 || result.statusCode === 400)
+              ? result.statusCode
+              : 200;
+          res.writeHead(httpStatus, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify(result));
           return;
         }
@@ -786,15 +836,30 @@ export class PopoutServerManager {
       }
     });
 
+    this.server = srv;
     await new Promise((resolve, reject) => {
-      this.server.once('error', reject);
-      this.server.listen(0, '127.0.0.1', () => {
-        const addr = this.server.address();
+      srv.once('error', reject);
+      srv.listen(0, '127.0.0.1', () => {
+        if (this.server !== srv) {
+          try {
+            srv.close(() => resolve());
+            srv.closeIdleConnections?.();
+            srv.closeAllConnections?.();
+          } catch {
+            resolve();
+          }
+          return;
+        }
+        const addr = srv.address();
         this.port = typeof addr === 'object' && addr ? addr.port : null;
         this.serverStartedAt = Date.now();
         resolve();
       });
     });
+
+    if (this.server !== srv) {
+      return this.getStatus();
+    }
 
     this.sweeperTimer = setInterval(() => {
       if (this.hostMode === 'webview2' && this.hostPid && !this._isHostProcessAlive()) {
@@ -814,6 +879,7 @@ export class PopoutServerManager {
   }
 
   async stop({ userClosed = undefined } = {}) {
+    this._invalidateActiveLaunch();
     this._flushPendingHostState();
     this._clearTimers();
     this.activeClients.clear();
@@ -879,14 +945,18 @@ export class PopoutServerManager {
     if (process.platform !== 'win32') return false;
     try {
       const pid = this.hostPid && this._isHostProcessAlive() ? Number(this.hostPid) : 0;
+      const evPrefixSafe = String(this.focusEventPrefix || 'Local\\ContextCacheFocus_').replace(/'/g, "''");
+      const titleSafe = String(this.windowTitle || 'Context Cache & Telemetry').replace(/'/g, "''");
       const evBlock = pid
         ? `
-try {
-  $ev = [System.Threading.EventWaitHandle]::OpenExisting('Local\\ContextCacheFocus_${pid}')
-  $ok = $ev.Set()
-  $ev.Dispose()
-  if ($ok) { exit 0 }
-} catch {}
+foreach ($pfx in @('${evPrefixSafe}', 'Local\\ContextCacheFocus_')) {
+  try {
+    $ev = [System.Threading.EventWaitHandle]::OpenExisting($pfx + '${pid}')
+    $ok = $ev.Set()
+    $ev.Dispose()
+    if ($ok) { exit 0 }
+  } catch {}
+}
 `
         : '';
       const psScript = `${evBlock}
@@ -900,7 +970,7 @@ public static class WinFocusHelper {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 }
 "@
-$hwnd = [WinFocusHelper]::FindWindow([IntPtr]::Zero, 'Context Cache & Telemetry')
+$hwnd = [WinFocusHelper]::FindWindow([IntPtr]::Zero, '${titleSafe}')
 if ($hwnd -ne [IntPtr]::Zero) {
   if ([WinFocusHelper]::IsIconic($hwnd)) { [void][WinFocusHelper]::ShowWindow($hwnd, 9) }
   [void][WinFocusHelper]::ShowWindow($hwnd, 5)
@@ -908,7 +978,7 @@ if ($hwnd -ne [IntPtr]::Zero) {
   if ($fg) { exit 0 }
 }
 $wshell = New-Object -ComObject WScript.Shell
-if ($wshell.AppActivate('Context Cache & Telemetry')) { exit 0 }
+if ($wshell.AppActivate('${titleSafe}')) { exit 0 }
 exit 2
 `;
       return await new Promise((resolve) => {
@@ -970,19 +1040,30 @@ exit 2
    * Always-on-Top pin, Win11 rounded corners, native drag/resize). Falls back to --app mode elsewhere.
    */
   async launchWindow(sizeOrOpts = '460x720', positionArg = null) {
-    if (this._launchPromise) {
-      await this._launchPromise.catch(() => {});
+    const prev = this._launchPromise;
+    const waitGeneration = this._launchGeneration;
+    if (prev) {
+      await prev.catch(() => {});
+      if (waitGeneration !== this._launchGeneration) {
+        return this._buildCancelledLaunchResult();
+      }
     }
-    const run = this._launchWindowInternal(sizeOrOpts, positionArg);
+    const launchToken = ++this._launchGeneration;
+    this._activeLaunchToken = launchToken;
+    const run = this._launchWindowInternal(sizeOrOpts, positionArg, launchToken);
     this._launchPromise = run;
     try {
       return await run;
     } finally {
       if (this._launchPromise === run) this._launchPromise = null;
+      if (this._activeLaunchToken === launchToken) this._activeLaunchToken = 0;
     }
   }
 
-  _launchBrowserFallback(status, { width, height, theme, position }) {
+  _launchBrowserFallback(status, { width, height, theme, position }, launchToken = null) {
+    if (launchToken != null && !this._isLaunchActive(launchToken)) {
+      return false;
+    }
     const fallbackUrl = `${status.url}&theme=${encodeURIComponent(theme)}`;
     const args = [`--app=${fallbackUrl}`, `--window-size=${width},${height}`];
     if (
@@ -1008,12 +1089,31 @@ exit 2
     return true;
   }
 
-  async _spawnAndHandshakeWinHost(command, args) {
+  async _spawnAndHandshakeWinHost(command, args, launchToken = null) {
+    const isLaunchActive = () => launchToken == null || this._isLaunchActive(launchToken);
+    if (!isLaunchActive()) {
+      return { ok: false, cancelled: true, errBuf: 'Launch cancelled' };
+    }
     const child = spawn(command, args, {
       detached: false,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
+    if (!isLaunchActive()) {
+      if (child.pid) {
+        try {
+          process.kill(child.pid);
+        } catch {
+          // already exited
+        }
+      }
+      child.stdout?.resume();
+      child.stderr?.resume();
+      child.stdout?.unref?.();
+      child.stderr?.unref?.();
+      child.unref();
+      return { ok: false, cancelled: true, errBuf: 'Launch cancelled' };
+    }
     this.hostPid = child.pid || null;
     this.hostMode = 'webview2';
     this.hostStartedAt = Date.now();
@@ -1027,7 +1127,10 @@ exit 2
         clearTimeout(timer);
         resolve(ok);
       };
-      const timer = setTimeout(() => finish(this._isHostProcessAlive()), 2500);
+      const timer = setTimeout(
+        () => finish(isLaunchActive() && this.hostPid === child.pid && this._isHostProcessAlive()),
+        2500
+      );
       timer.unref?.();
 
       let stdoutBuf = '';
@@ -1035,10 +1138,27 @@ exit 2
         const line = String(rawLine || '').trim();
         if (!line) return;
         if (line.startsWith('READY:')) {
+          if (!isLaunchActive()) {
+            if (child.pid) {
+              try {
+                process.kill(child.pid);
+              } catch {
+                // already exited
+              }
+            }
+            finish(false);
+            return;
+          }
+          try {
+            this.onHostReady?.(child.pid || null);
+          } catch {
+            // ignore
+          }
           finish(true);
           return;
         }
         if (line.startsWith('STATE:')) {
+          if (this.hostPid !== child.pid) return;
           const parsed = parseHostStateLine(line);
           if (parsed) {
             this._queueHostStatePersist(parsed, { immediate: parsed.closing });
@@ -1046,9 +1166,16 @@ exit 2
           return;
         }
         if (line === 'CLOSED') {
+          const isCurrentHost = child.pid != null && this.hostPid === child.pid;
+          if (!isCurrentHost) return;
           this._flushPendingHostState();
-          if (settled && this.hostPid === child.pid) {
+          if (settled) {
             this._handleHostProcessExited();
+          }
+          try {
+            this.onHostClosed?.(child.pid || null);
+          } catch {
+            // ignore
           }
         }
       };
@@ -1075,8 +1202,10 @@ exit 2
           handleStdoutLine(stdoutBuf);
           stdoutBuf = '';
         }
-        this._flushPendingHostState();
         const wasCurrentHost = this.hostPid === child.pid;
+        if (wasCurrentHost) {
+          this._flushPendingHostState();
+        }
         if (!settled) {
           if (wasCurrentHost) {
             this.hostPid = null;
@@ -1084,7 +1213,7 @@ exit 2
             this.hostStartedAt = 0;
             this.activeClients.clear();
           }
-          finish(code === 0 && this.hasActiveClient());
+          finish(isLaunchActive() && code === 0 && this.hasActiveClient());
           return;
         }
         if (wasCurrentHost) {
@@ -1098,6 +1227,22 @@ exit 2
     child.stdout?.unref?.();
     child.stderr?.unref?.();
     child.unref();
+
+    if (!isLaunchActive()) {
+      if (child.pid && this.hostPid === child.pid) {
+        this.hostPid = null;
+        this.hostMode = 'none';
+        this.hostStartedAt = 0;
+      }
+      if (child.pid) {
+        try {
+          process.kill(child.pid);
+        } catch {
+          // already exited
+        }
+      }
+      return { ok: false, cancelled: true, errBuf: 'Launch cancelled' };
+    }
 
     const ok = Boolean(handshakeOk && (this.hostPid === child.pid || this.hasActiveClient()));
     if (!ok && this.hostPid === child.pid) {
@@ -1113,18 +1258,27 @@ exit 2
     return { ok, errBuf: errBuf.trim() };
   }
 
-  async _launchWindowInternal(sizeOrOpts = '460x720', positionArg = null) {
+  async _launchWindowInternal(sizeOrOpts = '460x720', positionArg = null, launchToken = null) {
+    const isActive = () => launchToken == null || this._isLaunchActive(launchToken);
     const opts =
       sizeOrOpts && typeof sizeOrOpts === 'object'
         ? sizeOrOpts
         : { size: sizeOrOpts, position: positionArg, forceNew: false };
+    const [wRaw, hRaw] = String(opts.size || '460x720').split('x');
+    const width = Math.max(360, Math.min(1600, Number(wRaw) || 460));
+    const height = Math.max(460, Math.min(1200, Number(hRaw) || 720));
+    const size = `${width}x${height}`;
+
+    if (!isActive()) {
+      return this._buildCancelledLaunchResult(size);
+    }
 
     this._cancelPendingStop();
     this.userClosed = false;
     const status = await this.start();
-    const [wRaw, hRaw] = String(opts.size || '460x720').split('x');
-    const width = Math.max(360, Math.min(1600, Number(wRaw) || 460));
-    const height = Math.max(460, Math.min(1200, Number(hRaw) || 720));
+    if (!isActive()) {
+      return this._buildCancelledLaunchResult(size);
+    }
     const alwaysOnTop = opts.alwaysOnTop !== false;
     const theme = opts.theme === 'dark' ? 'dark' : 'light';
 
@@ -1144,13 +1298,16 @@ exit 2
     // Reuse existing live floating window unless forceNew is explicitly requested
     if (!opts.forceNew && canReuseLiveHost) {
       const focused = await this._focusExistingWindow();
+      if (!isActive()) {
+        return this._buildCancelledLaunchResult(size);
+      }
       if (focused || inStartupGrace) {
         return {
           ...this.getStatus(),
           launched: true,
           reused: true,
           focused,
-          size: `${width}x${height}`,
+          size,
         };
       }
       // Zombie host process whose window could not be located/focused: terminate and re-launch cleanly
@@ -1168,7 +1325,7 @@ exit 2
     // Preferred on Windows: native frameless WebView2 window (compiled-exe fast path -> PowerShell fail-open -> browser --app)
     if (this._hasWindowsWebView2()) {
       const nativeUrl = `${status.url}&native=1&topmost=${alwaysOnTop ? '1' : '0'}&theme=${encodeURIComponent(theme)}`;
-      const userDataDir = path.join(getDataDir({ dataDir: this.dataDir || undefined }), 'runtime', 'webview2');
+      const userDataDir = this.userDataDir || path.join(getDataDir({ dataDir: this.dataDir || undefined }), 'runtime', 'webview2');
       const hostCliArgs = buildWinHostCliArgs({
         nativeUrl,
         width,
@@ -1181,14 +1338,24 @@ exit 2
         maximized: Boolean(opts.maximized),
         theme,
         userDataDir,
+        focusEventPrefix: this.focusEventPrefix,
       });
 
       const hostErrors = [];
 
       // Tier 1: Locally compiled cached .exe (~140ms cold start, zero PowerShell startup overhead)
+      if (!isActive()) {
+        return this._buildCancelledLaunchResult(size);
+      }
       const compiledExe = ensureCompiledWinHostExe({ dataDir: this.dataDir || undefined });
       if (compiledExe) {
-        const res = await this._spawnAndHandshakeWinHost(compiledExe, hostCliArgs);
+        if (!isActive()) {
+          return this._buildCancelledLaunchResult(size);
+        }
+        const res = await this._spawnAndHandshakeWinHost(compiledExe, hostCliArgs, launchToken);
+        if (!isActive() || res?.cancelled) {
+          return this._buildCancelledLaunchResult(size);
+        }
         if (res.ok) {
           launched = true;
         } else {
@@ -1198,6 +1365,9 @@ exit 2
 
       // Tier 2: Fail-Open fallback to PowerShell Add-Type host script
       if (!launched) {
+        if (!isActive()) {
+          return this._buildCancelledLaunchResult(size);
+        }
         const psArgs = [
           '-NoProfile',
           '-STA',
@@ -1207,7 +1377,10 @@ exit 2
           WIN_HOST_SCRIPT,
           ...hostCliArgs,
         ];
-        const res = await this._spawnAndHandshakeWinHost('powershell.exe', psArgs);
+        const res = await this._spawnAndHandshakeWinHost('powershell.exe', psArgs, launchToken);
+        if (!isActive() || res?.cancelled) {
+          return this._buildCancelledLaunchResult(size);
+        }
         if (res.ok) {
           launched = true;
         } else {
@@ -1217,13 +1390,23 @@ exit 2
 
       // Tier 3: Browser --app fallback
       if (!launched) {
+        if (!isActive()) {
+          return this._buildCancelledLaunchResult(size);
+        }
         this.lastHostError = hostErrors.filter(Boolean).join(' | ') || 'WebView2 host exited before ready';
         const fallbackPos = opts.windowMode === 'minibar' && opts.miniBarPosition ? opts.miniBarPosition : opts.position;
-        launched = this._launchBrowserFallback(status, { width, height, theme, position: fallbackPos });
+        launched = this._launchBrowserFallback(status, { width, height, theme, position: fallbackPos }, launchToken);
       }
     } else {
+      if (!isActive()) {
+        return this._buildCancelledLaunchResult(size);
+      }
       const fallbackPos = opts.windowMode === 'minibar' && opts.miniBarPosition ? opts.miniBarPosition : opts.position;
-      launched = this._launchBrowserFallback(status, { width, height, theme, position: fallbackPos });
+      launched = this._launchBrowserFallback(status, { width, height, theme, position: fallbackPos }, launchToken);
+    }
+
+    if (!isActive()) {
+      return this._buildCancelledLaunchResult(size);
     }
 
     return {
@@ -1231,7 +1414,7 @@ exit 2
       launched,
       reused: false,
       lastHostError: this.lastHostError,
-      size: `${width}x${height}`,
+      size,
     };
   }
 }

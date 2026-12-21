@@ -38,14 +38,16 @@ test('Deploy handles Windows path with spaces, produces zero node_modules, valid
     assert.equal(path.resolve(srv.args[1]), path.join(pluginDir, 'src', 'mcp', 'server.mjs'));
     assert.equal(fs.existsSync(srv.args[1]), true);
 
-    // 3. Verify hooks.json uses relative paths (safe under spaced cwd) and has NO PreToolUse
+    // 3. Verify hooks.json defaults to opt-out empty {} (zero PreToolUse/auto-hooks) and legacy opt-in backup exists
     const hooksCfg = JSON.parse(fs.readFileSync(path.join(pluginDir, 'hooks.json'), 'utf8'));
     const hookSpec = hooksCfg['context-cache'];
     assert.equal(hookSpec.PreToolUse, undefined);
-    assert.ok(Array.isArray(hookSpec.SessionStart));
-    assert.ok(Array.isArray(hookSpec.PreInvocation));
-    assert.ok(Array.isArray(hookSpec.PostInvocation));
-    assert.ok(Array.isArray(hookSpec.Stop));
+    assert.deepEqual(hookSpec, {});
+    const legacyHooks = JSON.parse(fs.readFileSync(path.resolve('plugin/hooks.legacy-optin.json'), 'utf8'));
+    assert.ok(Array.isArray(legacyHooks['context-cache'].SessionStart));
+    assert.ok(Array.isArray(legacyHooks['context-cache'].PreInvocation));
+    assert.ok(Array.isArray(legacyHooks['context-cache'].PostInvocation));
+    assert.ok(Array.isArray(legacyHooks['context-cache'].Stop));
 
     // Execute deployed hook from spaced pluginDir cwd
     const hookExec = spawnSync(

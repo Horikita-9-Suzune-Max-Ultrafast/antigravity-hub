@@ -9,10 +9,40 @@ const MAX_VALID_EPOCH_MS = 2_500_000_000_000; // ~2049-03
 const MAX_TTFT_MS = 300_000;
 const MAX_MODEL_DURATION_MS = 600_000;
 
-const nativeMetricsCache = createLruCache(32); // normDbPath -> { sig, maxIdx, map }
+const nativeMetricsCache = createLruCache(32); // normDbPath -> { sig, dbSize, maxIdx, incompleteIdxs: Set<number>, map, quality }
+const TRAILING_RECHECK_WINDOW = 6;
+const MAX_INCOMPLETE_TRACKED = 32;
+const MAX_INCOMPLETE_LAG = 20;
 
 export function clearNativeStepMetricsCache() {
   nativeMetricsCache.clear();
+}
+
+function isCompleteNativeMetric(m) {
+  return (
+    m != null &&
+    m.modelDurationMs != null &&
+    m.ttftMs != null &&
+    m.thinkingTokens != null &&
+    m.contentTokens != null
+  );
+}
+
+function pruneIncompleteIdxs(incompleteIdxs, maxIdx) {
+  if (!(incompleteIdxs instanceof Set) || incompleteIdxs.size === 0) return new Set();
+  const kept = [...incompleteIdxs]
+    .filter((idx) => Number.isFinite(idx) && idx >= 0 && maxIdx - idx <= MAX_INCOMPLETE_LAG)
+    .sort((a, b) => b - a)
+    .slice(0, MAX_INCOMPLETE_TRACKED);
+  return new Set(kept);
+}
+
+function getFileSizeOrNeg(filePath) {
+  try {
+    return fs.statSync(filePath).size;
+  } catch {
+    return -1;
+  }
 }
 
 /**
@@ -180,68 +210,177 @@ export function parseNativeStepMetadataBlob(blob) {
   };
 }
 
+function computeQuality(map, hasDb, hadError) {
+  if (!hasDb) return 'db_unavailable';
+  if (hadError && map.size === 0) return 'db_unavailable';
+  if (map.size === 0) return 'transcript_fallback';
+  let complete = 0;
+  for (const m of map.values()) {
+    if (isCompleteNativeMetric(m)) complete++;
+  }
+  if (complete === map.size) return 'native_db_full';
+  return 'native_db_partial';
+}
+
 /**
- * Load per-step native millisecond TTFT, pure model duration, and exact thinking/content token split
- * from Antigravity's local read-only SQLite conversation store.
- * Incrementally decodes only newly appended steps (`idx > cached.maxIdx`) when DB/WAL grows,
- * falling back to full scan if DB was rotated or shrunk.
+ * Load per-step native millisecond TTFT, pure model duration, exact thinking/content token split,
+ * and quality metadata from Antigravity's local read-only SQLite conversation store.
+ *
+ * Fixes in-place update blind spot:
+ * - Detects DB shrink/replacement and triggers full rescan.
+ * - Re-checks trailing 6 steps + tracked incompleteIdxs (bounded to 32, dropped after lagging > 20 steps).
  */
-export function loadNativeStepMetrics(conversationId, options = {}) {
+export function loadNativeStepMetricsDetailed(conversationId, options = {}) {
   const dbPath = findNativeConversationDbPath(conversationId, options);
-  if (!dbPath) return new Map();
+  if (!dbPath) {
+    return { map: new Map(), quality: 'db_unavailable', completeCount: 0, totalCount: 0, maxIdx: -1, dbPath: null, dbSize: -1, sig: '-', error: null };
+  }
 
   const key = process.platform === 'win32' ? path.resolve(dbPath).toLowerCase() : path.resolve(dbPath);
+  const dbSize = getFileSizeOrNeg(dbPath);
   const sig = `${safeStatSig(dbPath)}|${safeStatSig(`${dbPath}-wal`)}`;
   const cached = nativeMetricsCache.get(key);
   if (cached && cached.sig === sig) {
-    return cached.map;
+    let completeCount = 0;
+    for (const m of cached.map.values()) {
+      if (isCompleteNativeMetric(m)) completeCount++;
+    }
+    return {
+      map: cached.map,
+      quality: cached.quality,
+      completeCount,
+      totalCount: cached.map.size,
+      maxIdx: cached.maxIdx,
+      dbPath,
+      dbSize: cached.dbSize,
+      sig,
+      error: null,
+    };
   }
 
   let map = new Map();
   let maxIdx = -1;
+  let incompleteIdxs = new Set();
   let db = null;
+  let errMsg = null;
+
   try {
     db = new DatabaseSync(dbPath, { readOnly: true });
     db.exec('PRAGMA busy_timeout = 500;');
 
     let canIncremental = false;
-    if (cached && cached.maxIdx >= 0 && cached.map instanceof Map) {
-      const maxRow = db.prepare('SELECT MAX(idx) AS maxIdx FROM steps WHERE metadata IS NOT NULL').get();
-      if (maxRow && maxRow.maxIdx != null && Number(maxRow.maxIdx) >= cached.maxIdx) {
+    let dbMaxIdx = -1;
+    if (
+      cached &&
+      cached.maxIdx >= 0 &&
+      cached.map instanceof Map &&
+      dbSize >= 0 &&
+      cached.dbSize >= 0 &&
+      dbSize >= cached.dbSize
+    ) {
+      const maxRow = db.prepare('SELECT MAX(idx) AS maxIdx FROM steps').get();
+      if (maxRow && maxRow.maxIdx != null) {
+        dbMaxIdx = Number(maxRow.maxIdx);
+        if (Number.isFinite(dbMaxIdx) && dbMaxIdx >= cached.maxIdx) {
+          canIncremental = true;
+        }
+      } else if (maxRow && maxRow.maxIdx == null && cached.maxIdx < 0) {
         canIncremental = true;
       }
     }
 
     if (canIncremental) {
       map = new Map(cached.map);
-      maxIdx = cached.maxIdx;
-      const rows = db.prepare('SELECT idx, metadata FROM steps WHERE idx > ? AND metadata IS NOT NULL').all(cached.maxIdx);
+      maxIdx = Math.max(cached.maxIdx, dbMaxIdx);
+      incompleteIdxs = new Set(cached.incompleteIdxs instanceof Set ? cached.incompleteIdxs : []);
+      const windowStart = Math.max(0, cached.maxIdx - TRAILING_RECHECK_WINDOW);
+      const extraIdxs = [...incompleteIdxs].filter((idx) => Number.isFinite(idx) && idx >= 0 && idx < windowStart);
+
+      let rows;
+      if (extraIdxs.length > 0) {
+        const placeholders = extraIdxs.map(() => '?').join(',');
+        rows = db
+          .prepare(`SELECT idx, metadata FROM steps WHERE idx > ? OR idx >= ? OR idx IN (${placeholders})`)
+          .all(cached.maxIdx, windowStart, ...extraIdxs);
+      } else {
+        rows = db
+          .prepare('SELECT idx, metadata FROM steps WHERE idx > ? OR idx >= ?')
+          .all(cached.maxIdx, windowStart);
+      }
+
       for (const row of rows) {
-        if (row == null || !Number.isFinite(Number(row.idx)) || !row.metadata) continue;
+        if (row == null || !Number.isFinite(Number(row.idx))) continue;
         const idxNum = Number(row.idx);
+        if (idxNum > maxIdx) maxIdx = idxNum;
+        if (!row.metadata) {
+          incompleteIdxs.add(idxNum);
+          continue;
+        }
         const parsed = parseNativeStepMetadataBlob(row.metadata);
         if (parsed) {
           map.set(idxNum, parsed);
-          if (idxNum > maxIdx) maxIdx = idxNum;
+          if (isCompleteNativeMetric(parsed)) {
+            incompleteIdxs.delete(idxNum);
+          } else {
+            incompleteIdxs.add(idxNum);
+          }
+        } else {
+          incompleteIdxs.add(idxNum);
         }
       }
+      incompleteIdxs = pruneIncompleteIdxs(incompleteIdxs, maxIdx);
     } else {
-      const rows = db.prepare('SELECT idx, metadata FROM steps WHERE metadata IS NOT NULL').all();
+      const rows = db.prepare('SELECT idx, metadata FROM steps').all();
       for (const row of rows) {
-        if (row == null || !Number.isFinite(Number(row.idx)) || !row.metadata) continue;
+        if (row == null || !Number.isFinite(Number(row.idx))) continue;
         const idxNum = Number(row.idx);
+        if (idxNum > maxIdx) maxIdx = idxNum;
+        if (!row.metadata) {
+          incompleteIdxs.add(idxNum);
+          continue;
+        }
         const parsed = parseNativeStepMetadataBlob(row.metadata);
         if (parsed) {
           map.set(idxNum, parsed);
-          if (idxNum > maxIdx) maxIdx = idxNum;
+          if (!isCompleteNativeMetric(parsed)) {
+            incompleteIdxs.add(idxNum);
+          }
+        } else {
+          incompleteIdxs.add(idxNum);
         }
       }
+      incompleteIdxs = pruneIncompleteIdxs(incompleteIdxs, maxIdx);
     }
 
-    nativeMetricsCache.set(key, { sig, maxIdx, map });
-  } catch {
+    const quality = computeQuality(map, true, false);
+    nativeMetricsCache.set(key, { sig, dbSize, maxIdx, incompleteIdxs, map, quality });
+
+    let completeCount = 0;
+    for (const m of map.values()) {
+      if (isCompleteNativeMetric(m)) completeCount++;
+    }
+    return { map, quality, completeCount, totalCount: map.size, maxIdx, dbPath, dbSize, sig, error: null };
+  } catch (err) {
+    errMsg = err?.message || String(err);
     // Strictly fail-open: never block telemetry when host DB is absent, locked, or changed
-    if (cached && cached.map instanceof Map) return cached.map;
+    if (cached && cached.map instanceof Map) {
+      let completeCount = 0;
+      for (const m of cached.map.values()) {
+        if (isCompleteNativeMetric(m)) completeCount++;
+      }
+      return {
+        map: cached.map,
+        quality: cached.quality || 'transcript_fallback',
+        completeCount,
+        totalCount: cached.map.size,
+        maxIdx: cached.maxIdx,
+        dbPath,
+        dbSize: cached.dbSize,
+        sig,
+        error: errMsg,
+      };
+    }
+    return { map: new Map(), quality: 'db_unavailable', completeCount: 0, totalCount: 0, maxIdx: -1, dbPath, dbSize, sig, error: errMsg };
   } finally {
     if (db) {
       try {
@@ -251,5 +390,11 @@ export function loadNativeStepMetrics(conversationId, options = {}) {
       }
     }
   }
-  return map;
+}
+
+/**
+ * Backward-compatible loader returning only the Map<stepIdx, NativeMetric>.
+ */
+export function loadNativeStepMetrics(conversationId, options = {}) {
+  return loadNativeStepMetricsDetailed(conversationId, options).map;
 }

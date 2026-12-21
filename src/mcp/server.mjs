@@ -5,11 +5,17 @@ import { getDataPaths } from '../core/paths.mjs';
 import { atomicWriteJson, ensureDataDirs, readJsonSafe } from '../core/storage.mjs';
 import { loadConfig, saveConfig } from '../core/config.mjs';
 import { PopoutServerManager, buildPopoutLaunchOpts } from '../core/popout-server.mjs';
+import { activateStandaloneMonitor } from '../core/standalone-lock.mjs';
 import { resolveTargetSession } from '../core/session-tracker.mjs';
 import { handleOpenMonitor, handleGetContextBreakdown } from './handlers/context.mjs';
 import { handleGetCalls } from './handlers/telemetry.mjs';
 import { handleCtxBrief, handleCtxSave, handleCtxSearch, handleVaultManage } from './handlers/vault.mjs';
-import { handleConfigManage } from './handlers/config.mjs';
+import {
+  handleConfigManage,
+  acquireLegacyWindowLock,
+  updateLegacyWindowLockHost,
+  releaseLegacyWindowLock,
+} from './handlers/config.mjs';
 import { handleCtxDoctor, handleDoctorAction } from './handlers/doctor.mjs';
 import { handleI18nManage, handleGovernanceManage, handleAppearanceManage } from './handlers/extensions.mjs';
 import { dispatchReviewTool } from './handlers/review.mjs';
@@ -162,7 +168,6 @@ export async function maybeAutoLaunchPopoutOnStartup({
   if (typeof popout.hasActiveClient === 'function' && popout.hasActiveClient()) {
     return { launched: false, reason: 'already_active' };
   }
-
   const paths = ensureDataDirs(options);
   const stateFile = path.join(paths.dataDir, 'autostart-state.json');
   const hostPpid = Number(ppid) || 0;
@@ -170,6 +175,21 @@ export async function maybeAutoLaunchPopoutOnStartup({
   if (hostPpid > 0 && prev && Number(prev.ppid) === hostPpid) {
     return { launched: false, reason: 'already_launched_for_host_pid' };
   }
+
+  const lockRes = acquireLegacyWindowLock(popout, options);
+  if (!lockRes.acquired) {
+    const ownerMode = lockRes.ownerMode || lockRes.existingLock?.mode || null;
+    activateStandaloneMonitor(lockRes.existingLock);
+    if (ownerMode === 'standalone') {
+      return { launched: false, reason: 'managed_by_standalone', managedBy: 'standalone' };
+    }
+    if (ownerMode === 'legacy_popout') {
+      return { launched: false, reason: 'legacy_popout_active', managedBy: 'legacy_popout' };
+    }
+    return { launched: false, reason: lockRes.reason || 'lock_contention' };
+  }
+  const ownedLockHandle = !lockRes.reused ? lockRes : null;
+  const lockHandle = lockRes.handle || lockRes;
 
   try {
     atomicWriteJson(stateFile, { ppid: hostPpid, pid: process.pid, launchedAt: new Date().toISOString() });
@@ -182,8 +202,26 @@ export async function maybeAutoLaunchPopoutOnStartup({
       saveConfig({ popout: { enabled: true } }, options);
     }
     const status = await popout.launchWindow(buildPopoutLaunchOpts(cfg));
-    return { launched: true, reason: 'launched', status };
+    if (status?.cancelled) {
+      if (ownedLockHandle) {
+        releaseLegacyWindowLock(popout, ownedLockHandle);
+      }
+      return { launched: false, reason: 'cancelled', status };
+    }
+    if (status?.launched || status?.running) {
+      if (status?.hostPid) {
+        updateLegacyWindowLockHost(popout, options, status.hostPid, lockHandle);
+      }
+      return { launched: true, reason: 'launched', status };
+    }
+    if (ownedLockHandle) {
+      releaseLegacyWindowLock(popout, ownedLockHandle);
+    }
+    return { launched: false, reason: 'launch_failed', status };
   } catch (err) {
+    if (ownedLockHandle) {
+      releaseLegacyWindowLock(popout, ownedLockHandle);
+    }
     return { launched: false, reason: 'launch_failed', error: String(err?.message || err) };
   }
 }
@@ -228,6 +266,12 @@ export function createMcpDispatcher(options = {}) {
     getActiveConversationId: getCachedActiveConversationId,
     resolveWallpaper: (id) => resolveSafeWallpaper(id, options),
     handleAppTool: async (name, args) => callTool(name, args),
+    onHostReady: (hostPid) => {
+      updateLegacyWindowLockHost(popout, options, hostPid);
+    },
+    onHostClosed: () => {
+      releaseLegacyWindowLock(popout);
+    },
     onHostState: (popoutPatch) => {
       try {
         saveConfig({ popout: popoutPatch }, options);
@@ -236,6 +280,7 @@ export function createMcpDispatcher(options = {}) {
       }
     },
     onAutoStop: () => {
+      releaseLegacyWindowLock(popout);
       try {
         saveConfig({ popout: { enabled: false } }, options);
       } catch {
@@ -396,6 +441,7 @@ export function createMcpDispatcher(options = {}) {
       startupAutoLaunchTimer = null;
     }
     await popout.stop();
+    releaseLegacyWindowLock(popout);
   }
 
   return { handleJsonRpc, callTool, close, popout };

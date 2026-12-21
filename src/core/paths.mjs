@@ -94,6 +94,11 @@ export function getDataPaths(options = {}) {
     promptsFile: path.join(dataDir, 'prompts', 'presets.json'),
     runtimeDir: path.join(dataDir, 'runtime'),
     hostExeCacheDir: path.join(dataDir, 'runtime', 'host-bin'),
+    standaloneWebView2Dir: path.join(dataDir, 'runtime', 'webview2-standalone'),
+    monitorDir: path.join(dataDir, 'monitor'),
+    monitorDbFile: path.join(dataDir, 'monitor', 'monitor-cache.sqlite'),
+    monitorPrefsFile: path.join(dataDir, 'monitor', 'prefs.json'),
+    monitorLockFile: path.join(dataDir, 'monitor', 'runtime.lock'),
     localPluginsDir: path.join(dataDir, 'local-plugins'), // Reserved for v1.7.0 R10
   };
 }

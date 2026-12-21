@@ -441,18 +441,54 @@ export async function buildPromptsUi(options = {}) {
   });
 }
 
+export async function buildMonitorUi(options = {}) {
+  const uiDir = options.uiDir || path.join(PROJECT_ROOT, 'src', 'ui');
+  const res = await buildUi({
+    ...options,
+    uiDir,
+    entryPoint: options.entryPoint || path.join(uiDir, 'monitor-app.mjs'),
+    htmlPath: options.htmlPath || path.join(uiDir, 'monitor.html'),
+    cssPath: options.cssPath || path.join(uiDir, 'monitor.css'),
+    outPath: options.outPath || path.join(PROJECT_ROOT, 'dist', 'monitor.html'),
+    maxBytes: options.maxBytes ?? 350_000,
+    disableLegacyAlias: true,
+  });
+  // Extra offline CSP verification for standalone monitor bundle
+  if (fs.existsSync(res.outPath)) {
+    const html = fs.readFileSync(res.outPath, 'utf8');
+    if (/<(?:script|link|img|iframe|object|embed)\b[^>]+(?:src|href)\s*=\s*["']https?:\/\//i.test(html)) {
+      throw new Error('Standalone monitor.html contains external http(s) asset references');
+    }
+  }
+  return res;
+}
+
 const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 if (isMain) {
-  const res = await buildUi();
-  const stepsRes = await buildStepsUi();
-  const promptsRes = await buildPromptsUi();
-  console.log(
-    `Built single-file MCP App UI: ${res.outPath} (${(res.byteSize / 1024).toFixed(1)} KiB; JS ${(res.jsBytes / 1024).toFixed(1)} KiB, CSS ${(res.cssBytes / 1024).toFixed(1)} KiB)`
-  );
-  console.log(
-    `Built standalone Steps UI: ${stepsRes.outPath} (${(stepsRes.byteSize / 1024).toFixed(1)} KiB; JS ${(stepsRes.jsBytes / 1024).toFixed(1)} KiB, CSS ${(stepsRes.cssBytes / 1024).toFixed(1)} KiB)`
-  );
-  console.log(
-    `Built standalone Prompts UI: ${promptsRes.outPath} (${(promptsRes.byteSize / 1024).toFixed(1)} KiB; JS ${(promptsRes.jsBytes / 1024).toFixed(1)} KiB, CSS ${(promptsRes.cssBytes / 1024).toFixed(1)} KiB)`
-  );
+  const monitorOnly = process.argv.includes('--monitor-only');
+  if (monitorOnly) {
+    const monRes = await buildMonitorUi();
+    console.log(
+      `Built standalone Monitor UI: ${monRes.outPath} (${(monRes.byteSize / 1024).toFixed(1)} KiB; JS ${(monRes.jsBytes / 1024).toFixed(1)} KiB, CSS ${(monRes.cssBytes / 1024).toFixed(1)} KiB)`
+    );
+  } else {
+    const res = await buildUi();
+    const stepsRes = await buildStepsUi();
+    const promptsRes = await buildPromptsUi();
+    const monRes = fs.existsSync(path.join(PROJECT_ROOT, 'src', 'ui', 'monitor.html')) ? await buildMonitorUi() : null;
+    console.log(
+      `Built single-file MCP App UI: ${res.outPath} (${(res.byteSize / 1024).toFixed(1)} KiB; JS ${(res.jsBytes / 1024).toFixed(1)} KiB, CSS ${(res.cssBytes / 1024).toFixed(1)} KiB)`
+    );
+    console.log(
+      `Built standalone Steps UI: ${stepsRes.outPath} (${(stepsRes.byteSize / 1024).toFixed(1)} KiB; JS ${(stepsRes.jsBytes / 1024).toFixed(1)} KiB, CSS ${(stepsRes.cssBytes / 1024).toFixed(1)} KiB)`
+    );
+    console.log(
+      `Built standalone Prompts UI: ${promptsRes.outPath} (${(promptsRes.byteSize / 1024).toFixed(1)} KiB; JS ${(promptsRes.jsBytes / 1024).toFixed(1)} KiB, CSS ${(promptsRes.cssBytes / 1024).toFixed(1)} KiB)`
+    );
+    if (monRes) {
+      console.log(
+        `Built standalone Monitor UI: ${monRes.outPath} (${(monRes.byteSize / 1024).toFixed(1)} KiB; JS ${(monRes.jsBytes / 1024).toFixed(1)} KiB, CSS ${(monRes.cssBytes / 1024).toFixed(1)} KiB)`
+      );
+    }
+  }
 }

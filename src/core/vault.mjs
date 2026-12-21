@@ -322,20 +322,77 @@ export function searchMemories(params = {}, options = {}) {
   });
 }
 
+function isMultiProjectContainerDir(dir) {
+  if (!dir || typeof dir !== 'string') return false;
+  try {
+    const resolved = path.resolve(dir);
+    if (fs.existsSync(path.join(resolved, '.git'))) return false;
+    const entries = fs.readdirSync(resolved, { withFileTypes: true });
+    let gitChildCount = 0;
+    for (const ent of entries) {
+      if (!ent.isDirectory() || ent.name.startsWith('.')) continue;
+      if (fs.existsSync(path.join(resolved, ent.name, '.git'))) {
+        gitChildCount++;
+        if (gitChildCount >= 3) return true;
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 /**
  * Build a strictly budgeted (< 500 tokens) Compact Brief for SessionStart or ctx_brief.
- * Returns empty text when no active memories exist for the project/branch.
+ * Returns empty text when budget is 0, project is a multi-repo container dir, or no memories exist.
  */
 export function buildCompactBrief(params = {}, options = {}) {
   const config = loadConfig(options);
-  const hardBudget = Math.min(490, Math.max(150, Number(params.budgetTokens) || config.sessionStartBudgetTokens || 450));
-  const git = getGitContext(params.projectDir || options.projectDir);
+  const rawBudget =
+    params.budgetTokens !== undefined && params.budgetTokens !== null
+      ? Number(params.budgetTokens)
+      : Number(config.sessionStartBudgetTokens ?? 0);
+  const projectDir = params.projectDir || options.projectDir;
+  const git = getGitContext(projectDir);
+  const paths = getDataPaths(options);
+  const projectStoragePath = formatDisplayPath(path.join(paths.projectsDir, git.projectId));
 
+  if (!Number.isFinite(rawBudget) || rawBudget <= 0) {
+    return {
+      text: '',
+      tokens: 0,
+      budgetTokens: 0,
+      count: 0,
+      staleCount: 0,
+      commitsAhead: 0,
+      git,
+      projectStoragePath,
+      skippedReason: 'budget_zero',
+    };
+  }
+
+  if (!params.allowContainerDir && !git.isGitRepo && isMultiProjectContainerDir(projectDir)) {
+    return {
+      text: '',
+      tokens: 0,
+      budgetTokens: 0,
+      count: 0,
+      staleCount: 0,
+      commitsAhead: 0,
+      git,
+      projectStoragePath,
+      skippedReason: 'container_dir',
+    };
+  }
+
+  const hardBudget = Math.min(490, Math.max(150, rawBudget));
+
+  // Fetch generous pool before sorting by kind priority + recency (fixes premature LIMIT 40 bug)
   let items = listMemories(
     {
       projectId: git.projectId,
       branch: git.branch,
-      limit: 40,
+      limit: 200,
     },
     options
   );
@@ -343,12 +400,9 @@ export function buildCompactBrief(params = {}, options = {}) {
   // If branch has no dedicated memories, fall back to project-level architecture/decision/pitfall
   let branchFallback = false;
   if (items.length === 0) {
-    items = listMemories({ projectId: git.projectId, limit: 20 }, options);
+    items = listMemories({ projectId: git.projectId, limit: 100 }, options);
     branchFallback = items.length > 0;
   }
-
-  const paths = getDataPaths(options);
-  const projectStoragePath = formatDisplayPath(path.join(paths.projectsDir, git.projectId));
 
   if (items.length === 0) {
     return {
@@ -363,10 +417,19 @@ export function buildCompactBrief(params = {}, options = {}) {
     };
   }
 
-  // Sort by kind priority, then recency
+  // Sort by kind priority (demoting stale working_state > 7 days old), then recency
+  const staleCutoffMs = (options.nowMs ?? Date.now()) - 7 * 24 * 60 * 60 * 1000;
+  const effectivePriority = (m) => {
+    const base = KIND_PRIORITY[m.kind] || 9;
+    if (m.kind === 'working_state') {
+      const ts = m.updatedAt ? Date.parse(m.updatedAt) : NaN;
+      if (Number.isFinite(ts) && ts < staleCutoffMs) return 4.5;
+    }
+    return base;
+  };
   items.sort((a, b) => {
-    const pa = KIND_PRIORITY[a.kind] || 9;
-    const pb = KIND_PRIORITY[b.kind] || 9;
+    const pa = effectivePriority(a);
+    const pb = effectivePriority(b);
     if (pa !== pb) return pa - pb;
     return String(b.updatedAt).localeCompare(String(a.updatedAt));
   });

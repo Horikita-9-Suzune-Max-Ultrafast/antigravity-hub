@@ -42,6 +42,7 @@ test('Context Inspector aligns usedTokens with transcript, scans MCP deferred/ea
     fs.writeFileSync(path.join(pluginDir, 'agents', 'reviewer.md'), '# Reviewer\nReviews code carefully.\n');
 
     // Save a memory so SessionStart Compact Brief is counted
+    saveConfig({ sessionStartBudgetTokens: 450 }, { dataDir });
     saveMemory(
       { projectDir: workspaceDir, kind: 'decision', title: 'Zero runtime deps', summary: 'Use native Node 24 APIs.' },
       { dataDir }

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { getCandidateAppDataDirs, findTranscriptPath, formatDisplayPath } from './paths.mjs';
 import { createLruCache, safeRealpath as safeRealpathUtil, safeStatSig } from './fs-utils.mjs';
 
@@ -9,6 +10,7 @@ const LIST_CONV_TTL_MS = 2_500;
 const transcriptCache = createLruCache(64); // normFilePath -> { size, offset, mtimeMs, steps, acc }
 const annotationCache = createLruCache(256); // normFilePath -> { size, mtimeMs, parsed }
 const listConversationsCache = createLruCache(16); // cacheKey -> { dirFp, topSigs, expiresAt, result }
+const discoverAllCache = createLruCache(16); // cacheKey -> { dirFp, expiresAt, result }
 
 let _incrementalReadCount = 0;
 let _fullReadCount = 0;
@@ -17,6 +19,53 @@ export function clearTranscriptCache() {
   transcriptCache.clear();
   annotationCache.clear();
   listConversationsCache.clear();
+  discoverAllCache.clear();
+}
+
+/**
+ * Compute a lightweight SHA-256 fingerprint of the head of a file and report exact bytes read.
+ */
+export function computeFileHeadHashDetailed(filePath, maxBytes = 512) {
+  if (!filePath) return { hash: null, bytesRead: 0 };
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    try {
+      const buf = Buffer.allocUnsafe(maxBytes);
+      const n = fs.readSync(fd, buf, 0, maxBytes, 0);
+      if (n <= 0) {
+        return {
+          hash: crypto.createHash('sha256').update(Buffer.alloc(0)).digest('hex'),
+          bytesRead: 0,
+        };
+      }
+      return {
+        hash: crypto.createHash('sha256').update(buf.subarray(0, n)).digest('hex'),
+        bytesRead: n,
+      };
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return { hash: null, bytesRead: 0 };
+  }
+}
+
+/**
+ * Compute a lightweight SHA-256 fingerprint of the head of a file to detect replacement/truncation.
+ */
+export function computeFileHeadHash(filePath, maxBytes = 512) {
+  return computeFileHeadHashDetailed(filePath, maxBytes).hash;
+}
+
+function readOptionalTokenCount(candidates) {
+  for (const val of candidates) {
+    if (val === undefined || val === null || val === '') continue;
+    const num = Number(val);
+    if (Number.isFinite(num) && num >= 0) {
+      return Math.round(num);
+    }
+  }
+  return null;
 }
 
 export function getTranscriptParseStats() {
@@ -108,6 +157,22 @@ export function parseAnnotationPbtxt(rawText) {
 }
 
 /**
+ * Invalidate cached annotation metadata for a conversation (or all if omitted).
+ */
+export function invalidateAnnotationCache(conversationId = null, options = {}) {
+  discoverAllCache.clear();
+  if (!conversationId) {
+    annotationCache.clear();
+    return;
+  }
+  const safeId = path.basename(String(conversationId));
+  for (const appDir of getCandidateAppDataDirs(options)) {
+    const p = path.join(appDir, 'annotations', `${safeId}.pbtxt`);
+    annotationCache.delete(normCacheKey(p));
+  }
+}
+
+/**
  * Read annotation metadata (<appDataDir>/annotations/<convId>.pbtxt) for a conversation if available.
  */
 export function readConversationAnnotation(conversationId, options = {}) {
@@ -147,20 +212,26 @@ export function normalizeTranscriptStep(raw) {
   const tsMs = createdAt ? Date.parse(createdAt) : NaN;
   const model = String(raw.model ?? raw.model_name ?? raw.modelName ?? '').trim();
 
-  const inputTokens =
-    Number(raw.input_tokens ?? raw.inputTokens ?? raw.usage?.input_tokens ?? raw.usage?.inputTokens ?? 0) || 0;
-  const cacheReadTokens =
-    Number(
-      raw.cache_read_tokens ??
-        raw.cacheReadTokens ??
-        raw.cached_input_tokens ??
-        raw.cachedInputTokens ??
-        raw.usage?.cache_read_tokens ??
-        raw.usage?.cacheReadTokens ??
-        0
-    ) || 0;
-  const outputTokens =
-    Number(raw.output_tokens ?? raw.outputTokens ?? raw.usage?.output_tokens ?? raw.usage?.outputTokens ?? 0) || 0;
+  const inputTokens = readOptionalTokenCount([
+    raw.input_tokens,
+    raw.inputTokens,
+    raw.usage?.input_tokens,
+    raw.usage?.inputTokens,
+  ]);
+  const cacheReadTokens = readOptionalTokenCount([
+    raw.cache_read_tokens,
+    raw.cacheReadTokens,
+    raw.cached_input_tokens,
+    raw.cachedInputTokens,
+    raw.usage?.cache_read_tokens,
+    raw.usage?.cacheReadTokens,
+  ]);
+  const outputTokens = readOptionalTokenCount([
+    raw.output_tokens,
+    raw.outputTokens,
+    raw.usage?.output_tokens,
+    raw.usage?.outputTokens,
+  ]);
 
   const ttftRaw = raw.ttft_ms ?? raw.ttftMs ?? raw.usage?.ttft_ms ?? raw.usage?.ttftMs ?? null;
   const ttftMs = ttftRaw != null && Number.isFinite(Number(ttftRaw)) ? Number(ttftRaw) : null;
@@ -176,6 +247,21 @@ export function normalizeTranscriptStep(raw) {
       ? raw.toolCalls
       : [];
   const mediaList = Array.isArray(raw.media) ? raw.media : [];
+  const toolCallId =
+    typeof raw.tool_call_id === 'string' && raw.tool_call_id
+      ? raw.tool_call_id
+      : typeof raw.toolCallId === 'string' && raw.toolCallId
+        ? raw.toolCallId
+        : typeof raw.call_id === 'string' && raw.call_id
+          ? raw.call_id
+          : typeof raw.callId === 'string' && raw.callId
+            ? raw.callId
+            : null;
+  const truncatedFields = Array.isArray(raw.truncated_fields)
+    ? raw.truncated_fields.map((x) => String(x))
+    : Array.isArray(raw.truncatedFields)
+      ? raw.truncatedFields.map((x) => String(x))
+      : [];
 
   return {
     stepIndex,
@@ -193,6 +279,8 @@ export function normalizeTranscriptStep(raw) {
     thinking,
     content,
     toolCalls,
+    toolCallId,
+    truncatedFields,
     mediaCount: mediaList.length,
   };
 }
@@ -203,15 +291,36 @@ export function normalizeTranscriptStep(raw) {
  */
 export function parseTranscriptIncremental(filePath, byteOffset = 0) {
   if (!filePath || !fs.existsSync(filePath)) {
-    return { steps: [], nextOffset: byteOffset, fileSize: 0 };
+    return {
+      steps: [],
+      nextOffset: byteOffset,
+      fileSize: 0,
+      bytesRead: 0,
+      wasReset: false,
+      truncated: false,
+      hasIncompleteTail: false,
+      malformedCount: 0,
+    };
   }
   const stat = fs.statSync(filePath);
   let start = Number(byteOffset) || 0;
+  let wasReset = false;
   if (start > stat.size) {
     start = 0;
+    wasReset = true;
   }
   if (start === stat.size) {
-    return { steps: [], nextOffset: start, fileSize: stat.size };
+    return {
+      steps: [],
+      nextOffset: start,
+      fileSize: stat.size,
+      bytesRead: 0,
+      headHash: start === 0 ? crypto.createHash('sha256').update(Buffer.alloc(0)).digest('hex') : null,
+      wasReset,
+      truncated: wasReset,
+      hasIncompleteTail: false,
+      malformedCount: 0,
+    };
   }
 
   const length = stat.size - start;
@@ -228,18 +337,43 @@ export function parseTranscriptIncremental(filePath, byteOffset = 0) {
     fs.closeSync(fd);
   }
   const actualBuf = bytesRead === length ? buf : buf.subarray(0, bytesRead);
+  const headHash =
+    start === 0
+      ? crypto.createHash('sha256').update(actualBuf.subarray(0, Math.min(512, bytesRead))).digest('hex')
+      : null;
   const lastNewlineByte = actualBuf.lastIndexOf(0x0a);
   let completeText;
   let consumedBytes = bytesRead;
+  let hasIncompleteTail = false;
 
   if (lastNewlineByte === -1) {
     const text = actualBuf.toString('utf8');
     try {
       const obj = JSON.parse(text.trim());
       const norm = normalizeTranscriptStep(obj);
-      return { steps: norm ? [norm] : [], nextOffset: start + bytesRead, fileSize: stat.size };
+      return {
+        steps: norm ? [norm] : [],
+        nextOffset: start + bytesRead,
+        fileSize: stat.size,
+        bytesRead,
+        headHash,
+        wasReset,
+        truncated: wasReset,
+        hasIncompleteTail: false,
+        malformedCount: 0,
+      };
     } catch {
-      return { steps: [], nextOffset: start, fileSize: stat.size };
+      return {
+        steps: [],
+        nextOffset: start,
+        fileSize: stat.size,
+        bytesRead,
+        headHash,
+        wasReset,
+        truncated: wasReset,
+        hasIncompleteTail: true,
+        malformedCount: 0,
+      };
     }
   } else if (lastNewlineByte < bytesRead - 1) {
     const tail = actualBuf.subarray(lastNewlineByte + 1).toString('utf8').trim();
@@ -250,6 +384,7 @@ export function parseTranscriptIncremental(filePath, byteOffset = 0) {
       } catch {
         completeText = actualBuf.subarray(0, lastNewlineByte + 1).toString('utf8');
         consumedBytes = lastNewlineByte + 1;
+        hasIncompleteTail = true;
       }
     } else {
       completeText = actualBuf.toString('utf8');
@@ -259,6 +394,7 @@ export function parseTranscriptIncremental(filePath, byteOffset = 0) {
   }
 
   const steps = [];
+  let malformedCount = 0;
   for (const line of completeText.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed) continue;
@@ -267,6 +403,7 @@ export function parseTranscriptIncremental(filePath, byteOffset = 0) {
       const norm = normalizeTranscriptStep(parsed);
       if (norm) steps.push(norm);
     } catch {
+      malformedCount++;
       // Tolerate malformed line without failing
     }
   }
@@ -275,6 +412,12 @@ export function parseTranscriptIncremental(filePath, byteOffset = 0) {
     steps,
     nextOffset: start + consumedBytes,
     fileSize: stat.size,
+    bytesRead,
+    headHash,
+    wasReset,
+    truncated: wasReset,
+    hasIncompleteTail,
+    malformedCount,
   };
 }
 
@@ -601,6 +744,75 @@ function buildListConversationsDirFp(appDirs) {
 
 function computeTopWatchedSig(watchedFiles) {
   return watchedFiles.map((f) => `${f}:${safeStatSig(f)}`).join('|');
+}
+
+/**
+ * Lightweight full-history conversation discovery (NO 50-item cap, NO transcript body parsing).
+ * Uses only statSync + cached annotation metadata, backed by a short directory fingerprint cache.
+ */
+export function discoverAllConversations(options = {}) {
+  const appDirs = getCandidateAppDataDirs(options);
+  const dirFp = buildListConversationsDirFp(appDirs);
+  const cacheKey = appDirs.map((d) => normCacheKey(d)).join('|');
+  const now = Date.now();
+
+  if (!options.force) {
+    const cached = discoverAllCache.get(cacheKey);
+    if (cached && now < cached.expiresAt && cached.dirFp === dirFp) {
+      return cached.result;
+    }
+  }
+
+  const results = [];
+  const seen = new Set();
+
+  for (const appDir of appDirs) {
+    const brainDir = path.join(appDir, 'brain');
+    if (!fs.existsSync(brainDir)) continue;
+    let entries = [];
+    try {
+      entries = fs.readdirSync(brainDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const convId = entry.name;
+      if (seen.has(convId)) continue;
+      const tPath = findTranscriptPath(convId, { ...options, appDataDir: appDir });
+      if (!tPath) continue;
+      try {
+        const stat = fs.statSync(tPath);
+        if (stat.size === 0) continue;
+        const ann = readConversationAnnotation(convId, { ...options, appDataDir: appDir });
+        seen.add(convId);
+        const lastViewMs = ann.lastViewMs || 0;
+        results.push({
+          conversationId: convId,
+          transcriptPath: tPath,
+          appDir,
+          mtimeMs: stat.mtimeMs,
+          lastViewMs,
+          activityMs: Math.max(stat.mtimeMs, lastViewMs),
+          size: stat.size,
+          title: ann.title || '',
+          archived: Boolean(ann.archived),
+        });
+      } catch {
+        // ignore unreadable transcript
+      }
+    }
+  }
+
+  results.sort((a, b) => b.activityMs - a.activityMs || b.mtimeMs - a.mtimeMs || b.conversationId.localeCompare(a.conversationId));
+
+  discoverAllCache.set(cacheKey, {
+    dirFp,
+    expiresAt: now + LIST_CONV_TTL_MS,
+    result: results,
+  });
+
+  return results;
 }
 
 /**

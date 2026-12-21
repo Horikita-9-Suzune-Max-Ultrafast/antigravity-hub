@@ -87,7 +87,7 @@ test('Vault stores redacted Markdown truth outside Git repo, survives SQLite del
     fs.writeFileSync(path.join(repoDir, 'app.js'), 'console.log("v3");\n');
     git(['commit', '-am', 'feat: v3'], repoDir);
 
-    const brief = buildCompactBrief({ projectDir: repoDir }, { dataDir });
+    const brief = buildCompactBrief({ projectDir: repoDir, budgetTokens: 450 }, { dataDir });
     assert.ok(brief.tokens > 0 && brief.tokens < 500);
     assert.equal(brief.commitsAhead, 2);
     assert.match(brief.text, /stale=\+2commits/);
