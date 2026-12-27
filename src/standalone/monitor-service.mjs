@@ -31,9 +31,15 @@ import {
   openMonitorStore,
   loadMonitorPrefs,
   saveMonitorPrefs,
+  loadMonitorPrefsV2,
+  flattenPrefsV2ForLegacyView,
+  updateMonitorPrefsV2Cas,
+  syncPinAllPrefsV2,
   rollupPricingState,
 } from './monitor-store.mjs';
 import { createMonitorWatcher } from './watcher.mjs';
+import { PREFS_OPS, MAINTENANCE_OPS, normalizeRpcOp } from '../core/rpc-contract.mjs';
+import { resolveCallPricingRule } from '../core/config.mjs';
 
 const INDEX_BATCH_SIZE = 15;
 const INDEX_BATCH_DELAY_MS = 50;
@@ -45,11 +51,24 @@ const GIT_CMD_TIMEOUT_MS = 800;
 export const DEFAULT_MODEL_CONTEXT_LIMITS = Object.freeze({
   'gemini-helium': 512_000,
   'gemini-4-helium': 512_000,
-  'gemini-neon': 512_000,
-  'gemini-carbon': 512_000,
   'gemini-hydrogen': 512_000,
+  'gemini-4-hydrogen': 512_000,
+  'gemini-neon': 512_000,
+  'gemini-4-neon': 512_000,
+  'gemini-carbon': 512_000,
+  'gemini-4-carbon': 512_000,
+  'gemini-argon': 512_000,
+  'gemini-4-argon': 512_000,
+  'gemini-3.8-flash': 1_000_000,
+  'gemini-3.7-flash': 1_000_000,
+  'gemini-3.6-flash': 1_000_000,
+  'gemini-3.1-pro': 1_000_000,
   'gemini-2.5-pro': 1_000_000,
   'gemini-2.5-flash': 1_000_000,
+  'claude-opus-5.5': 200_000,
+  'claude-5.5-opus': 200_000,
+  'claude-sonnet-5.5': 200_000,
+  'claude-5.5-sonnet': 200_000,
   claude: 200_000,
 });
 
@@ -64,17 +83,18 @@ const VALID_STEP_STATUS_MAP = {
 
 function resolveModelLimit(modelName, customLimits = {}, handoffLimits = {}) {
   const m = String(modelName || '').toLowerCase();
-  for (const map of [customLimits, handoffLimits]) {
+  for (const map of [customLimits, handoffLimits, DEFAULT_MODEL_CONTEXT_LIMITS]) {
     if (!map || typeof map !== 'object') continue;
+    let bestKey = '';
+    let bestVal = null;
     for (const [k, v] of Object.entries(map)) {
       const num = Number(v);
-      if (k && Number.isFinite(num) && num >= 1000 && m.includes(k.toLowerCase())) {
-        return Math.round(num);
+      if (k && Number.isFinite(num) && num >= 1000 && m.includes(k.toLowerCase()) && k.length > bestKey.length) {
+        bestKey = k;
+        bestVal = Math.round(num);
       }
     }
-  }
-  for (const [k, v] of Object.entries(DEFAULT_MODEL_CONTEXT_LIMITS)) {
-    if (m.includes(k)) return v;
+    if (bestVal !== null) return bestVal;
   }
   return 512_000;
 }
@@ -469,20 +489,259 @@ function probeGitSummaryShort(projectDir) {
   }
 }
 
+export function buildCostBreakdown({
+  modelRows = [],
+  topSessionRows = [],
+  resolveModelRateFn = null,
+  cnyPerUsd = 7.2,
+  scope = 'filtered',
+  meta = {},
+} = {}) {
+  const fx = Number.isFinite(Number(cnyPerUsd)) && Number(cnyPerUsd) > 0 ? Number(cnyPerUsd) : 7.2;
+  const rows = Array.isArray(modelRows) ? modelRows : [];
+
+  let totalPricedUsdRaw = 0;
+  let totalInputTokens = 0;
+  let totalCacheReadTokens = 0;
+  let totalOutputTokens = 0;
+  let inputCostUsdSum = 0;
+  let cacheReadCostUsdSum = 0;
+  let outputCostUsdSum = 0;
+  let cacheSavingsUsdSum = 0;
+
+  const byModelDraft = rows.map((r) => {
+    const model = String(r.model || 'unknown').trim() || 'unknown';
+    const requestCount = Number(r.request_count ?? r.requestCount ?? 0);
+    const inputTokens = Number(r.input_tokens ?? r.inputTokens ?? 0);
+    const cacheReadTokens = Number(r.cache_read_tokens ?? r.cacheReadTokens ?? 0);
+    const outputTokens = Number(r.output_tokens ?? r.outputTokens ?? 0);
+    const pricedCount = Number(r.priced_count ?? r.pricedCount ?? 0);
+    const freeCount = Number(r.free_count ?? r.freeCount ?? 0);
+    const unconfiguredCount = Number(r.unconfigured_count ?? r.unconfiguredCount ?? 0);
+    const costUsd = Number(Number(r.priced_subtotal_usd ?? r.pricedSubtotalUsd ?? r.costUsd ?? 0).toFixed(6));
+
+    const rolled = rollupPricingState({
+      unconfiguredCount,
+      freeCount,
+      pricedCount,
+      pricedSubtotal: costUsd,
+    });
+
+    totalPricedUsdRaw += costUsd;
+    totalInputTokens += inputTokens;
+    totalCacheReadTokens += cacheReadTokens;
+    totalOutputTokens += outputTokens;
+
+    let rate = { status: 'unconfigured', input: null, cacheRead: null, output: null, free: false };
+    if (typeof resolveModelRateFn === 'function') {
+      try {
+        const res = resolveModelRateFn(model);
+        if (res && typeof res === 'object') rate = res;
+      } catch {}
+    }
+
+    let inputCostUsd = 0;
+    let cacheReadCostUsd = 0;
+    let outputCostUsd = 0;
+    let cacheSavingsUsd = 0;
+
+    if (pricedCount > 0 && rate && rate.status === 'priced' && Number.isFinite(Number(rate.input)) && Number.isFinite(Number(rate.output))) {
+      const inR = Number(rate.input);
+      const cacheR = Number.isFinite(Number(rate.cacheRead)) ? Number(rate.cacheRead) : 0;
+      const outR = Number(rate.output);
+      const rawIn = (inputTokens * inR) / 1_000_000;
+      const rawCache = (cacheReadTokens * cacheR) / 1_000_000;
+      const rawOut = (outputTokens * outR) / 1_000_000;
+      const rawSum = rawIn + rawCache + rawOut;
+      if (costUsd > 0 && rawSum > 0) {
+        const scale = costUsd / rawSum;
+        inputCostUsd = Number((rawIn * scale).toFixed(6));
+        cacheReadCostUsd = Number((rawCache * scale).toFixed(6));
+        outputCostUsd = Number(Math.max(0, costUsd - inputCostUsd - cacheReadCostUsd).toFixed(6));
+      }
+      if (inR > cacheR && cacheReadTokens > 0) {
+        const ratio = requestCount > 0 ? Math.min(1, pricedCount / requestCount) : 1;
+        cacheSavingsUsd = Number((((cacheReadTokens * (inR - cacheR)) / 1_000_000) * ratio).toFixed(6));
+      }
+    }
+
+    inputCostUsdSum += inputCostUsd;
+    cacheReadCostUsdSum += cacheReadCostUsd;
+    outputCostUsdSum += outputCostUsd;
+    cacheSavingsUsdSum += cacheSavingsUsd;
+
+    return {
+      model,
+      requestCount,
+      pricedCount,
+      freeCount,
+      unconfiguredCount,
+      inputTokens,
+      cacheReadTokens,
+      outputTokens,
+      costUsd,
+      inputCostUsd,
+      cacheReadCostUsd,
+      outputCostUsd,
+      cacheSavingsUsd,
+      pricingStatus: rolled.pricingStatus,
+      rate: {
+        status: rate?.status || 'unconfigured',
+        input: rate?.input ?? null,
+        cacheRead: rate?.cacheRead ?? null,
+        output: rate?.output ?? null,
+        free: Boolean(rate?.free),
+      },
+      sharePct: 0,
+    };
+  });
+
+  const totalPricedUsd = Number(totalPricedUsdRaw.toFixed(6));
+  const byModel = byModelDraft.map((m) => ({
+    ...m,
+    sharePct: totalPricedUsd > 0 ? Number(((m.costUsd / totalPricedUsd) * 100).toFixed(1)) : 0,
+  }));
+
+  const topSessions = (Array.isArray(topSessionRows) ? topSessionRows : []).map((s) => {
+    const cid = String(s.conversation_id ?? s.conversationId ?? '');
+    const costUsd = Number(Number(s.priced_subtotal_usd ?? s.pricedSubtotalUsd ?? s.costUsd ?? 0).toFixed(6));
+    const rolled = rollupPricingState({
+      unconfiguredCount: Number(s.unconfigured_count ?? s.unconfiguredCount ?? 0),
+      freeCount: Number(s.free_count ?? s.freeCount ?? 0),
+      pricedCount: Number(s.priced_count ?? s.pricedCount ?? 0),
+      pricedSubtotal: costUsd,
+    });
+    return {
+      conversationId: cid,
+      title: sanitizeDisplayTitle(s.title || cid, 80) || cid,
+      lastModel: s.last_model ?? s.lastModel ?? null,
+      requestCount: Number(s.request_count ?? s.requestCount ?? 0),
+      inputTokens: Number(s.input_tokens ?? s.inputTokens ?? 0),
+      cacheReadTokens: Number(s.cache_read_tokens ?? s.cacheReadTokens ?? 0),
+      outputTokens: Number(s.output_tokens ?? s.outputTokens ?? 0),
+      costUsd,
+      pricingStatus: rolled.pricingStatus,
+      sharePct: totalPricedUsd > 0 ? Number(((costUsd / totalPricedUsd) * 100).toFixed(1)) : 0,
+    };
+  });
+
+  return {
+    scope,
+    cnyPerUsd: fx,
+    byTokenType: {
+      inputCostUsd: Number(inputCostUsdSum.toFixed(6)),
+      cacheReadCostUsd: Number(cacheReadCostUsdSum.toFixed(6)),
+      outputCostUsd: Number(outputCostUsdSum.toFixed(6)),
+      totalPricedUsd,
+      cacheSavingsUsd: Number(cacheSavingsUsdSum.toFixed(6)),
+      totalInputTokens,
+      totalCacheReadTokens,
+      totalOutputTokens,
+    },
+    byModel,
+    topSessions,
+    meta: { ...meta },
+  };
+}
+
 export function createMonitorService(options = {}) {
   const pathOpts = {};
   if (options.dataDir) pathOpts.dataDir = path.resolve(options.dataDir);
   if (options.appDataDir) pathOpts.appDataDir = path.resolve(options.appDataDir);
   if (options.configDir) pathOpts.configDir = path.resolve(options.configDir);
 
+  const isV2 = options.storageMode === 'v2';
   const growthAnalyzer = options.growthAnalyzer || null;
   const handoffReader = options.handoffReader || null;
   const cacheDiagnosticsFn = options.cacheDiagnosticsFn || defaultCacheDiagnostics;
   const vaultReadonlyFn = options.vaultReadonlyFn || null;
-  const modelPricingFn = options.modelPricingFn || null;
+  const baseModelPricingFn = options.modelPricingFn || null;
+  const baseResolveModelRateFn = options.resolveModelRateFn || null;
 
-  const store = openMonitorStore(pathOpts);
-  let prefs = loadMonitorPrefs(pathOpts);
+  const store = openMonitorStore({ ...pathOpts, storageMode: isV2 ? 'v2' : 'v1' });
+  let prefsV2 = isV2 ? loadMonitorPrefsV2(pathOpts) : null;
+  let prefs = isV2 ? flattenPrefsV2ForLegacyView(prefsV2, 'desktop') : loadMonitorPrefs(pathOpts);
+
+  // Dynamic pricing evaluator bound to current prefsV2.shared.pricing (zero-transcript-read hot recompute)
+  const modelPricingFn = (args) => {
+    if (isV2 && typeof options.modelPricingFnWithPrefs === 'function') {
+      return options.modelPricingFnWithPrefs(args, prefsV2.shared.pricing, prefsV2.shared.cnyPerUsd);
+    }
+    if (isV2 && prefsV2?.shared?.pricing && Object.keys(prefsV2.shared.pricing).length > 0 && typeof baseModelPricingFn !== 'function') {
+      const m = String(args?.model || '').toLowerCase();
+      let bestKey = '';
+      let matchedRule;
+      for (const [k, rule] of Object.entries(prefsV2.shared.pricing)) {
+        if (!k || !m.includes(k.toLowerCase()) || k.length <= bestKey.length) continue;
+        bestKey = k;
+        matchedRule = rule;
+      }
+      if (bestKey) {
+        if (matchedRule === null) return { status: 'unconfigured', costUsd: null };
+        if (matchedRule.free) return { status: 'free', costUsd: 0 };
+        const inRate = Number(matchedRule.inputPer1M ?? matchedRule.input);
+        const cacheRate = Number(matchedRule.cacheReadPer1M ?? matchedRule.cacheRead ?? 0);
+        const outRate = Number(matchedRule.outputPer1M ?? matchedRule.output);
+        if (Number.isFinite(inRate) && Number.isFinite(outRate)) {
+          const inTok = Number(args?.inputTokens || 0);
+          const cacheTok = Number(args?.cacheReadTokens || 0);
+          const outTok = Number(args?.outputTokens || 0);
+          const cost = (inTok * inRate + cacheTok * cacheRate + outTok * outRate) / 1_000_000;
+          return { status: 'priced', costUsd: Number(cost.toFixed(6)) };
+        }
+      }
+      return { status: 'unconfigured', costUsd: null };
+    }
+    if (typeof baseModelPricingFn === 'function') {
+      if (isV2) {
+        return baseModelPricingFn(args, prefsV2?.shared?.pricing || {});
+      }
+      return baseModelPricingFn(args);
+    }
+    return { status: 'unconfigured', costUsd: null };
+  };
+
+  const resolveModelRate = (model) => {
+    const v2Pricing = isV2 ? prefsV2?.shared?.pricing || {} : {};
+    if (typeof baseResolveModelRateFn === 'function') {
+      return baseResolveModelRateFn(model, v2Pricing);
+    }
+    if (isV2 && v2Pricing && Object.keys(v2Pricing).length > 0) {
+      const m = String(model || '').toLowerCase();
+      let bestKey = '';
+      let matchedRule;
+      for (const [k, rule] of Object.entries(v2Pricing)) {
+        if (!k || !m.includes(k.toLowerCase()) || k.length <= bestKey.length) continue;
+        bestKey = k;
+        matchedRule = rule;
+      }
+      if (bestKey) {
+        if (matchedRule === null) return { status: 'unconfigured', input: null, cacheRead: null, output: null, free: false };
+        if (matchedRule.free) return { status: 'free', input: 0, cacheRead: 0, output: 0, free: true };
+        const inRate = Number(matchedRule.inputPer1M ?? matchedRule.input);
+        const cacheRate = Number(matchedRule.cacheReadPer1M ?? matchedRule.cacheRead ?? 0);
+        const outRate = Number(matchedRule.outputPer1M ?? matchedRule.output);
+        if (Number.isFinite(inRate) && Number.isFinite(outRate)) {
+          return {
+            status: 'priced',
+            input: inRate,
+            cacheRead: Number.isFinite(cacheRate) ? cacheRate : 0,
+            output: outRate,
+            free: false,
+          };
+        }
+        return { status: 'unconfigured', input: null, cacheRead: null, output: null, free: false };
+      }
+    }
+    return resolveCallPricingRule(model);
+  };
+
+  if (isV2) {
+    const storedHash = store.getMeta('pricing_config_hash');
+    if (!storedHash) {
+      store.setMeta('pricing_config_hash', prefsV2.shared.pricingConfigHash);
+    }
+  }
 
   let closed = false;
   let lastSyncedActiveId = null;
@@ -495,7 +754,18 @@ export function createMonitorService(options = {}) {
   };
   let backfillTimer = null;
   let backfillQueue = [];
+  let pricingRecomputeTimer = null;
+  let lastPricingRecomputeMetrics = {
+    transcriptReadBytes: 0,
+    recomputedSessions: 0,
+    recomputedRequests: 0,
+    pricingConfigHash: isV2 ? prefsV2.shared.pricingConfigHash : null,
+    mode: 'none',
+  };
   let revCounter = 1;
+  let changeSeq = 1;
+  const changeWaiters = new Set(); // Set<() => void>
+  const consumerViews = new Map(); // leaseId -> { leaseId, kind, followMode, pinnedConversationId, resolvedConversationId, visible, lastPolledAtMs, lastAccessMs }
   const convCache = new Map(); // convId -> { sig, lastParsedAtMs }
   const incompleteTailSet = new Set(); // convIds currently having an unclosed trailing line
   const gitCache = new Map(); // convId -> { expiresAt, value }
@@ -576,8 +846,176 @@ export function createMonitorService(options = {}) {
     return { updated: true, sess: store.getSession(conversationId), info };
   };
 
+  const notifyChangeWaiters = () => {
+    if (changeWaiters.size === 0) return;
+    const waiters = [...changeWaiters];
+    changeWaiters.clear();
+    for (const wake of waiters) {
+      try {
+        wake();
+      } catch {
+        // ignore
+      }
+    }
+  };
+
   const bumpRev = () => {
     revCounter++;
+    changeSeq++;
+    notifyChangeWaiters();
+  };
+
+  const registerConsumer = ({ leaseId, kind = 'desktop', followMode = null, pinnedConversationId = undefined, visible = true } = {}) => {
+    if (!leaseId) return null;
+    const defaultMode = isV2
+      ? kind === 'mcp-app'
+        ? prefsV2.mcpApp.defaultFollowMode
+        : prefsV2.desktop.followMode
+      : prefs.followMode;
+    const defaultPin = isV2
+      ? kind === 'mcp-app'
+        ? prefsV2.mcpApp.pinnedConversationId
+        : prefsV2.desktop.pinnedConversationId
+      : prefs.pinnedConversationId;
+    const view = {
+      leaseId: String(leaseId),
+      kind: kind === 'mcp-app' ? 'mcp-app' : 'desktop',
+      followMode: followMode === 'view' || followMode === 'recent' || followMode === 'pin' ? followMode : defaultMode,
+      pinnedConversationId: pinnedConversationId !== undefined ? (pinnedConversationId ? path.basename(String(pinnedConversationId)) : null) : defaultPin,
+      resolvedConversationId: null,
+      visible: visible !== false,
+      lastPolledAtMs: 0,
+      lastAccessMs: Date.now(),
+    };
+    consumerViews.set(view.leaseId, view);
+    return view;
+  };
+
+  const unregisterConsumer = (leaseId) => {
+    if (!leaseId) return false;
+    const deleted = consumerViews.delete(String(leaseId));
+    if (deleted) {
+      recomputeWatcherTargets();
+    }
+    return deleted;
+  };
+
+  const getConsumerView = (leaseId) => {
+    if (!leaseId) return null;
+    return consumerViews.get(String(leaseId)) || null;
+  };
+
+  const updateConsumerView = (leaseId, patch = {}) => {
+    const view = consumerViews.get(String(leaseId));
+    if (!view) return null;
+    if (patch.followMode === 'view' || patch.followMode === 'recent' || patch.followMode === 'pin') {
+      view.followMode = patch.followMode;
+    }
+    if (patch.pinnedConversationId !== undefined) {
+      view.pinnedConversationId = patch.pinnedConversationId ? path.basename(String(patch.pinnedConversationId)) : null;
+    }
+    if (patch.visible !== undefined) {
+      view.visible = Boolean(patch.visible);
+    }
+    view.lastAccessMs = Date.now();
+    recomputeWatcherTargets();
+    bumpRev();
+    return view;
+  };
+
+  const recomputeWatcherTargets = () => {
+    if (closed) return;
+    if (consumerViews.size === 0) {
+      if (lastSyncedActiveId) {
+        const tPath = findTranscriptPath(lastSyncedActiveId, pathOpts);
+        const dbPath = findNativeConversationDbPath(lastSyncedActiveId, pathOpts);
+        watcher.syncWatchedTargets([{ conversationId: lastSyncedActiveId, transcriptPath: tPath, dbPath, refCount: 1, visible: true, lastAccessMs: Date.now() }]);
+      }
+      return;
+    }
+    const targets = [];
+    for (const view of consumerViews.values()) {
+      const cid = view.followMode === 'pin' && view.pinnedConversationId ? view.pinnedConversationId : view.resolvedConversationId;
+      if (!cid) continue;
+      targets.push({
+        conversationId: cid,
+        transcriptPath: findTranscriptPath(cid, pathOpts),
+        dbPath: findNativeConversationDbPath(cid, pathOpts),
+        refCount: 1,
+        visible: view.visible,
+        lastAccessMs: view.lastAccessMs || Date.now(),
+      });
+    }
+    watcher.syncWatchedTargets(targets);
+  };
+
+  const schedulePricingBackfill = (targetHash) => {
+    if (!isV2 || closed) return;
+    if (pricingRecomputeTimer) clearTimeout(pricingRecomputeTimer);
+    pricingRecomputeTimer = setTimeout(() => {
+      pricingRecomputeTimer = null;
+      if (closed) return;
+      if (prefsV2.shared.pricingConfigHash !== targetHash) return;
+      const staleIds = store.getStalePricingSessionIds(targetHash, 20);
+      if (staleIds.length === 0) return;
+      let totalReqs = 0;
+      for (const cid of staleIds) {
+        if (closed) break;
+        const r = store.recomputeSessionPricing(cid, { modelPricingFn, pricingHash: targetHash });
+        totalReqs += r.recomputedRequests || 0;
+      }
+      lastPricingRecomputeMetrics.recomputedSessions += staleIds.length;
+      lastPricingRecomputeMetrics.recomputedRequests += totalReqs;
+      bumpRev();
+      if (store.getStalePricingSessionIds(targetHash, 1).length > 0) {
+        schedulePricingBackfill(targetHash);
+      }
+    }, 50);
+    pricingRecomputeTimer.unref?.();
+  };
+
+  const applyPricingRecompute = () => {
+    if (!isV2) return;
+    const newHash = prefsV2.shared.pricingConfigHash;
+    store.setMeta('pricing_config_hash', newHash);
+    const activeIds = new Set(watcher.getStatus().watchedConvIds || []);
+    for (const view of consumerViews.values()) {
+      if (view.resolvedConversationId) activeIds.add(view.resolvedConversationId);
+      if (view.followMode === 'pin' && view.pinnedConversationId) activeIds.add(view.pinnedConversationId);
+    }
+    let syncReqs = 0;
+    let syncSessions = 0;
+    for (const cid of activeIds) {
+      if (!store.getSession(cid)) continue;
+      const r = store.recomputeSessionPricing(cid, { modelPricingFn, pricingHash: newHash });
+      syncReqs += r.recomputedRequests || 0;
+      syncSessions++;
+    }
+    lastPricingRecomputeMetrics = {
+      transcriptReadBytes: 0, // Strictly 0 bytes read from original transcript (§10.3)
+      recomputedSessions: syncSessions,
+      recomputedRequests: syncReqs,
+      pricingConfigHash: newHash,
+      mode: 'sync_active_plus_async_backfill',
+    };
+    schedulePricingBackfill(newHash);
+  };
+
+  const ensureSessionsPricingFresh = (convIds = []) => {
+    if (!isV2) return 0;
+    const targetHash = prefsV2.shared.pricingConfigHash;
+    let recomputedCount = 0;
+    for (const cid of convIds) {
+      const s = store.getSession(cid);
+      if (s && s.pricing_hash !== targetHash) {
+        const r = store.recomputeSessionPricing(cid, { modelPricingFn, pricingHash: targetHash });
+        lastPricingRecomputeMetrics.recomputedSessions++;
+        lastPricingRecomputeMetrics.recomputedRequests += r.recomputedRequests || 0;
+        recomputedCount++;
+      }
+    }
+    if (recomputedCount > 0) bumpRev();
+    return recomputedCount;
   };
 
   const getDiscoveredSessions = ({ force = false } = {}) => {
@@ -1353,16 +1791,20 @@ export function createMonitorService(options = {}) {
     }
   };
 
-  const resolveActive = (overrideConvId = null, { forceDiscover = false } = {}) => {
+  const resolveActive = (overrideConvId = null, { forceDiscover = false, leaseId = null, ephemeral = false, followModeOverride = null } = {}) => {
     const rawSessions = getDiscoveredSessions({ force: forceDiscover });
     const sessions = enrichWithStoredView(rawSessions);
     const latestViewed = peekLatestViewedAnnotation(pathOpts);
 
+    const view = leaseId ? consumerViews.get(String(leaseId)) || null : null;
+    const effectiveMode = followModeOverride || (view ? view.followMode : prefs.followMode);
+    const effectivePin = view ? view.pinnedConversationId : prefs.pinnedConversationId;
+
     const target = overrideConvId
       ? resolveFollowTarget({ mode: 'pin', pinnedId: overrideConvId, sessions, latestViewed })
       : resolveFollowTarget({
-          mode: prefs.followMode,
-          pinnedId: prefs.pinnedConversationId,
+          mode: effectiveMode,
+          pinnedId: effectivePin,
           sessions,
           latestViewed,
         });
@@ -1370,14 +1812,29 @@ export function createMonitorService(options = {}) {
     if (target.conversationId && !target.missingPinned) {
       const match = sessions.find((s) => s.conversationId === target.conversationId) || null;
       syncConversation(target.conversationId, { knownSession: match });
-      if (lastSyncedActiveId !== target.conversationId) {
-        lastSyncedActiveId = target.conversationId;
-        const tPath = target.transcriptPath || findTranscriptPath(target.conversationId, pathOpts);
-        const dbPath = findNativeConversationDbPath(target.conversationId, pathOpts);
-        watcher.setActiveTarget(target.conversationId, tPath, dbPath);
+      // Ephemeral queries MUST NEVER modify consumerViews or steal watcher targets (P1-06)
+      if (!ephemeral) {
+        if (view) {
+          const changed = view.resolvedConversationId !== target.conversationId;
+          view.resolvedConversationId = target.conversationId;
+          view.lastPolledAtMs = Date.now();
+          view.lastAccessMs = Date.now();
+          if (changed) {
+            recomputeWatcherTargets();
+          }
+        } else if (lastSyncedActiveId !== target.conversationId) {
+          lastSyncedActiveId = target.conversationId;
+          if (consumerViews.size === 0) {
+            const tPath = target.transcriptPath || findTranscriptPath(target.conversationId, pathOpts);
+            const dbPath = findNativeConversationDbPath(target.conversationId, pathOpts);
+            watcher.setActiveTarget(target.conversationId, tPath, dbPath);
+          } else {
+            recomputeWatcherTargets();
+          }
+        }
       }
     }
-    return { target, sessions };
+    return { target, sessions, view };
   };
 
   const scheduleNextBackfillBatch = () => {
@@ -1446,6 +1903,11 @@ export function createMonitorService(options = {}) {
     },
     onActiveDbChange: (cid) => {
       syncConversation(cid || lastSyncedActiveId);
+    },
+    onEvictedPoll: (convIds) => {
+      for (const cid of convIds || []) {
+        syncConversation(cid);
+      }
     },
     onPoll: () => {
       const { sessions } = resolveActive();
@@ -1588,10 +2050,103 @@ export function createMonitorService(options = {}) {
     });
   };
 
+  const computeDataRev = ({ convId, sess, reqCount }) => {
+    const sharedPrefsRev = isV2
+      ? `${prefsV2.fieldRevs['shared.theme']}.${prefsV2.fieldRevs['shared.language']}.${prefsV2.fieldRevs['shared.tokenNumberFormat']}.${prefsV2.fieldRevs['shared.contextWarningPct']}.${prefsV2.fieldRevs['shared.modelLimits']}.${prefsV2.fieldRevs['shared.pricing']}.${prefsV2.fieldRevs['shared.cnyPerUsd']}.${prefsV2.fieldRevs['shared.statsCurrency']}`
+      : `${prefs.contextWarningPct}`;
+    const pHash = isV2 ? prefsV2.shared.pricingConfigHash.slice(0, 8) : 'v1';
+    // Strictly scoped to convId + shared prefs so unrelated session B updates never invalidate session A's dataRev (§7.5)
+    return crypto
+      .createHash('sha1')
+      .update(
+        `${convId || ''}:${sess?.latest_context_tokens ?? 'null'}:${reqCount}:${sess?.total_input_tokens || 0}:${sess?.total_output_tokens || 0}:${sess?.total_cost_usd ?? 'null'}:${sharedPrefsRev}:${pHash}:${indexingState.indexed}:${sess?.title || ''}:${sess?.last_view_ms || 0}`
+      )
+      .digest('hex')
+      .slice(0, 12);
+  };
+
+  const computeViewRev = ({ dataRev, followMode, pinnedConversationId }) => {
+    const syncSeq = isV2 ? prefsV2.syncPinSeq : 0;
+    return crypto
+      .createHash('sha1')
+      .update(`${dataRev}:${followMode || ''}:${pinnedConversationId || ''}:${syncSeq}`)
+      .digest('hex')
+      .slice(0, 12);
+  };
+
+  const checkRevision = (args = {}) => {
+    const leaseId = args.leaseId || null;
+    const ephemeral = Boolean(args.ephemeral);
+    const { target, view } = resolveActive(args.conversationId || null, {
+      leaseId,
+      ephemeral,
+      followModeOverride: args.followMode || null,
+    });
+    const convId = target.conversationId;
+    const sess = convId ? store.getSession(convId) : null;
+    const reqCount = Number(sess?.request_count || 0);
+    const dataRev = computeDataRev({ convId, sess, reqCount });
+    const effMode = target.mode || view?.followMode || prefs.followMode;
+    const effPin = view ? view.pinnedConversationId : prefs.pinnedConversationId;
+    const viewRev = computeViewRev({ dataRev, followMode: effMode, pinnedConversationId: effPin });
+    const changed = args.sinceViewRev ? args.sinceViewRev !== viewRev : args.sinceDataRev ? args.sinceDataRev !== dataRev : true;
+    return {
+      ok: true,
+      changed,
+      seq: changeSeq,
+      conversationId: convId || null,
+      followMode: effMode,
+      pinnedConversationId: effPin || null,
+      dataRev,
+      viewRev,
+      syncPinSeq: isV2 ? prefsV2.syncPinSeq : 0,
+    };
+  };
+
+  const waitForChange = async ({ leaseId = null, conversationId = null, ephemeral = false, sinceViewRev = null, timeoutMs = 4000, signal = null } = {}) => {
+    const first = checkRevision({ leaseId, conversationId, ephemeral, sinceViewRev });
+    if (first.changed || !timeoutMs || timeoutMs <= 0 || signal?.aborted) {
+      return first;
+    }
+    const boundedMs = Math.max(100, Math.min(8000, Number(timeoutMs) || 4000));
+    const deadline = Date.now() + boundedMs;
+    while (!closed && !signal?.aborted && Date.now() < deadline) {
+      const remainingMs = Math.max(20, deadline - Date.now());
+      await new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(t);
+          changeWaiters.delete(finish);
+          if (signal) signal.removeEventListener('abort', finish);
+          resolve();
+        };
+        const t = setTimeout(finish, remainingMs);
+        t.unref?.();
+        changeWaiters.add(finish);
+        if (signal) signal.addEventListener('abort', finish, { once: true });
+      });
+      if (closed) {
+        return { ok: false, code: 'DAEMON_DRAINING', changed: false };
+      }
+      const next = checkRevision({ leaseId, conversationId, ephemeral, sinceViewRev });
+      if (next.changed) return next;
+    }
+    return checkRevision({ leaseId, conversationId, ephemeral, sinceViewRev });
+  };
+
   const getSnapshot = async (args = {}) => {
-    const { target, sessions } = resolveActive(args.conversationId || null);
+    const leaseId = args.leaseId || null;
+    const ephemeral = Boolean(args.ephemeral);
+    const { target, sessions, view } = resolveActive(args.conversationId || null, {
+      leaseId,
+      ephemeral,
+      followModeOverride: args.followMode || null,
+    });
     syncChangedSessions(sessions, { maxImmediate: 2 });
     const convId = target.conversationId;
+    if (convId) ensureSessionsPricingFresh([convId]);
     const sess = convId ? store.getSession(convId) : null;
     const reqs = convId ? store.getRequests(convId, { agentType: 'main' }) : [];
     const latestReq = reqs.length > 0 ? reqs[reqs.length - 1] : null;
@@ -1614,16 +2169,14 @@ export function createMonitorService(options = {}) {
     const lastReqTsMs = Number(latestReq?.ts_ms || 0);
     const elapsedMs = lastReqTsMs > 0 ? Math.max(0, nowMs - lastReqTsMs) : null;
 
-    const revHash = crypto
-      .createHash('sha1')
-      .update(
-        `${revCounter}:${convId || ''}:${usedTokens ?? 'null'}:${reqs.length}:${prefs.followMode}:${prefs.contextWarningPct}:${indexingState.indexed}:${sess?.title || ''}:${sess?.last_view_ms || 0}`
-      )
-      .digest('hex')
-      .slice(0, 12);
+    const dataRev = computeDataRev({ convId, sess, reqCount: reqs.length });
+    const effMode = target.mode || view?.followMode || prefs.followMode;
+    const effPin = view ? view.pinnedConversationId : prefs.pinnedConversationId;
+    const viewRev = computeViewRev({ dataRev, followMode: effMode, pinnedConversationId: effPin });
+    const revHash = view ? viewRev : dataRev;
 
-    if (args.lastRev && args.lastRev === revHash) {
-      return { ok: true, unchanged: true, rev: revHash };
+    if (args.lastRev && (args.lastRev === revHash || args.lastRev === viewRev)) {
+      return { ok: true, unchanged: true, rev: revHash, dataRev, viewRev, syncPinSeq: isV2 ? prefsV2.syncPinSeq : 0 };
     }
 
     const stepsTracker = (() => {
@@ -1651,13 +2204,19 @@ export function createMonitorService(options = {}) {
     const git = getGitSummaryCached(convId);
     const alerts = evaluateAlerts({ sess, reqs, usedPct, limitTokens, usedTokens });
 
+    const effectivePrefsSnapshot = isV2 ? flattenPrefsV2ForLegacyView(prefsV2, view?.kind || 'desktop') : prefs;
+
     return {
       ok: true,
       rev: revHash,
+      dataRev,
+      viewRev,
+      syncPinSeq: isV2 ? prefsV2.syncPinSeq : 0,
       isolated: true,
-      prefs,
+      prefs: effectivePrefsSnapshot,
+      prefsV2: isV2 ? prefsV2 : null,
       follow: {
-        mode: target.mode || prefs.followMode,
+        mode: target.mode || effectivePrefsSnapshot.followMode,
         conversationId: target.conversationId || null,
         title: sanitizeDisplayTitle(target.title || '', 80),
         reason: target.reason || null,
@@ -1720,7 +2279,7 @@ export function createMonitorService(options = {}) {
   };
 
   const getAnalysis = async (args = {}) => {
-    const convId = args.conversationId || resolveActive().target.conversationId;
+    const convId = args.conversationId || resolveActive(null, { leaseId: args.leaseId || null, ephemeral: true }).target.conversationId;
     if (!convId) {
       return {
         ok: true,
@@ -1741,6 +2300,7 @@ export function createMonitorService(options = {}) {
       };
     }
     syncConversation(convId, { force: Boolean(args.force) });
+    ensureSessionsPricingFresh([convId]);
     const sess = store.getSession(convId);
     const rows = store.getRequests(convId, { agentType: 'main' });
     const subRows = store.getSubagentRequestsByRoot(convId);
@@ -1823,6 +2383,52 @@ export function createMonitorService(options = {}) {
       subMap.set(k, g);
     }
 
+    const sessionModelAggMap = new Map();
+    for (const r of rows) {
+      const mKey = String(r.model || '').trim() || 'unknown';
+      const entry = sessionModelAggMap.get(mKey) || {
+        model: mKey,
+        request_count: 0,
+        input_tokens: 0,
+        cache_read_tokens: 0,
+        output_tokens: 0,
+        priced_subtotal_usd: 0,
+        priced_count: 0,
+        free_count: 0,
+        unconfigured_count: 0,
+      };
+      entry.request_count++;
+      if (r.input_tokens != null) entry.input_tokens += Number(r.input_tokens) || 0;
+      if (r.cache_read_tokens != null) entry.cache_read_tokens += Number(r.cache_read_tokens) || 0;
+      if (r.output_tokens != null) entry.output_tokens += Number(r.output_tokens) || 0;
+      if (r.pricing_status === 'priced' && r.estimated_cost_usd != null) {
+        entry.priced_count++;
+        entry.priced_subtotal_usd += Number(r.estimated_cost_usd) || 0;
+      } else if (r.pricing_status === 'free') {
+        entry.free_count++;
+      } else {
+        entry.unconfigured_count++;
+      }
+      sessionModelAggMap.set(mKey, entry);
+    }
+    const sessionModelRows = [...sessionModelAggMap.values()].sort(
+      (a, b) => b.priced_subtotal_usd - a.priced_subtotal_usd || b.request_count - a.request_count
+    );
+    const sessionCostBreakdown = buildCostBreakdown({
+      modelRows: sessionModelRows,
+      topSessionRows: [],
+      resolveModelRateFn: resolveModelRate,
+      cnyPerUsd: isV2 ? prefsV2.shared.cnyPerUsd : prefs.cnyPerUsd || 7.2,
+      scope: 'session',
+      meta: {
+        conversationId: convId,
+        title: sanitizeDisplayTitle(sess?.title || convId, 80),
+        requestCount: rows.length,
+        pricedRequestCount: Number(sess?.priced_request_count || 0),
+        pricingStatus: sess?.pricing_status || 'unconfigured',
+      },
+    });
+
     return {
       ok: true,
       conversationId: convId,
@@ -1837,6 +2443,7 @@ export function createMonitorService(options = {}) {
       pricingStatus: sess?.pricing_status || 'unconfigured',
       pricedSubtotalUsd: sess?.priced_subtotal_usd ?? null,
       pricedRequestCount: Number(sess?.priced_request_count || 0),
+      costBreakdown: sessionCostBreakdown,
       wasTruncated: Boolean(sess?.was_truncated),
       steps: mapped,
       growthTop,
@@ -1847,7 +2454,7 @@ export function createMonitorService(options = {}) {
   };
 
   const getHistory = async (args = {}) => {
-    const res = store.listSessions({
+    let res = store.listSessions({
       range: args.range || 'all',
       limit: args.limit ?? 30,
       offset: args.offset ?? 0,
@@ -1855,6 +2462,40 @@ export function createMonitorService(options = {}) {
       model: args.model || '',
       orderBy: args.orderBy || 'transcript_mtime_ms',
     });
+    if (isV2 && res.rows.length > 0) {
+      const recomputedCount = ensureSessionsPricingFresh(res.rows.map((r) => r.conversation_id));
+      // Re-query ONLY when at least one row was actually stale and recomputed
+      if (recomputedCount > 0) {
+        res = store.listSessions({
+          range: args.range || 'all',
+          limit: args.limit ?? 30,
+          offset: args.offset ?? 0,
+          search: args.search || '',
+          model: args.model || '',
+          orderBy: args.orderBy || 'transcript_mtime_ms',
+        });
+      }
+    }
+    const costBreakdown = buildCostBreakdown({
+      modelRows: res.modelBreakdownRows || [],
+      topSessionRows: res.topSessionRows || [],
+      resolveModelRateFn: resolveModelRate,
+      cnyPerUsd: isV2 ? prefsV2.shared.cnyPerUsd : prefs.cnyPerUsd || 7.2,
+      scope: 'filtered',
+      meta: {
+        range: args.range || 'all',
+        search: args.search || '',
+        model: args.model || '',
+        sessionCount: res.total,
+        requestCount: res.summaryBento?.requestCount || 0,
+        pricedRequestCount: res.summaryBento?.pricedRequestCount || 0,
+        pricingStatus: res.summaryBento?.pricingStatus || 'unconfigured',
+      },
+    });
+    res.summaryBento = {
+      ...res.summaryBento,
+      costBreakdown,
+    };
     const chains =
       typeof handoffReader === 'function'
         ? (() => {
@@ -1909,7 +2550,75 @@ export function createMonitorService(options = {}) {
   };
 
   const managePrefs = async (args = {}) => {
-    const action = args.action || 'get';
+    const opRes = normalizeRpcOp(args, { allowed: PREFS_OPS, defaultOp: 'get' });
+    if (!opRes.ok) {
+      return opRes;
+    }
+    const action = opRes.op;
+    if (isV2) {
+      if (action === 'set_visibility') {
+        const view = args.leaseId ? consumerViews.get(String(args.leaseId)) : null;
+        if (view) {
+          view.visible = args.visible !== false;
+          recomputeWatcherTargets();
+        } else {
+          watcher.setVisible(args.visible !== false);
+        }
+        const anyVisible = consumerViews.size === 0 ? args.visible !== false : [...consumerViews.values()].some((v) => v.visible);
+        watcher.setVisible(anyVisible);
+        return { ok: true, visible: args.visible !== false };
+      }
+      if (action === 'update') {
+        if (!args.patch || typeof args.patch !== 'object' || Array.isArray(args.patch)) {
+          return { ok: false, statusCode: 400, code: 'INVALID_PATCH', error: 'Prefs patch must be a plain object' };
+        }
+        const consumerKind = args.consumerKind === 'mcp-app' || args.consumerKind === 'desktop' ? args.consumerKind : null;
+        const scope = args.scope || (consumerKind === 'mcp-app' ? 'mcpApp' : 'desktop');
+        const casRes = updateMonitorPrefsV2Cas(
+          {
+            scope,
+            patch: args.patch,
+            baseFieldRevs: args.baseFieldRevs ?? null,
+            consumerKind,
+          },
+          { ...pathOpts, basePrefs: prefsV2 }
+        );
+        if (!casRes.ok) {
+          return casRes;
+        }
+        prefsV2 = casRes.prefs;
+        prefs = flattenPrefsV2ForLegacyView(prefsV2, 'desktop');
+
+        // Also update ONLY the issuing consumer's live view if its own scope changed
+        if (args.leaseId && consumerViews.has(String(args.leaseId))) {
+          const v = consumerViews.get(String(args.leaseId));
+          const changed = new Set(casRes.changedKeys || []);
+          if (v.kind === 'mcp-app') {
+            if (changed.has('mcpApp.defaultFollowMode')) v.followMode = prefsV2.mcpApp.defaultFollowMode;
+            if (changed.has('mcpApp.pinnedConversationId')) v.pinnedConversationId = prefsV2.mcpApp.pinnedConversationId;
+          } else {
+            if (changed.has('desktop.followMode')) v.followMode = prefsV2.desktop.followMode;
+            if (changed.has('desktop.pinnedConversationId')) v.pinnedConversationId = prefsV2.desktop.pinnedConversationId;
+          }
+          recomputeWatcherTargets();
+        }
+
+        if (casRes.pricingChanged) {
+          applyPricingRecompute();
+        }
+        bumpRev();
+        return {
+          ok: true,
+          prefs: prefsV2,
+          fieldRevs: casRes.fieldRevs,
+          changedKeys: casRes.changedKeys,
+          pricingChanged: casRes.pricingChanged,
+          modelLimitsChanged: casRes.modelLimitsChanged,
+        };
+      }
+      return { ok: true, prefs: prefsV2, fieldRevs: { ...prefsV2.fieldRevs }, syncPinSeq: prefsV2.syncPinSeq };
+    }
+
     if (action === 'update' && args.patch && typeof args.patch === 'object') {
       prefs = saveMonitorPrefs(args.patch, { ...pathOpts, basePrefs: prefs });
       bumpRev();
@@ -1922,9 +2631,44 @@ export function createMonitorService(options = {}) {
     return { ok: true, prefs };
   };
 
+  const syncPinAll = ({ conversationId = null, followMode = 'view', baseSyncSeq } = {}) => {
+    if (!isV2) {
+      return { ok: false, statusCode: 400, code: 'UNSUPPORTED_IN_V1' };
+    }
+    const res = syncPinAllPrefsV2({ conversationId, followMode, baseSyncSeq }, { ...pathOpts, basePrefs: prefsV2 });
+    if (!res.ok) return res;
+    prefsV2 = res.prefs;
+    prefs = flattenPrefsV2ForLegacyView(prefsV2, 'desktop');
+    for (const view of consumerViews.values()) {
+      view.followMode = prefsV2.desktop.followMode;
+      view.pinnedConversationId = prefsV2.desktop.pinnedConversationId;
+      view.lastAccessMs = Date.now();
+    }
+    recomputeWatcherTargets();
+    bumpRev();
+    return {
+      ok: true,
+      syncPinSeq: res.syncPinSeq,
+      desktop: res.desktop,
+      mcpApp: res.mcpApp,
+    };
+  };
+
   const maintenance = async (args = {}) => {
-    const action = args.action || 'status';
+    const opRes = normalizeRpcOp(args, { allowed: MAINTENANCE_OPS, defaultOp: 'status' });
+    if (!opRes.ok) {
+      return opRes;
+    }
+    const action = opRes.op;
     if (action === 'rebuild_cache') {
+      if (isV2 && args.confirm !== true) {
+        return {
+          ok: false,
+          statusCode: 400,
+          code: 'CONFIRM_REQUIRED',
+          error: 'rebuild_cache requires explicit confirm: true',
+        };
+      }
       if (backfillTimer) {
         clearTimeout(backfillTimer);
         backfillTimer = null;
@@ -1968,27 +2712,50 @@ export function createMonitorService(options = {}) {
   };
 
   const start = ({ backfill = true } = {}) => {
+    if (closed) return;
     resolveActive(null, { forceDiscover: true });
     watcher.start();
+    if (isV2) {
+      const storedHash = store.getMeta('pricing_config_hash');
+      if (storedHash && storedHash !== prefsV2.shared.pricingConfigHash) {
+        store.setMeta('pricing_config_hash', prefsV2.shared.pricingConfigHash);
+        schedulePricingBackfill(prefsV2.shared.pricingConfigHash);
+      }
+    }
     if (backfill) startBackgroundBackfill();
   };
 
-  const stop = () => {
+  const stop = ({ truncate = false } = {}) => {
     if (closed) return;
     closed = true;
+    notifyChangeWaiters();
     if (backfillTimer) {
       clearTimeout(backfillTimer);
       backfillTimer = null;
     }
+    if (pricingRecomputeTimer) {
+      clearTimeout(pricingRecomputeTimer);
+      pricingRecomputeTimer = null;
+    }
     watcher.close();
-    store.close();
+    store.close({ truncate });
   };
 
   return {
     store,
     watcher,
+    storageMode: isV2 ? 'v2' : 'v1',
     getPrefs: () => prefs,
+    getPrefsV2: () => prefsV2,
     getLastSyncMetrics: () => ({ ...lastSyncMetrics }),
+    getLastPricingRecomputeMetrics: () => ({ ...lastPricingRecomputeMetrics }),
+    registerConsumer,
+    unregisterConsumer,
+    getConsumerView,
+    updateConsumerView,
+    syncPinAll,
+    checkRevision,
+    waitForChange,
     syncConversation,
     getSnapshot,
     getAnalysis,

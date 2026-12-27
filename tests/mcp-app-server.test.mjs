@@ -96,7 +96,7 @@ test('MCP App Stdio Server serves ui:// single-file HTML, exposes 5 model + 11 a
       clientInfo: { name: 'test-harness', version: '1.0.0' },
     });
     assert.equal(initResp.result.serverInfo.name, 'context-cache-server');
-    assert.equal(initResp.result.serverInfo.version, '1.7.3');
+    assert.equal(initResp.result.serverInfo.version, '2.0.0');
     assert.ok(initResp.result.capabilities.tools);
     assert.ok(initResp.result.capabilities.resources);
     client.notify('notifications/initialized', {});
@@ -125,7 +125,7 @@ test('MCP App Stdio Server serves ui:// single-file HTML, exposes 5 model + 11 a
     assert.ok(!/<(?:script|link)\b[^>]+(?:src|href)\s*=\s*["']https?:\/\//i.test(html), 'UI HTML must have zero external script/link URLs');
     assert.ok(!html.includes('runLiveChangeDemo'), 'Formal UI must remove temporary preview demo controls');
     assert.equal(html.includes('data-tab="quota"'), false, 'Legacy quota tab must be completely removed from UI');
-    assert.ok(html.includes('globalLauncherView'), 'Left-sidebar floating launcher view must exist');
+    assert.ok(html.includes('hubMonitorRoot'), 'R2 unified monitor root must exist');
     assert.ok(html.includes('followToggleBtn'), 'Auto-follow toggle button must exist');
     assert.ok(html.includes('nativeTitleBar') && html.includes('winPinBtn'), 'Custom frameless titlebar and Always-on-Top pin button must exist');
     assert.ok(html.includes('nativeResizeHandles'), '8-direction resize handles must exist');
@@ -134,15 +134,16 @@ test('MCP App Stdio Server serves ui:// single-file HTML, exposes 5 model + 11 a
     assert.ok(scriptMatch && scriptMatch[1].length > 1000, 'Inline script must exist');
     assert.doesNotThrow(() => new Function(scriptMatch[1]), 'Inline script must be syntactically valid JavaScript');
 
-    // 3. tools/list — verify exact 5 model-visible + 12 app-only isolation (17 total)
+    // 3. tools/list — verify exact 5 model-visible + 13 app-only isolation (18 total, including app_monitor_rpc)
     const toolsResp = await client.request('tools/list');
     const tools = toolsResp.result.tools;
-    assert.equal(tools.length, 17);
+    assert.equal(tools.length, 18);
 
     const modelVisible = tools.filter((t) => t._meta?.ui?.visibility?.includes('model'));
     const appOnly = tools.filter((t) => JSON.stringify(t._meta?.ui?.visibility) === JSON.stringify(['app']));
     assert.equal(modelVisible.length, 5);
-    assert.equal(appOnly.length, 12);
+    assert.equal(appOnly.length, 13);
+    assert.ok(appOnly.some((t) => t.name === 'app_monitor_rpc'));
     assert.ok(appOnly.some((t) => t.name === 'app_open_steps'));
     assert.ok(appOnly.some((t) => t.name === 'app_open_prompts'));
     assert.ok(appOnly.some((t) => t.name === 'app_prompts_manage'));
@@ -294,13 +295,15 @@ test('MCP App Stdio Server serves ui:// single-file HTML, exposes 5 model + 11 a
     });
     assert.ok(!aI18nStatus.result.isError);
     assert.ok(aI18nStatus.result.structuredContent.status);
+    assert.equal(aI18nStatus.result.structuredContent.isolated, true);
 
     const aI18nDict = await client.request('tools/call', {
       name: 'app_i18n_manage',
       arguments: { action: 'list_dict', installDirOverride: fakeInstallDir },
     });
     assert.ok(!aI18nDict.result.isError);
-    assert.ok(Array.isArray(aI18nDict.result.structuredContent.items));
+    assert.equal(aI18nDict.result.structuredContent.code, 'I18N_ISOLATED');
+    assert.equal(aI18nDict.result.structuredContent.isolated, true);
 
     const aI18nUpsert = await client.request('tools/call', {
       name: 'app_i18n_manage',
@@ -314,18 +317,18 @@ test('MCP App Stdio Server serves ui:// single-file HTML, exposes 5 model + 11 a
       },
     });
     assert.ok(!aI18nUpsert.result.isError);
-    assert.ok(aI18nUpsert.result.structuredContent.ok !== false);
+    assert.equal(aI18nUpsert.result.structuredContent.code, 'I18N_ISOLATED');
 
     const aI18nCfg = await client.request('tools/call', {
       name: 'app_i18n_manage',
       arguments: {
         action: 'update_config',
         installDirOverride: fakeInstallDir,
-        patch: { enabled: false },
+        patch: { enabled: true },
       },
     });
     assert.ok(!aI18nCfg.result.isError);
-    assert.ok(aI18nCfg.result.structuredContent.config);
+    assert.equal(aI18nCfg.result.structuredContent.code, 'I18N_ISOLATED');
 
     // 6. End-to-end app_review_manage RPC flow (status -> ingest_report -> set_ignore -> build_fix_prompt -> history)
     const aRevStatus = await client.request('tools/call', {

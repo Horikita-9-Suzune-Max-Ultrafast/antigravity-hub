@@ -1,13 +1,13 @@
 {
   "name": "context-cache",
   "displayName": "Antigravity Hub",
-  "version": "1.7.3",
+  "version": "2.0.0",
   "author": {
     "name": "Horikita-9-Suzune-Max-Ultrafast",
     "url": "https://github.com/Horikita-9-Suzune-Max-Ultrafast"
   },
   "repository": "https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub",
-  "description": "Modular Antigravity Hub (MCP App): 3 Zero-Tamper Core Modules — Context Monitor & Vault, Local Code Review, and Ecosystem Governance — with a live Module Manager and optional Client Mods (Localization & Wallpaper).",
+  "description": "Modular Antigravity Hub (MCP App): Unified hub-daemon monitoring core and 3 Zero-Tamper Core Modules — Context Monitor & Vault, Local Code Review, and Ecosystem Governance — with a live Module Manager and optional Local Wallpaper (client localization isolated).",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "打开 Antigravity Hub，分析当前会话的上下文构成、已挂载资产和缓存命中率",

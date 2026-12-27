@@ -64,7 +64,7 @@ export const MODULE_REGISTRY = Object.freeze([
     descKey: 'settings.modules.clientModsDesc',
     alertDotRailId: 'railClientModsAlertDot',
     alertDotTopId: 'topBarClientModsDot',
-    subTabs: Object.freeze(['runtime', 'i18n', 'appearance']),
+    subTabs: Object.freeze(['runtime', 'appearance']),
   }),
 ]);
 
@@ -85,11 +85,10 @@ export const DEFAULT_MODULE_STATES = Object.freeze(
 );
 
 /**
- * Legacy v1.6.x module names accepted by ctx_open_monitor / config migration
- * and transparently routed to the unified clientMods module.
+ * Legacy v1.6.x module names accepted by ctx_open_monitor / config migration.
+ * I18N_ISOLATED: 'i18n' alias is removed so requesting 'i18n' never opens a localization page.
  */
 export const LEGACY_MODULE_ALIASES = Object.freeze({
-  i18n: Object.freeze({ module: 'clientMods', subTab: 'i18n' }),
   appearance: Object.freeze({ module: 'clientMods', subTab: 'appearance' }),
 });
 

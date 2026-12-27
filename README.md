@@ -6,9 +6,9 @@
 
 **简体中文** | [English](./README.en.md)
 
-**专为 Google Antigravity 打造的模块化原生控制中心（MCP App）：3 大纯安全核心模块（上下文监控与记忆库 / 本地代码审查 / 生态治理）+ 可插拔模块管理 + 可选客户端增强（界面汉化与本地壁纸，默认关闭）**
+**专为 Google Antigravity 打造的模块化原生控制中心（MCP App & 统一 `hub-daemon` 监控核心）：3 大纯安全核心模块（上下文监控与记忆库 / 本地代码审查 / 生态治理）+ 可插拔模块管理 + 可选本地壁纸（客户端汉化已纯隔离，默认关闭）**
 
-[![Version: v1.7.3](https://img.shields.io/badge/Version-v1.7.3-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v1.7.3)
+[![Version: v2.0.0](https://img.shields.io/badge/Version-v2.0.0-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v2.0.0)
 [![Antigravity 2.39.0 Update Verified](https://img.shields.io/badge/Antigravity%202.39.0-Update%20Verified-10b981.svg)](#实测验证官方更新防破坏实录)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933.svg)](https://nodejs.org/)
@@ -17,11 +17,11 @@
 > **核心承诺**：实时监控与面板交互 **0 模型 Token 消耗** ｜ **绝不向业务代码仓库写入任何缓存文件** ｜ **零第三方运行时依赖（无 `node_modules`）** ｜ **直面 Antigravity 官方更新实测零损通关，支持一键无损还原**
 
 > [!WARNING]
-> **客户端界面汉化与本地壁纸风险提示（均已默认关闭）**：
-> - 客户端界面汉化与本地壁纸引擎共用同一套 `resources/app.asar` 注入运行时，会修改 Antigravity 官方安装包文件并破坏完整性与数字签名校验。
-> - 近期修改客户端核心文件可能触发官方反篡改检测或风控策略，存在**账号风控、限流、异常登出甚至账号受限**以及**官方自动更新校验失败**的潜在风险（即使仅启用壁纸不翻译词典，只要注入了 `app.asar` 即面临同等风险）。
-> - 本项目现已将**客户端界面汉化与壁纸功能默认关闭**，开启汉化/注入前需在弹窗中阅读并手动确认风险承担；Antigravity Hub 控制台自身已原生支持**简体中文 / English**，保持关闭不影响上下文监控、代码审查、生态治理与记忆库等全部核心功能。
-> - 如您此前已应用过 `app.asar` 补丁，**「一键还原原版」始终保持可用**，可随时无损恢复纯净官方客户端。
+> **客户端增强（本地壁纸）风险提示与汉化功能纯隔离说明**：
+> - Antigravity 现已内置官方简体中文界面，自 **`v2.0.0`** 起，原客户端界面汉化功能已在前后端与运行期彻底**纯隔离禁开**（`src/core/i18n/` 仅作历史保留，绝不拦截或篡改 Antigravity 官方中文界面与原生菜单），仅保留只读 `status` 探测与历史旧补丁**「一键还原原版」**通道。
+> - 可选「本地壁纸」仍默认关闭且隐藏；若手动启用本地壁纸注入 `resources/app.asar`，会修改官方安装包文件并破坏数字签名校验，可能存在**账号风控、限流或官方自动更新校验失败**风险，开启前需在弹窗中阅读并确认风险承担。
+> - Antigravity Hub 控制台自身已原生支持**简体中文 / English**，保持客户端增强关闭完全不影响上下文监控、代码审查、生态治理与记忆库等全部核心功能。
+> - 如您此前版本曾应用过 `app.asar` 补丁，**「一键还原原版」始终保持可用**，可随时无损恢复纯净官方客户端。
 
 ---
 
@@ -29,7 +29,7 @@
 
 - [模块架构一览（3 核心 + 1 可选增强）](#模块架构一览)
 - [实测验证：官方更新防破坏实录](#实测验证官方更新防破坏实录)
-- [v1.7.x / v1.6.x 新版亮点](#v17x--v16x-新版亮点)
+- [v2.0.0 与历史版本亮点](#v200-与历史版本亮点)
 - [零门槛快速上手（3 步解压即用）](#快速开始)
 - [核心功能详解](#核心特性)
 - [架构与安全设计](#架构与设计原则)
@@ -42,14 +42,14 @@
 
 ## 模块架构一览
 
-**Antigravity Hub v1.7.3** 采用统一的 `Module Registry` 可插拔模块架构——默认仅展示零篡改安全核心模块（宽屏 `56px` 左侧图标栏 / 窄屏顶部切换条），在 **「设置 → 模块管理」** 中可免重启自由显隐可选模块（关闭仅隐藏并停止扫描，绝不删数据），支持 **简体中文 / English 免刷新实时切换**。
+**Antigravity Hub v2.0.0** 采用统一的 `hub-daemon` 监控核心与 `Module Registry` 可插拔模块架构——默认仅展示零篡改安全核心模块（宽屏 `56px` 左侧图标栏 / 窄屏顶部切换条），在 **「设置 → 模块管理」** 中可免重启自由显隐可选模块（关闭仅隐藏并停止扫描，绝不删数据），支持 **简体中文 / English 免刷新实时切换**。
 
 | 模块 | 层级与默认状态 | 解决什么痛点 | 核心能力 |
 | :--- | :--- | :--- | :--- |
 | **1. 上下文监控与记忆库**<br>`monitor` | 核心常驻 | 对话变慢、缓存莫名击穿、上下文被什么占满看不清、跨会话累计消耗没总账 | 上下文 6 维构成透视（已挂载资产默认折叠降噪 + 一键前往治理）、**跨会话累计用量统计看板**、异常预警一键跳步骤、主/子 Agent 实时纯解码 TPS 与 TTFT、Win32 原生 120fps 透明悬浮球与连续形变迷你条、三源交接胶囊 |
 | **2. 本地代码审查**<br>`review` | 可插拔（默认开启） | 提交前漏掉硬编码密钥/冲突标记/空异常、手动跑 lint/test 繁琐、AI 审查容易污染主对话上下文 | 零依赖 Git Diff 解析、**8 条 L1 毫秒级静态安全与质量预检**（仅扫新增行）、原生工程门禁白名单探测与手动触发、**L2 隔离 Subagent 深度审查闭环与勾选一键修复**、忽略持久化与 20 份历史报告 |
 | **3. 生态治理与场景预设**<br>`governance` | 可插拔（默认开启） | 插件/MCP 装多了拖慢每次对话，切场景要手动一个个开关且容易误关核心插件 | **精简 3 标签**（`总览体检 / 资产管理[插件与MCP开关 + P1–P4生效栈] / 场景与快照`）、4 支柱连续健康评分、离线三合一体检与分层修复、多信号智能分类 + 场景预设、不可变快照时间机器 + CLI 回滚 |
-| **4. 客户端增强**<br>`clientMods` | 高风险扩展（默认关闭且隐藏） | 希望使用界面汉化或本地壁纸，但不想污染默认安全工作台或反复跨页打补丁 | **整合原「界面汉化」与「本地壁纸」共用 `app.asar` 底盘**，3 子标签解耦（`运行时与总览 / 界面汉化 / 本地壁纸`），支持仅开壁纸不汉化；开启前走统一风险确认，关闭态若检测本机残留补丁仍直接提供一键还原原版 |
+| **4. 客户端增强**<br>`clientMods` | 高风险扩展（默认关闭且隐藏） | 希望使用可选本地壁纸，或在升级后一键还原历史上打过的 `app.asar` 补丁 | 聚焦 **2 子标签**（`运行时与还原 / 本地壁纸`），客户端汉化已在 `v2.0.0` 纯隔离禁开；开启壁纸前走统一风险确认，关闭态若检测本机残留历史补丁仍直接提供一键还原原版 |
 
 ---
 
@@ -72,9 +72,14 @@
 
 ---
 
-## v1.7.x / v1.6.x 新版亮点
+## v2.0.0 与历史版本亮点
 
-如果你是从旧版本升级或刚了解本项目，以下为 `v1.7.x` 与 `v1.6.x` 核心升级内容：
+如果你是从旧版本升级或刚了解本项目，以下为 `v2.0.0` 重大升级及历史亮点：
+
+- **v2.0.0 统一 `hub-daemon` 监控核心、工作台质感重构与汉化纯隔离**：
+  - **统一 `hub-daemon` 监控底座与桌面独立宿主（R2 架构）**：侧边栏 MCP App 与独立 Win32 原生悬浮窗共用统一单写者 `hub-daemon`（Token Fail-Closed ACL、逐字段 CAS 并发合并、SQLite v2 派生缓存与零字节重新计价），彻底消除多视图竞争与重复扫描；支持桌面独立监控模式（`antigravity-hub` / `npm run monitor`）。
+  - **界面排版修复与 B 类工作台柔化重构**：根治实机反馈的 4 项排版与交互缺陷——修复明细表窄屏列挤压（`@container` 确定性 2 行 Grid 降级）、重构估算费用弹窗移除 3 层嵌套边框笼子并修复会话跳转按钮左对齐与 `PREFS_FIELD_SCOPE` CAS 别名键同步、修复估算费用 KPI 卡片左偏移与悬停微反馈、优化切模型模拟区视觉分隔；全局统一同心圆角与发丝边框并保持零 `backdrop-filter` / 零空闲 rAF；明细单步展开改为局部重绘保持精确滚动锚点。
+  - **客户端汉化功能纯隔离**：因 Antigravity 已提供官方简体中文，前后端、CLI（`ctx i18n`）、MCP 工具与运行时包全部硬隔离禁开汉化注入（绝不干扰官方中文界面与原生菜单），保留 `src/core/i18n/` 与只读 `status` + 历史旧补丁一键无损还原通道；前端彻底剥离 `i18n-module.mjs`，单文件控制台减包至 `~614 KiB`。
 
 - **v1.7.3 Antigravity `2.38.0` 全链路兼容性修复 & 提示词预设模块（Prompt Presets）**：
   - **修复 `PostInvocation` Hook 在 Antigravity `2.38.0` 的 Go Panic**：将内联 Telemetry 横幅载荷从触发 `type mismatch: cannot convert string to message` 的 `metadata.user_markdown` 迁移至宿主原生 proto 字段 `renderInfo.markdown`，真机 `language_server.log` 实测清零 Panic。
@@ -141,16 +146,16 @@
 
 ### 方式一：下载 Release 免构建插件包（推荐，3 步解压即用，零 `npm install`）
 
-1. 前往 [Releases 页面](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest) 下载 `context-cache-v1.7.3-plugin.zip`（全明文 `.mjs` 源码 + 预编译单文件 UI，零 `node_modules`）。
+1. 前往 [Releases 页面](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest) 下载 `context-cache-v2.0.0-plugin.zip`（全明文 `.mjs` 源码 + 预编译单文件 UI，零 `node_modules`）。
 2. 解压至 Antigravity 本地插件目录，确保目录结构为 `~/.gemini/config/plugins/context-cache/plugin.json`：
    - **Windows PowerShell**：
      ```powershell
-     Expand-Archive -Path .\context-cache-v1.7.3-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
+     Expand-Archive -Path .\context-cache-v2.0.0-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
      ```
    - **macOS / Linux**：
      ```bash
      mkdir -p ~/.gemini/config/plugins
-     unzip -o context-cache-v1.7.3-plugin.zip -d ~/.gemini/config/plugins
+     unzip -o context-cache-v2.0.0-plugin.zip -d ~/.gemini/config/plugins
      ```
 3. Antigravity 会自动发现并加载插件（无需重启）：
    - **左侧边栏**：点击 **`Antigravity Hub`** 打开全页控制台（带左侧窄图标导航栏）；
@@ -224,12 +229,9 @@ npm run pack:release
 - **本地壁纸库与只读文件夹**：支持导入本地壁纸库（15 MiB 体积熔断 + Blob 内存自动释放）与 100% 只读本地文件夹扫描（不改动原图）；支持按来源筛选轮播池、自定义壁纸库子集、双缓冲淡入淡出与 1 分钟起自定义轮播间隔。
 - **实时参数调节与深浅主题绑定**：滑块拖动即时生效，支持不透明度、模糊、饱和度、全局遮罩、面板不透明度（`scrimOpacity`）与毛玻璃调节，并支持浅色/深色主题独立绑定壁纸。
 
-### 8. Antigravity 零依赖界面汉化（Antigravity Localization）
-- **纯 Node.js 流式 ASAR 补丁引擎**：无需 `node_modules` 或解包数千文件，直接流式原位重写 `resources/app.asar` 并完整维护 Electron 4 MiB 分块 SHA-256 `integrity` 校验，无损保留 `unpacked`/`executable`/`link` 元数据。
-- **5 态精准感知与纯净原版备份保护**：自动探测客户端路径、版本号与汉化状态；若检测到第三方补丁（如已有 `app.asar.zh-cn.bak`），自动以纯净原版备份为基底，绝不误将已补丁文件存为原版。
-- **脱离进程安全重启（Windows WMI Breakaway）**：点击「一键应用汉化」或「一键还原原版」时，通过脱离宿主进程树与 Job Object 的独立后台进程自动关闭客户端、释放文件锁、写入/还原 `app.asar` 并重新拉起 Antigravity。
-- **739+ 精校内置词典 + 三层外置热加载**：覆盖 127 条原生菜单 + 612 条 Antigravity 2.0 高频界面 + 34 条动态正则模板，支持 `自定义覆盖 > 社区 MIT 词典 > 内置词典` 合并并热编译至 `%USERPROFILE%\.context-cache\i18n\runtime-bundle.json`，日常改词条/品牌名/免疫区**无需重打 `app.asar`**。
-- **防误翻物理免疫区与更新提醒**：一键保护代码块、输入框、终端、文件路径与自定义 CSS 选择器；支持自定义或隐藏左上角品牌显示；官方升级覆盖 `app.asar` 后顶部自动提醒一键重打。
+### 8. 历史旧补丁探测与一键无损还原（原汉化功能已纯隔离）
+- **纯隔离状态**：自 `v2.0.0` 起，由于 Antigravity 已原生支持官方简体中文，客户端汉化写入与翻译注入已在配置层、运行期包、CLI 与 MCP 工具层全面隔离禁开，绝不干扰官方中文界面与原生菜单。
+- **历史补丁安全兜底**：保留底层流式 ASAR 探测与纯净备份校验逻辑，仍可通过界面「客户端增强 → 运行时与还原」或 CLI（`ctx i18n status` / `ctx i18n restore`）随时查看状态并一键无损还原历史上应用过的 `app.asar` 补丁。
 
 ---
 
@@ -288,10 +290,8 @@ node --no-warnings bin/ctx.mjs wallpaper status
 node --no-warnings bin/ctx.mjs wallpaper next
 node --no-warnings bin/ctx.mjs wallpaper off
 
-# 界面汉化状态探测、词典热更新、应用与应急还原
+# 历史补丁状态探测与一键无损还原（v2.0.0 汉化已纯隔离，仅保留只读 status 与 restore）
 node --no-warnings bin/ctx.mjs i18n status
-node --no-warnings bin/ctx.mjs i18n refresh
-node --no-warnings bin/ctx.mjs i18n apply
 node --no-warnings bin/ctx.mjs i18n restore
 ```
 
@@ -301,7 +301,7 @@ node --no-warnings bin/ctx.mjs i18n restore
 
 ### 平滑升级到最新版
 - **插件内一键更新（v1.5.4+ 推荐）**：进入 **「插件设置 → 维护与操作」** 点击 **「检查更新」**，发现新版后点击 **「一键更新（SHA-256 校验）」** 即可完成强校验下载、原子目录切换与安全重启引导（如遇网络超时或文件占用自动回滚并可跳转 Release 手动下载）。
-- **Release 包手动覆盖**：也可直接下载新版 `context-cache-v1.7.3-plugin.zip` 并覆盖解压到 `~/.gemini/config/plugins`。你的记忆库、壁纸库、汉化词典、治理偏好与配置快照全部存放在 `%USERPROFILE%\.context-cache`，**升级零数据丢失**。
+- **Release 包手动覆盖**：也可直接下载新版 `context-cache-v2.0.0-plugin.zip` 并覆盖解压到 `~/.gemini/config/plugins`。你的记忆库、壁纸库、治理偏好与配置快照全部存放在 `%USERPROFILE%\.context-cache`，**升级零数据丢失**。
 - **源码用户**：在仓库目录执行 `git pull && npm run deploy`。
 
 ### 完整卸载与无损还原

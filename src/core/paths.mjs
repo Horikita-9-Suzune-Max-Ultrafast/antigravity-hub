@@ -99,7 +99,57 @@ export function getDataPaths(options = {}) {
     monitorDbFile: path.join(dataDir, 'monitor', 'monitor-cache.sqlite'),
     monitorPrefsFile: path.join(dataDir, 'monitor', 'prefs.json'),
     monitorLockFile: path.join(dataDir, 'monitor', 'runtime.lock'),
+    monitorV2Dir: path.join(dataDir, 'monitor', 'v2'),
+    monitorV2DbFile: path.join(dataDir, 'monitor', 'v2', 'monitor-cache.sqlite'),
+    monitorV2PrefsFile: path.join(dataDir, 'monitor', 'v2', 'prefs.json'),
+    daemonEndpointFile: path.join(dataDir, 'monitor', 'v2', 'daemon.endpoint.json'),
+    daemonTokenFile: path.join(dataDir, 'monitor', 'v2', 'daemon.token'),
+    daemonStartLockFile: path.join(dataDir, 'monitor', 'v2', 'daemon-start.lock'),
+    desktopWindowLockFile: path.join(dataDir, 'monitor', 'v2', 'desktop-window.lock'),
+    shutdownIntentFile: path.join(dataDir, 'monitor', 'v2', 'shutdown-intent.json'),
+    maintenanceLockFile: path.join(dataDir, 'monitor', 'v2', 'maintenance.lock'),
+    txJournalFile: path.join(dataDir, 'monitor', 'v2', 'tx-journal.json'),
     localPluginsDir: path.join(dataDir, 'local-plugins'), // Reserved for v1.7.0 R10
+  };
+}
+
+/**
+ * Audit all effective storage/host paths to confirm full isolation from default user directories (C-06).
+ */
+export function getEffectivePathAudit(options = {}) {
+  const dp = getDataPaths(options);
+  const appDataDir = getAppDataDir(options);
+  const configDir = getConfigRoot(options);
+  const pluginDir = getPluginDeployDir(options);
+  const auditLogPath = getAntigravityLogPath(options);
+  const home = getHomeDir().toLowerCase();
+  const entries = {
+    dataDir: dp.dataDir,
+    monitorDir: dp.monitorDir,
+    monitorV2Dir: dp.monitorV2Dir,
+    monitorLockFile: dp.monitorLockFile,
+    monitorV2DbFile: dp.monitorV2DbFile,
+    monitorV2PrefsFile: dp.monitorV2PrefsFile,
+    standaloneWebView2Dir: dp.standaloneWebView2Dir,
+    appDataDir,
+    configDir,
+    pluginDir,
+    auditLogPath,
+  };
+  const inUserHome = Object.entries(entries)
+    .filter(([, p]) => String(p).toLowerCase().startsWith(home))
+    .map(([key, value]) => ({ key, value }));
+  return {
+    isolatedFromHome: inUserHome.length === 0,
+    inUserHome,
+    env: {
+      CONTEXT_CACHE_DATA_DIR: process.env.CONTEXT_CACHE_DATA_DIR || null,
+      ANTIGRAVITY_APP_DATA_DIR: process.env.ANTIGRAVITY_APP_DATA_DIR || null,
+      ANTIGRAVITY_CONFIG_DIR: process.env.ANTIGRAVITY_CONFIG_DIR || null,
+      CONTEXT_CACHE_PLUGIN_DIR: process.env.CONTEXT_CACHE_PLUGIN_DIR || null,
+      ANTIGRAVITY_AUDIT_LOG_PATH: process.env.ANTIGRAVITY_AUDIT_LOG_PATH || null,
+    },
+    entries,
   };
 }
 

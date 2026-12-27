@@ -3,20 +3,12 @@ import crypto from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { getDataPaths } from '../paths.mjs';
-import { loadConfig, saveConfig } from '../config.mjs';
+import { I18N_ISOLATED as CONFIG_I18N_ISOLATED, loadConfig } from '../config.mjs';
 import { atomicWriteJson, ensureDir } from '../storage.mjs';
 import { getI18nStatus as detectI18nStatus } from './detector.mjs';
 import {
   compileRuntimeBundle,
   getMergedDictionary,
-  listDictionaryEntries,
-  upsertCustomEntry,
-  deleteCustomEntry,
-  importDictionary,
-  exportDictionary,
-  syncCommunityDictionary,
-  readUntranslatedList,
-  clearUntranslatedList,
 } from './dictionary.mjs';
 import { executePatchJob } from './patch-worker.mjs';
 
@@ -24,36 +16,32 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PATCH_WORKER_PATH = path.join(__dirname, 'patch-worker.mjs');
 
+export const I18N_ISOLATED = CONFIG_I18N_ISOLATED;
+export const I18N_ISOLATED_MESSAGE =
+  '界面汉化功能已隔离停用（Antigravity 已提供官方中文）。仅保留只读状态检测与历史旧补丁一键还原原版通道。';
+
+export function buildI18nIsolatedResponse(action = '') {
+  return {
+    ok: false,
+    isolated: true,
+    code: 'I18N_ISOLATED',
+    action: String(action || ''),
+    message: I18N_ISOLATED_MESSAGE,
+  };
+}
+
 export { detectI18nStatus as getI18nStatus };
 
 /**
- * Update config.i18n fields, recompile runtime-bundle.json for live hot-reload, and return fresh status.
+ * I18N_ISOLATED: localization config mutation is permanently blocked; keeps existing code dormant.
  */
-export function updateI18nConfig(patch = {}, options = {}) {
-  const i18nPatch =
-    patch && typeof patch === 'object' && patch.i18n && typeof patch.i18n === 'object'
-      ? patch.i18n
-      : patch && typeof patch === 'object'
-        ? patch
-        : {};
-
-  const patchPayload = { i18n: i18nPatch };
-  if (i18nPatch.enabled === true && i18nPatch.riskAcknowledgedAt) {
-    patchPayload.modules = { clientMods: true };
-    patchPayload.clientMods = { riskAcknowledgedAt: i18nPatch.riskAcknowledgedAt };
-  }
-  const saved = saveConfig(patchPayload, options);
-  const { bundlePath, stats } = compileRuntimeBundle(options);
+export function updateI18nConfig(_patch = {}, options = {}) {
   const statusInfo = detectI18nStatus(options);
-
   return {
-    ...statusInfo,
+    ...buildI18nIsolatedResponse('update_config'),
+    status: statusInfo.status,
     statusInfo,
-    config: saved.i18n,
-    modules: saved.modules,
-    clientMods: saved.clientMods,
-    bundlePath,
-    stats,
+    config: loadConfig(options).i18n,
   };
 }
 
@@ -163,9 +151,16 @@ function spawnDetachedPatchWorker(jobSpec, paths) {
 }
 
 /**
- * Compile latest runtime bundle and trigger detached (or synchronous when skipProcessControl/sync) apply patch job.
+ * Compile zero-translation runtime bundle and trigger detached (or synchronous when skipProcessControl/sync)
+ * shared app.asar runtime patch job.
+ * I18N_ISOLATED: Only allowed when invoked explicitly for wallpaper runtime (`runtimeOnly: true`).
  */
 export async function triggerApplyPatch(params = {}, options = {}) {
+  if (I18N_ISOLATED && params.runtimeOnly !== true) {
+    const err = new Error(`I18N_ISOLATED: ${I18N_ISOLATED_MESSAGE}`);
+    err.code = 'I18N_ISOLATED';
+    throw err;
+  }
   const cfg = loadConfig(options);
   if (!cfg.modules?.clientMods) {
     throw new Error(
@@ -254,6 +249,7 @@ export async function triggerRestorePatch(params = {}, options = {}) {
 
 /**
  * Unified dispatcher for the private MCP tool `app_i18n_manage`.
+ * I18N_ISOLATED: Only read-only `status` and lossless `restore_patch` are permitted.
  */
 export async function handleI18nAction(args = {}, options = {}) {
   const action = String(args?.action || '').trim();
@@ -263,90 +259,26 @@ export async function handleI18nAction(args = {}, options = {}) {
 
   switch (action) {
     case 'status':
-      return detectI18nStatus(options);
-
-    case 'update_config': {
-      let patch = args.patch ?? args.config;
-      if (!patch || typeof patch !== 'object') {
-        const rest = { ...args };
-        delete rest.action;
-        patch = rest;
-      }
-      return updateI18nConfig(patch, options);
-    }
-
-    case 'refresh_bundle':
-      return refreshRuntimeBundle(options);
-
-    case 'list_dict':
-      return listDictionaryEntries(
-        {
-          query: args.query ?? '',
-          source: args.source ?? 'all',
-          scope: args.scope ?? 'all',
-          page: args.page ?? 1,
-          pageSize: args.pageSize ?? 50,
-        },
-        options
-      );
-
-    case 'upsert_entry':
-      return upsertCustomEntry(
-        {
-          en: args.en,
-          zh: args.zh,
-          scope: args.scope ?? 'ui',
-          disabled: Boolean(args.disabled),
-        },
-        options
-      );
-
-    case 'delete_entry':
-      return deleteCustomEntry(
-        {
-          en: args.en,
-          scope: args.scope ?? 'ui',
-        },
-        options
-      );
-
-    case 'import_dict':
-      return importDictionary(
-        {
-          rawJson: args.rawJson ?? args.data ?? args.json,
-          target: args.target ?? 'community',
-          mergeMode: args.mergeMode ?? 'merge',
-        },
-        options
-      );
-
-    case 'export_dict':
-      return exportDictionary(
-        {
-          scope: args.scope ?? 'all',
-        },
-        options
-      );
-
-    case 'sync_community': {
-      const url =
-        typeof args.url === 'string' && args.url.trim()
-          ? args.url.trim()
-          : loadConfig(options).i18n?.communitySourceUrl || '';
-      return syncCommunityDictionary({ url }, options);
-    }
-
-    case 'apply_patch':
-      return triggerApplyPatch(args, options);
+      return {
+        ...detectI18nStatus(options),
+        isolated: true,
+      };
 
     case 'restore_patch':
       return triggerRestorePatch(args, options);
 
+    case 'update_config':
+    case 'refresh_bundle':
+    case 'list_dict':
+    case 'upsert_entry':
+    case 'delete_entry':
+    case 'import_dict':
+    case 'export_dict':
+    case 'sync_community':
+    case 'apply_patch':
     case 'list_untranslated':
-      return readUntranslatedList(options);
-
     case 'clear_untranslated':
-      return clearUntranslatedList(options);
+      return buildI18nIsolatedResponse(action);
 
     default:
       throw new Error(`Unsupported app_i18n_manage action: "${action}"`);

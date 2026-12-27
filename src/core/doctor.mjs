@@ -1,6 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { getDataPaths, getPluginDeployDir, formatDisplayPath } from './paths.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+function readPackageVersion() {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', '..', 'package.json'), 'utf8'));
+    return typeof pkg?.version === 'string' && pkg.version ? pkg.version : '2.0.0';
+  } catch {
+    return '2.0.0';
+  }
+}
 import { ensureDataDirs, readJsonSafe, readJsonlSafe, scanAllMemoryFiles, atomicWriteJson, atomicWriteFile } from './storage.mjs';
 import { rebuildIndex, withIndexDb } from './index-db.mjs';
 import { redactObject } from './redact.mjs';
@@ -85,12 +98,21 @@ export function runDoctor(options = {}) {
     'rules/AGENTS.md',
     'skills/context-cache/SKILL.md',
     'dist/dashboard.html',
+    'dist/monitor.html',
+    'dist/steps.html',
+    'dist/prompts.html',
+    'bin/hub-monitor.mjs',
+    'bin/hub-daemon.mjs',
+    'src/standalone/daemon-server.mjs',
     'src/mcp/server.mjs',
     'src/adapters/antigravity/hook.mjs',
   ];
   const deployedExists = fs.existsSync(pluginDir);
   const missingDeployFiles = deployedExists
-    ? requiredFiles.filter((rel) => !fs.existsSync(path.join(pluginDir, rel)))
+    ? requiredFiles.filter((rel) => {
+        const stat = fs.statSync(path.join(pluginDir, rel), { throwIfNoEntry: false });
+        return !stat?.isFile() || !stat.size;
+      })
     : requiredFiles;
   const hasNodeModules = deployedExists && fs.existsSync(path.join(pluginDir, 'node_modules'));
   const deployManifest = deployedExists ? readJsonSafe(path.join(pluginDir, 'deploy-manifest.json'), null) : null;
@@ -98,17 +120,57 @@ export function runDoctor(options = {}) {
   let uiSizeBytes = 0;
   let uiHasExternalLinks = false;
   const uiPath = path.join(pluginDir, 'dist', 'dashboard.html');
-  if (fs.existsSync(uiPath)) {
+  if (!missingDeployFiles.includes('dist/dashboard.html')) {
     const html = fs.readFileSync(uiPath, 'utf8');
     uiSizeBytes = Buffer.byteLength(html, 'utf8');
     uiHasExternalLinks = /<(?:script|link)\b[^>]+(?:src|href)\s*=\s*["']https?:\/\//i.test(html);
+  }
+
+  let mcpConfigValid = true;
+  let mcpConfigError = null;
+  const mcpConfigPath = path.join(pluginDir, 'mcp_config.json');
+  if (deployedExists && fs.existsSync(mcpConfigPath)) {
+    try {
+      const rawMcp = fs.readFileSync(mcpConfigPath, 'utf8');
+      if (rawMcp.includes('{{SERVER_PATH}}')) {
+        mcpConfigValid = false;
+        mcpConfigError = 'mcp_config.json 仍包含未渲染占位符 {{SERVER_PATH}}';
+      } else {
+        const parsed = JSON.parse(rawMcp);
+        const servers = parsed && typeof parsed === 'object' ? parsed.mcpServers : null;
+        if (!servers || typeof servers !== 'object' || Object.keys(servers).length === 0) {
+          mcpConfigValid = false;
+          mcpConfigError = 'mcp_config.json 缺少有效的 mcpServers 配置';
+        } else {
+          const expected = path.join(pluginDir, 'src', 'mcp', 'server.mjs');
+          const pointsHere = Object.values(servers).some((srv) =>
+            typeof srv?.command === 'string' && srv.command.trim() && Array.isArray(srv.args) &&
+            srv.args.some((arg) => typeof arg === 'string' && path.isAbsolute(arg) &&
+              path.relative(expected, arg) === '')
+          );
+          if (!pointsHere) {
+            mcpConfigValid = false;
+            mcpConfigError = 'mcp_config.json 未指向当前安装目录的 src/mcp/server.mjs';
+          }
+        }
+      }
+    } catch (err) {
+      mcpConfigValid = false;
+      mcpConfigError = `mcp_config.json 解析失败：${err.message}`;
+    }
+  } else if (deployedExists) {
+    mcpConfigValid = false;
+    mcpConfigError = '缺少 mcp_config.json';
   }
 
   if (!deployedExists) {
     issues.push(`插件尚未部署至 ${formatDisplayPath(pluginDir)}`);
   } else {
     if (missingDeployFiles.length > 0) {
-      issues.push(`部署目录缺少必要文件：${missingDeployFiles.join(', ')}`);
+      issues.push(`部署目录缺少必要文件或文件为空：${missingDeployFiles.join(', ')}`);
+    }
+    if (!mcpConfigValid && mcpConfigError) {
+      issues.push(mcpConfigError);
     }
     if (hasNodeModules) {
       issues.push('部署目录包含 node_modules（违反零运行时依赖规范）');
@@ -118,12 +180,18 @@ export function runDoctor(options = {}) {
     }
   }
 
-  const healthy = dbOk && circuitState === 'CLOSED' && missingDeployFiles.length === 0 && !hasNodeModules && !uiHasExternalLinks;
+  const healthy =
+    dbOk &&
+    circuitState === 'CLOSED' &&
+    missingDeployFiles.length === 0 &&
+    mcpConfigValid &&
+    !hasNodeModules &&
+    !uiHasExternalLinks;
 
   return {
     healthy,
     status: healthy ? 'healthy' : 'attention',
-    version: deployManifest?.version || '1.7.3',
+    version: deployManifest?.version || readPackageVersion(),
     dataDir: formatDisplayPath(paths.dataDir),
     pluginDir: formatDisplayPath(pluginDir),
     drift: {
@@ -155,7 +223,7 @@ export function runDoctor(options = {}) {
       uiSizeBytes,
       uiUnder10MiB: uiSizeBytes > 0 && uiSizeBytes < 10 * 1024 * 1024,
       uiSelfContained: !uiHasExternalLinks,
-      deployedAt: deployManifest?.deployedAt || null,
+      deployedAt: deployManifest?.deployedAt || deployManifest?.installedAt || null,
     },
     issues,
   };
@@ -186,7 +254,7 @@ export function exportBackup(options = {}) {
 
   const payload = {
     exportedAt: new Date().toISOString(),
-    version: '1.7.3',
+    version: readPackageVersion(),
     counts: {
       memories: memories.length,
       calls: calls.length,

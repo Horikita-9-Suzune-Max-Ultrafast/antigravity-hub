@@ -1,10 +1,12 @@
 import { ACCEPTED_MODULE_INPUTS } from '../core/module-registry.mjs';
 import { APP_REVIEW_TOOL_DEF } from './handlers/review.mjs';
 import { APP_PROMPTS_TOOL_DEF } from './handlers/prompts.mjs';
+import { APP_MONITOR_RPC_TOOL_DEF } from './handlers/monitor-proxy.mjs';
 
 export const APP_RESOURCE_URI = 'ui://context-cache/dashboard.html';
 export const STEPS_RESOURCE_URI = 'ui://context-cache/steps.html';
 export const PROMPTS_RESOURCE_URI = 'ui://context-cache/prompts.html';
+export const PROBE_RESOURCE_URI = 'ui://context-cache-probe/monitor.html';
 export const APP_RESOURCE_MIME = 'text/html;profile=mcp-app';
 
 const APP_ONLY_META = { ui: { visibility: ['app'] } };
@@ -187,8 +189,13 @@ export const TOOL_DEFINITIONS = [
           enum: [
             'get', 'update', 'open_popout', 'close_popout',
             'set_active_session', 'restart_plugin', 'restart_antigravity', 'check_update', 'apply_update',
+            'get_hooks_mode', 'set_hooks_mode', 'restore_custom_hooks',
           ],
         },
+        mode: { type: 'string' },
+        confirm: { type: 'boolean' },
+        overwriteCustom: { type: 'boolean' },
+        backupPath: { type: 'string' },
         patch: { type: 'object' },
         conversationId: { type: 'string' },
         projectDir: { type: 'string' },
@@ -219,20 +226,15 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'app_i18n_manage',
-    title: 'App: Manage Antigravity Chinese Localization',
-    description: 'Private UI tool for Antigravity localization status, dictionaries, immunity/brand rules, and ASAR apply/restore jobs.',
+    title: 'App: Client Runtime Status & Restore',
+    description: 'Read-only ASAR runtime status check and lossless original app.asar restore (localization isolated).',
     inputSchema: {
       type: 'object',
       required: ['action'],
       properties: {
         action: {
           type: 'string',
-          enum: [
-            'status', 'update_config', 'refresh_bundle', 'list_dict',
-            'upsert_entry', 'delete_entry', 'import_dict', 'export_dict',
-            'sync_community', 'apply_patch', 'restore_patch',
-            'list_untranslated', 'clear_untranslated',
-          ],
+          enum: ['status', 'restore_patch'],
         },
       },
       additionalProperties: true,
@@ -273,7 +275,7 @@ export const TOOL_DEFINITIONS = [
           type: 'string',
           enum: [
             'status', 'update_config', 'import_wallpaper', 'delete_wallpaper',
-            'scan_folder', 'pick_folder', 'next_wallpaper', 'emergency_off',
+            'scan_folder', 'pick_folder', 'next_wallpaper', 'emergency_off', 'apply_runtime',
           ],
         },
       },
@@ -283,6 +285,7 @@ export const TOOL_DEFINITIONS = [
   },
   APP_REVIEW_TOOL_DEF,
   APP_PROMPTS_TOOL_DEF,
+  APP_MONITOR_RPC_TOOL_DEF,
   {
     name: 'app_open_steps',
     title: '步骤清单',

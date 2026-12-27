@@ -7,16 +7,39 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
 
-export const MAX_UI_BUNDLE_BYTES = 542_720; // 530 KiB hard gate (v1.7.2+ with Prompt Presets module)
+export const MAX_UI_BUNDLE_BYTES = 665_600; // 650 KiB hard gate (R2 unified dual-host dashboard per Rev.1 §8.1)
 
 const HTML_INCLUDE_RE = /<!--\s*INCLUDE:([a-zA-Z0-9._/-]+)\s*-->/g;
+const CSS_INCLUDE_RE = /\/\*\s*INCLUDE:([a-zA-Z0-9._/-]+)\s*\*\//g;
 
-export function resolveHtmlIncludes(html, baseDir, seen = new Set()) {
+export function resolveCssIncludes(css, baseDir, seen = new Set()) {
   const rootDir = path.resolve(baseDir);
-  return String(html || '').replace(HTML_INCLUDE_RE, (_, rawRel) => {
+  return String(css || '').replace(CSS_INCLUDE_RE, (_, rawRel) => {
     const relPath = String(rawRel || '').trim();
     const resolved = path.resolve(rootDir, relPath);
     const relCheck = path.relative(rootDir, resolved);
+    if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+      throw new Error(`Unsafe CSS include path outside UI root: ${relPath}`);
+    }
+    if (seen.has(resolved)) {
+      throw new Error(`Circular CSS include detected: ${relPath}`);
+    }
+    if (!fs.existsSync(resolved)) {
+      throw new Error(`Missing CSS partial: ${relPath}`);
+    }
+    const nextSeen = new Set(seen);
+    nextSeen.add(resolved);
+    return resolveCssIncludes(fs.readFileSync(resolved, 'utf8'), path.dirname(resolved), nextSeen);
+  });
+}
+
+export function resolveHtmlIncludes(html, baseDir, seen = new Set(), rootBoundary = null) {
+  const curDir = path.resolve(baseDir);
+  const boundaryDir = path.resolve(rootBoundary || baseDir);
+  return String(html || '').replace(HTML_INCLUDE_RE, (_, rawRel) => {
+    const relPath = String(rawRel || '').trim();
+    const resolved = path.resolve(curDir, relPath);
+    const relCheck = path.relative(boundaryDir, resolved);
     if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
       throw new Error(`Unsafe HTML include path outside UI root: ${relPath}`);
     }
@@ -28,7 +51,7 @@ export function resolveHtmlIncludes(html, baseDir, seen = new Set()) {
     }
     const nextSeen = new Set(seen);
     nextSeen.add(resolved);
-    return resolveHtmlIncludes(fs.readFileSync(resolved, 'utf8'), path.dirname(resolved), nextSeen);
+    return resolveHtmlIncludes(fs.readFileSync(resolved, 'utf8'), path.dirname(resolved), nextSeen, boundaryDir);
   });
 }
 
@@ -197,15 +220,21 @@ export async function buildUi(options = {}) {
         }
         if (hasHtmlTag && j < n && src[j] === '`') {
           out += '`';
-          for (const seg of segments) {
+          for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+            const seg = segments[sIdx];
             if (seg.raw) {
-              out += seg.text
+              let txt = seg.text
                 .replace(/<!--[\s\S]*?-->/g, '')
                 .replace(/>[ \t]*\r?\n[ \t]*</g, '><')
                 .replace(/>[ \t]*\r?\n[ \t]+/g, '>')
                 .replace(/[ \t]*\r?\n[ \t]+</g, '<')
                 .replace(/[ \t]*\r?\n[ \t]+/g, ' ')
-                .replace(/[ \t]{2,}/g, ' ');
+                .replace(/[ \t]{2,}/g, ' ')
+                .replace(/\btype="button"/g, 'type=button')
+                .replace(/\baria-hidden="true"/g, 'aria-hidden=true');
+              if (sIdx === 0) txt = txt.replace(/^[ \t\r\n]+</, '<');
+              if (sIdx === segments.length - 1) txt = txt.replace(/>[ \t\r\n]+$/, '>');
+              out += txt;
             } else {
               out += compactHtmlTemplateQuasis(seg.text);
             }
@@ -223,6 +252,97 @@ export async function buildUi(options = {}) {
     return out;
   }
 
+  function packBilingualDictionaries(zhDict, enDict, label = 'i18n') {
+    // Build-time greedy lossless phrase-dictionary compression for the prefix-packed bilingual tree.
+    // Uses up to 336 unescaped Latin Extended-A/B chars (U+0100..U+024F, 2 UTF-8 bytes each) unused in zh-CN/en UI strings.
+    const allKeys = [...new Set([...Object.keys(zhDict), ...Object.keys(enDict)])];
+    const keySet = new Set(allKeys);
+    // Guard against prefix collisions (e.g. both "a.b" and "a.b.c" existing)
+    for (const k of allKeys) {
+      const parts = k.split('.');
+      for (let i = 1; i < parts.length; i++) {
+        if (keySet.has(parts.slice(0, i).join('.'))) {
+          return null;
+        }
+      }
+    }
+    const rawLeaves = allKeys.map((k) => {
+      const zh = zhDict[k] ?? enDict[k];
+      const en = enDict[k] ?? zhDict[k];
+      return zh === en ? zh : `${zh}\b${en}`;
+    });
+    const corpusHasMarker = rawLeaves.some((s) => /[\u0100-\u02bf]/.test(s));
+    const TOKENS = [];
+    let working = rawLeaves.slice();
+    if (!corpusHasMarker) {
+      const MAX_TOKENS = 440;
+      for (let slot = 0; slot < MAX_TOKENS; slot++) {
+        const counts = new Map();
+        for (const s of working) {
+          const n = s.length;
+          for (let i = 0; i < n; i++) {
+            const ch = s.charCodeAt(i);
+            if (ch === 8 || (ch >= 0x0100 && ch <= 0x02bf)) continue;
+            const maxLen = Math.min(20, n - i);
+            const startLen = ch >= 0x0800 ? 1 : 2;
+            for (let len = startLen; len <= maxLen; len++) {
+              const endCh = s.charCodeAt(i + len - 1);
+              if (endCh === 8 || (endCh >= 0x0100 && endCh <= 0x02bf)) break;
+              const sub = s.slice(i, i + len);
+              counts.set(sub, (counts.get(sub) || 0) + 1);
+            }
+          }
+        }
+        let bestSub = '';
+        let bestGain = 0;
+        for (const [sub, cnt] of counts) {
+          if (cnt < 2) continue;
+          const bLen = Buffer.byteLength(sub, 'utf8');
+          if (bLen < 3) continue;
+          const gain = (bLen - 2) * cnt - (bLen + 3);
+          if (gain > bestGain) {
+            bestGain = gain;
+            bestSub = sub;
+          }
+        }
+        if (!bestSub || bestGain <= 3) break;
+        const code = String.fromCharCode(0x0100 + TOKENS.length);
+        TOKENS.push(bestSub);
+        working = working.map((s) => (s.includes(bestSub) ? s.split(bestSub).join(code) : s));
+      }
+    }
+    if (TOKENS.length > 0) {
+      const decodeCheck = (s) => s.replace(/[\u0100-\u02bf]/g, (c) => TOKENS[c.charCodeAt(0) - 256]);
+      for (let idx = 0; idx < working.length; idx++) {
+        if (decodeCheck(working[idx]) !== rawLeaves[idx]) {
+          throw new Error(`${label} token packing round-trip mismatch at key ${allKeys[idx]}`);
+        }
+      }
+    }
+    const tree = {};
+    for (let kIdx = 0; kIdx < allKeys.length; kIdx++) {
+      const k = allKeys[kIdx];
+      const leaf = working[kIdx];
+      const parts = k.split('.');
+      let cur = tree;
+      for (let idx = 0; idx < parts.length - 1; idx++) {
+        if (!cur[parts[idx]] || typeof cur[parts[idx]] !== 'object') cur[parts[idx]] = {};
+        cur = cur[parts[idx]];
+      }
+      cur[parts[parts.length - 1]] = leaf;
+    }
+    const serializeTree = (node) => {
+      if (typeof node === 'string') return JSON.stringify(node);
+      const parts = [];
+      for (const [k, v] of Object.entries(node)) {
+        const key = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k) ? k : JSON.stringify(k);
+        parts.push(`${key}:${serializeTree(v)}`);
+      }
+      return `{${parts.join(',')}}`;
+    };
+    return { tokensJson: JSON.stringify(TOKENS), treeJs: serializeTree(tree) };
+  }
+
   const compactHtmlLiteralsPlugin = {
     name: 'compact-ui-html-literals',
     setup(build) {
@@ -233,89 +353,36 @@ export async function buildUi(options = {}) {
           const mod = await import(`${pathToFileURL(args.path).href}?v=${Date.now()}`);
           const dicts = mod.UI_DICTIONARIES;
           if (dicts?.['zh-CN'] && dicts?.en) {
-            // Build-time greedy lossless phrase-dictionary compression for the prefix-packed bilingual tree.
-            // Uses up to 336 unescaped Latin Extended-A/B chars (U+0100..U+024F, 2 UTF-8 bytes each) unused in zh-CN/en UI strings.
-            const allKeys = [...new Set([...Object.keys(dicts['zh-CN']), ...Object.keys(dicts.en)])];
-            const rawLeaves = allKeys.map((k) => {
-              const zh = dicts['zh-CN'][k] ?? dicts.en[k];
-              const en = dicts.en[k] ?? dicts['zh-CN'][k];
-              return zh === en ? zh : `${zh}\b${en}`;
-            });
-            const corpusHasMarker = rawLeaves.some((s) => /[\u0100-\u024f]/.test(s));
-            const TOKENS = [];
-            let working = rawLeaves.slice();
-            if (!corpusHasMarker) {
-              const MAX_TOKENS = 320;
-              for (let slot = 0; slot < MAX_TOKENS; slot++) {
-                const counts = new Map();
-                for (const s of working) {
-                  const n = s.length;
-                  for (let i = 0; i < n; i++) {
-                    const ch = s.charCodeAt(i);
-                    if (ch === 8 || (ch >= 0x0100 && ch <= 0x024f)) continue;
-                    const maxLen = Math.min(20, n - i);
-                    for (let len = 2; len <= maxLen; len++) {
-                      const endCh = s.charCodeAt(i + len - 1);
-                      if (endCh === 8 || (endCh >= 0x0100 && endCh <= 0x024f)) break;
-                      const sub = s.slice(i, i + len);
-                      counts.set(sub, (counts.get(sub) || 0) + 1);
-                    }
-                  }
-                }
-                let bestSub = '';
-                let bestGain = 0;
-                for (const [sub, cnt] of counts) {
-                  if (cnt < 2) continue;
-                  const bLen = Buffer.byteLength(sub, 'utf8');
-                  if (bLen <= 3) continue;
-                  const gain = (bLen - 2) * cnt - (bLen + 3);
-                  if (gain > bestGain) {
-                    bestGain = gain;
-                    bestSub = sub;
-                  }
-                }
-                if (!bestSub || bestGain <= 4) break;
-                const code = String.fromCharCode(0x0100 + TOKENS.length);
-                TOKENS.push(bestSub);
-                working = working.map((s) => (s.includes(bestSub) ? s.split(bestSub).join(code) : s));
-              }
+            const packed = packBilingualDictionaries(dicts['zh-CN'], dicts.en, 'i18n-ui');
+            if (packed) {
+              const packedCode =
+                `const _T=${packed.tokensJson},_P=${packed.treeJs};` +
+                `const ZH_CN={},EN={};` +
+                `const _d=(s)=>s.replace(/[\\u0100-\\u02bf]/g,(c)=>_T[c.charCodeAt(0)-256]);` +
+                `(function u(o,p){for(const k in o){const v=o[k],f=p?p+'.'+k:k;if(typeof v==='string'){const d=_d(v),i=d.indexOf('\\b');if(i<0){ZH_CN[f]=EN[f]=d}else{ZH_CN[f]=d.slice(0,i);EN[f]=d.slice(i+1)}}else u(v,f)}})(_P,'');`;
+              return { contents: src.replace(m[0], () => packedCode), loader: 'js' };
             }
-            // Verify 100% lossless round-trip at build time
-            if (TOKENS.length > 0) {
-              const decodeCheck = (s) => s.replace(/[\u0100-\u024f]/g, (c) => TOKENS[c.charCodeAt(0) - 256]);
-              for (let idx = 0; idx < working.length; idx++) {
-                if (decodeCheck(working[idx]) !== rawLeaves[idx]) {
-                  throw new Error(`i18n token packing round-trip mismatch at key ${allKeys[idx]}`);
-                }
-              }
+          }
+        }
+        return { contents: src, loader: 'js' };
+      });
+      build.onLoad({ filter: /[\\/]src[\\/]ui[\\/]monitor[\\/]i18n\.mjs$/ }, async (args) => {
+        const src = fs.readFileSync(args.path, 'utf8');
+        const m = src.match(/const DICT\s*=\s*\{[\s\S]*?\r?\n\};/);
+        if (m) {
+          const mod = await import(`${pathToFileURL(args.path).href}?v=${Date.now()}`);
+          const dicts = mod.MONITOR_DICTIONARIES;
+          if (dicts?.['zh-CN'] && dicts?.['en-US']) {
+            const packed = packBilingualDictionaries(dicts['zh-CN'], dicts['en-US'], 'monitor-i18n');
+            if (packed) {
+              const packedCode =
+                `const _T=${packed.tokensJson},_P=${packed.treeJs};` +
+                `const _Z={},_E={};` +
+                `const _d=(s)=>s.replace(/[\\u0100-\\u02bf]/g,(c)=>_T[c.charCodeAt(0)-256]);` +
+                `(function u(o,p){for(const k in o){const v=o[k],f=p?p+'.'+k:k;if(typeof v==='string'){const d=_d(v),i=d.indexOf('\\b');if(i<0){_Z[f]=_E[f]=d}else{_Z[f]=d.slice(0,i);_E[f]=d.slice(i+1)}}else u(v,f)}})(_P,'');` +
+                `const DICT={'zh-CN':_Z,'en-US':_E};`;
+              return { contents: src.replace(m[0], () => packedCode), loader: 'js' };
             }
-            const tree = {};
-            for (let kIdx = 0; kIdx < allKeys.length; kIdx++) {
-              const k = allKeys[kIdx];
-              const leaf = working[kIdx];
-              const parts = k.split('.');
-              let cur = tree;
-              for (let idx = 0; idx < parts.length - 1; idx++) {
-                if (!cur[parts[idx]] || typeof cur[parts[idx]] !== 'object') cur[parts[idx]] = {};
-                cur = cur[parts[idx]];
-              }
-              cur[parts[parts.length - 1]] = leaf;
-            }
-            const serializeTree = (node) => {
-              if (typeof node === 'string') return JSON.stringify(node);
-              const parts = [];
-              for (const [k, v] of Object.entries(node)) {
-                const key = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k) ? k : JSON.stringify(k);
-                parts.push(`${key}:${serializeTree(v)}`);
-              }
-              return `{${parts.join(',')}}`;
-            };
-            const packedCode =
-              `const _T=${JSON.stringify(TOKENS)},_P=${serializeTree(tree)};` +
-              `const ZH_CN={},EN={};` +
-              `const _d=(s)=>s.replace(/[\\u0100-\\u024f]/g,(c)=>_T[c.charCodeAt(0)-256]);` +
-              `(function u(o,p){for(const k in o){const v=o[k],f=p?p+'.'+k:k;if(typeof v==='string'){const d=_d(v),i=d.indexOf('\\b');if(i<0){ZH_CN[f]=EN[f]=d}else{ZH_CN[f]=d.slice(0,i);EN[f]=d.slice(i+1)}}else u(v,f)}})(_P,'');`;
-            return { contents: src.replace(m[0], () => packedCode), loader: 'js' };
           }
         }
         return { contents: src, loader: 'js' };
@@ -355,7 +422,21 @@ export async function buildUi(options = {}) {
     throw new Error('Bundled UI JS must contain zero zod runtime references');
   }
 
-  const rawCss = fs.readFileSync(options.cssPath || path.join(uiDir, 'styles.css'), 'utf8');
+  const cssPath = options.cssPath || path.join(uiDir, 'styles.css');
+  let rawCss = resolveCssIncludes(fs.readFileSync(cssPath, 'utf8'), path.dirname(cssPath));
+  const resolvedExtraCssPaths =
+    options.extraCssPaths !== undefined
+      ? options.extraCssPaths
+      : !options.entryPoint && !options.cssPath
+        ? [path.join(uiDir, 'monitor', 'monitor-addon.css')]
+        : [];
+  if (Array.isArray(resolvedExtraCssPaths)) {
+    for (const ep of resolvedExtraCssPaths) {
+      if (fs.existsSync(ep)) {
+        rawCss += '\n' + resolveCssIncludes(fs.readFileSync(ep, 'utf8'), path.dirname(ep));
+      }
+    }
+  }
   const cssCode = esbuild
     .transformSync(rawCss, { loader: 'css', minify: true, target: ['chrome120'] })
     .code.replace(/(--[a-z0-9-]+):\s+/gi, '$1:')
@@ -463,19 +544,60 @@ export async function buildMonitorUi(options = {}) {
   return res;
 }
 
+export async function buildProbeMonitorUi(options = {}) {
+  const uiDir = options.uiDir || path.join(PROJECT_ROOT, 'src', 'ui');
+  return buildUi({
+    ...options,
+    uiDir,
+    entryPoint: options.entryPoint || path.join(uiDir, 'probe-monitor-app.mjs'),
+    htmlPath: options.htmlPath || path.join(uiDir, 'probe-monitor.html'),
+    cssPath: options.cssPath || path.join(uiDir, 'probe-monitor.css'),
+    outPath: options.outPath || path.join(PROJECT_ROOT, 'dist', 'probe-monitor.html'),
+    maxBytes: options.maxBytes ?? 65_536,
+    disableLegacyAlias: true,
+  });
+}
+
+export async function buildDashboardUi(options = {}) {
+  const uiDir = options.uiDir || path.join(PROJECT_ROOT, 'src', 'ui');
+  return buildUi({
+    ...options,
+    uiDir,
+    extraCssPaths: options.extraCssPaths ?? [path.join(uiDir, 'monitor', 'monitor-addon.css')],
+  });
+}
+
+export async function buildAllUi(options = {}) {
+  const uiDir = options.uiDir || path.join(PROJECT_ROOT, 'src', 'ui');
+  const outDir = options.outDir || path.join(PROJECT_ROOT, 'dist');
+  const dashboard = await buildDashboardUi({ ...options, uiDir, outPath: path.join(outDir, 'dashboard.html') });
+  const steps = await buildStepsUi({ ...options, uiDir, outPath: path.join(outDir, 'steps.html') });
+  const prompts = await buildPromptsUi({ ...options, uiDir, outPath: path.join(outDir, 'prompts.html') });
+  const monitor = fs.existsSync(path.join(uiDir, 'monitor.html'))
+    ? await buildMonitorUi({ ...options, uiDir, outPath: path.join(outDir, 'monitor.html') })
+    : null;
+  const probe = fs.existsSync(path.join(uiDir, 'probe-monitor.html'))
+    ? await buildProbeMonitorUi({ ...options, uiDir, outPath: path.join(outDir, 'probe-monitor.html') })
+    : null;
+  return { dashboard, steps, prompts, monitor, probe };
+}
+
 const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 if (isMain) {
   const monitorOnly = process.argv.includes('--monitor-only');
-  if (monitorOnly) {
+  const probeOnly = process.argv.includes('--probe-only');
+  if (probeOnly) {
+    const probeRes = await buildProbeMonitorUi();
+    console.log(
+      `Built Gate A Probe UI: ${probeRes.outPath} (${(probeRes.byteSize / 1024).toFixed(1)} KiB; JS ${(probeRes.jsBytes / 1024).toFixed(1)} KiB, CSS ${(probeRes.cssBytes / 1024).toFixed(1)} KiB)`
+    );
+  } else if (monitorOnly) {
     const monRes = await buildMonitorUi();
     console.log(
       `Built standalone Monitor UI: ${monRes.outPath} (${(monRes.byteSize / 1024).toFixed(1)} KiB; JS ${(monRes.jsBytes / 1024).toFixed(1)} KiB, CSS ${(monRes.cssBytes / 1024).toFixed(1)} KiB)`
     );
   } else {
-    const res = await buildUi();
-    const stepsRes = await buildStepsUi();
-    const promptsRes = await buildPromptsUi();
-    const monRes = fs.existsSync(path.join(PROJECT_ROOT, 'src', 'ui', 'monitor.html')) ? await buildMonitorUi() : null;
+    const { dashboard: res, steps: stepsRes, prompts: promptsRes, monitor: monRes, probe: probeRes } = await buildAllUi();
     console.log(
       `Built single-file MCP App UI: ${res.outPath} (${(res.byteSize / 1024).toFixed(1)} KiB; JS ${(res.jsBytes / 1024).toFixed(1)} KiB, CSS ${(res.cssBytes / 1024).toFixed(1)} KiB)`
     );
@@ -488,6 +610,11 @@ if (isMain) {
     if (monRes) {
       console.log(
         `Built standalone Monitor UI: ${monRes.outPath} (${(monRes.byteSize / 1024).toFixed(1)} KiB; JS ${(monRes.jsBytes / 1024).toFixed(1)} KiB, CSS ${(monRes.cssBytes / 1024).toFixed(1)} KiB)`
+      );
+    }
+    if (probeRes) {
+      console.log(
+        `Built Gate A Probe UI: ${probeRes.outPath} (${(probeRes.byteSize / 1024).toFixed(1)} KiB; JS ${(probeRes.jsBytes / 1024).toFixed(1)} KiB, CSS ${(probeRes.cssBytes / 1024).toFixed(1)} KiB)`
       );
     }
   }

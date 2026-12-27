@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getDataPaths } from '../paths.mjs';
 import { loadConfig } from '../config.mjs';
-import { getI18nStatus } from '../i18n/index.mjs';
+import { getI18nStatus, triggerApplyPatch } from '../i18n/index.mjs';
 import { WALLPAPER_PRESETS, isLegacyPresetId } from './presets.mjs';
 import {
   MAX_WALLPAPER_BYTES,
@@ -499,6 +499,9 @@ export function handleAppearanceAction(args = {}, options = {}) {
     case 'emergency_off': {
       const res = emergencyDisableWallpaper(options);
       return { ...res, status: getAppearanceStatus(options) };
+    }
+    case 'apply_runtime': {
+      return triggerApplyPatch({ ...args, runtimeOnly: true }, options);
     }
     default:
       throw new Error(`未知外观壁纸操作: ${action}`);

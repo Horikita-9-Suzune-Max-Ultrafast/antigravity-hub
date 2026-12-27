@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { getDataPaths } from '../core/paths.mjs';
 import { atomicWriteJson, ensureDataDirs, readJsonSafe } from '../core/storage.mjs';
 import { loadConfig, saveConfig } from '../core/config.mjs';
 import { PopoutServerManager, buildPopoutLaunchOpts } from '../core/popout-server.mjs';
-import { activateStandaloneMonitor } from '../core/standalone-lock.mjs';
+import { activateStandaloneMonitor, isLockGuardUnavailableResult } from '../core/standalone-lock.mjs';
 import { resolveTargetSession } from '../core/session-tracker.mjs';
 import { handleOpenMonitor, handleGetContextBreakdown } from './handlers/context.mjs';
 import { handleGetCalls } from './handlers/telemetry.mjs';
@@ -20,18 +20,31 @@ import { handleCtxDoctor, handleDoctorAction } from './handlers/doctor.mjs';
 import { handleI18nManage, handleGovernanceManage, handleAppearanceManage } from './handlers/extensions.mjs';
 import { dispatchReviewTool } from './handlers/review.mjs';
 import { dispatchPromptsTool, handleOpenPrompts } from './handlers/prompts.mjs';
+import { createMonitorProxy } from './handlers/monitor-proxy.mjs';
 import {
-  APP_RESOURCE_URI, STEPS_RESOURCE_URI, PROMPTS_RESOURCE_URI, APP_RESOURCE_MIME, TOOL_DEFINITIONS,
+  APP_RESOURCE_URI, STEPS_RESOURCE_URI, PROMPTS_RESOURCE_URI, PROBE_RESOURCE_URI, APP_RESOURCE_MIME, TOOL_DEFINITIONS,
 } from './tool-definitions.mjs';
+import {
+  clearUiHtmlCache,
+  readUiHtml,
+  listUiResources,
+  readUiResourceByUri,
+  listToolsForMode,
+} from './ui-resources.mjs';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '..', '..');
-
-export { APP_RESOURCE_URI, STEPS_RESOURCE_URI, PROMPTS_RESOURCE_URI, APP_RESOURCE_MIME, TOOL_DEFINITIONS };
+export { APP_RESOURCE_URI, STEPS_RESOURCE_URI, PROMPTS_RESOURCE_URI, PROBE_RESOURCE_URI, APP_RESOURCE_MIME, TOOL_DEFINITIONS };
+function readServerVersion() {
+  try {
+    const pkgUrl = new URL('../../package.json', import.meta.url);
+    const pkg = JSON.parse(fs.readFileSync(pkgUrl, 'utf8'));
+    return typeof pkg?.version === 'string' && pkg.version ? pkg.version : '2.0.0';
+  } catch {
+    return '2.0.0';
+  }
+}
 export const SERVER_INFO = {
   name: 'context-cache-server',
-  version: '1.7.3',
+  version: readServerVersion(),
 };
 
 const WALLPAPER_MIME_BY_EXT = {
@@ -44,73 +57,6 @@ const WALLPAPER_MIME_BY_EXT = {
 };
 
 const MAX_WALLPAPER_STREAM_BYTES = 15 * 1024 * 1024;
-const uiHtmlCache = new Map();
-const MAX_UI_HTML_CACHE = 4;
-
-function resolveUiHtmlPath(options = {}) {
-  const candidates = [
-    options.uiHtmlPath,
-    process.env.CONTEXT_CACHE_APP_HTML,
-    path.join(ROOT_DIR, 'dist', 'dashboard.html'),
-  ].filter(Boolean);
-  for (const p of candidates) {
-    if (fs.existsSync(p)) return p;
-  }
-  return candidates[candidates.length - 1];
-}
-
-function resolveStepsUiHtmlPath(options = {}) {
-  const candidates = [
-    options.stepsUiHtmlPath,
-    process.env.CONTEXT_CACHE_STEPS_HTML,
-    path.join(ROOT_DIR, 'dist', 'steps.html'),
-  ].filter(Boolean);
-  for (const p of candidates) {
-    if (fs.existsSync(p)) return p;
-  }
-  return candidates[candidates.length - 1];
-}
-
-function readHtmlCached(htmlPath, fallbackTitle) {
-  try {
-    const stat = fs.statSync(htmlPath);
-    const cached = uiHtmlCache.get(htmlPath);
-    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-      return cached.html;
-    }
-    const html = fs.readFileSync(htmlPath, 'utf8');
-    if (uiHtmlCache.size >= MAX_UI_HTML_CACHE && !uiHtmlCache.has(htmlPath)) {
-      const oldestKey = uiHtmlCache.keys().next().value;
-      if (oldestKey !== undefined) uiHtmlCache.delete(oldestKey);
-    }
-    uiHtmlCache.set(htmlPath, { mtimeMs: stat.mtimeMs, size: stat.size, html });
-    return html;
-  } catch {
-    uiHtmlCache.delete(htmlPath);
-    return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"/><title>${fallbackTitle}</title></head><body><div style="font-family:system-ui,sans-serif;padding:24px;"><h3>UI 尚未构建</h3><p>请在源码目录执行 <code>npm run build:ui</code> 或 <code>npm run deploy</code>。</p></div></body></html>`;
-  }
-}
-
-function readUiHtml(options = {}) {
-  return readHtmlCached(resolveUiHtmlPath(options), 'Context Cache');
-}
-
-function resolvePromptsUiHtmlPath(options = {}) {
-  const candidates = [
-    options.promptsUiHtmlPath,
-    process.env.CONTEXT_CACHE_PROMPTS_HTML,
-    path.join(ROOT_DIR, 'dist', 'prompts.html'),
-  ].filter(Boolean);
-  return candidates.find((p) => fs.existsSync(p)) || candidates[candidates.length - 1];
-}
-
-function readStepsUiHtml(options = {}) {
-  return readHtmlCached(resolveStepsUiHtmlPath(options), 'Antigravity Steps');
-}
-
-function readPromptsUiHtml(options = {}) {
-  return readHtmlCached(resolvePromptsUiHtmlPath(options), 'Prompt Presets');
-}
 
 function resolveSafeWallpaper(rawId, options = {}) {
   const id = String(rawId || '').trim();
@@ -178,10 +124,21 @@ export async function maybeAutoLaunchPopoutOnStartup({
 
   const lockRes = acquireLegacyWindowLock(popout, options);
   if (!lockRes.acquired) {
+    if (isLockGuardUnavailableResult(lockRes)) {
+      return {
+        launched: false,
+        code: 'LOCK_GUARD_UNAVAILABLE',
+        reason: lockRes.reason || 'lock_guard_unavailable',
+        guardFailureReason: lockRes.guardFailureReason || null,
+      };
+    }
     const ownerMode = lockRes.ownerMode || lockRes.existingLock?.mode || null;
     activateStandaloneMonitor(lockRes.existingLock);
     if (ownerMode === 'standalone') {
       return { launched: false, reason: 'managed_by_standalone', managedBy: 'standalone' };
+    }
+    if (ownerMode === 'daemon_v2') {
+      return { launched: false, reason: 'managed_by_daemon_v2', managedBy: 'daemon_v2' };
     }
     if (ownerMode === 'legacy_popout') {
       return { launched: false, reason: 'legacy_popout_active', managedBy: 'legacy_popout' };
@@ -289,12 +246,13 @@ export function createMcpDispatcher(options = {}) {
     },
   });
 
+  const monitorProxy = createMonitorProxy(options);
+
   async function callTool(name, rawArgs = {}, rpcMeta = {}) {
     const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
     const meta = rpcMeta && typeof rpcMeta === 'object' ? rpcMeta : {};
     const projectDir = args.projectDir || defaultWorkspace;
-    const clearUiHtmlCache = () => uiHtmlCache.clear();
-    const ctx = { meta, projectDir, defaultWorkspace, options, popout, invalidateActiveConvCache, clearUiHtmlCache };
+    const ctx = { meta, projectDir, defaultWorkspace, options, popout, monitorProxy, invalidateActiveConvCache, clearUiHtmlCache };
 
     try {
       switch (name) {
@@ -308,6 +266,8 @@ export function createMcpDispatcher(options = {}) {
           return handleCtxSearch(args, ctx);
         case 'ctx_doctor':
           return await handleCtxDoctor(args, options);
+        case 'app_monitor_rpc':
+          return await monitorProxy.handle(args, meta);
         case 'app_get_context_breakdown':
           return handleGetContextBreakdown(args, ctx);
         case 'app_get_calls':
@@ -362,95 +322,49 @@ export function createMcpDispatcher(options = {}) {
     }
     if (method === 'ping') return reply({});
     if (method === 'resources/list') {
-      return reply({
-        resources: [
-          {
-            uri: APP_RESOURCE_URI,
-            name: 'Context Cache & Telemetry Monitor',
-            description: 'Single-file Antigravity native MCP App dashboard for context inspection, code review, governance, wallpaper, and localization.',
-            mimeType: APP_RESOURCE_MIME,
-            _meta: { ui: { prefersBorder: false } },
-          },
-          {
-            uri: STEPS_RESOURCE_URI,
-            name: 'Pinned Steps Checklist',
-            description: 'Compact auxiliary side-pane checklist tracking live update_steps and update_focus progress.',
-            mimeType: APP_RESOURCE_MIME,
-            _meta: { ui: { prefersBorder: false } },
-          },
-          {
-            uri: PROMPTS_RESOURCE_URI,
-            name: 'Prompt Presets Quick Pane',
-            description: 'Compact auxiliary side-pane prompt presets library for one-click send, attach, or copy.',
-            mimeType: APP_RESOURCE_MIME,
-            _meta: { ui: { prefersBorder: false } },
-          },
-        ],
-      });
+      return reply({ resources: listUiResources(options) });
     }
     if (method === 'resources/read') {
       const uri = params?.uri;
-      if (uri === APP_RESOURCE_URI) {
-        return reply({
-          contents: [
-            {
-              uri: APP_RESOURCE_URI,
-              mimeType: APP_RESOURCE_MIME,
-              text: readUiHtml(options),
-              _meta: { ui: { prefersBorder: false } },
-            },
-          ],
-        });
-      }
-      if (uri === STEPS_RESOURCE_URI) {
-        return reply({
-          contents: [
-            {
-              uri: STEPS_RESOURCE_URI,
-              mimeType: APP_RESOURCE_MIME,
-              text: readStepsUiHtml(options),
-              _meta: { ui: { prefersBorder: false } },
-            },
-          ],
-        });
-      }
-      if (uri === PROMPTS_RESOURCE_URI) {
-        return reply({
-          contents: [
-            {
-              uri: PROMPTS_RESOURCE_URI,
-              mimeType: APP_RESOURCE_MIME,
-              text: readPromptsUiHtml(options),
-              _meta: { ui: { prefersBorder: false } },
-            },
-          ],
-        });
-      }
+      const contents = readUiResourceByUri(uri, options);
+      if (contents) return reply({ contents });
       return replyError(-32002, `Resource not found: ${uri}`);
     }
-    if (method === 'tools/list') return reply({ tools: TOOL_DEFINITIONS });
+    if (method === 'tools/list') {
+      return reply({ tools: listToolsForMode(options) });
+    }
     if (method === 'tools/call') {
       return reply(await callTool(params?.name, params?.arguments || {}, params?._meta || {}));
     }
     return replyError(-32601, `Method not found: ${method}`);
   }
 
+  let closePromise = null;
   async function close() {
-    if (startupAutoLaunchTimer) {
-      clearTimeout(startupAutoLaunchTimer);
-      startupAutoLaunchTimer = null;
-    }
-    await popout.stop();
-    releaseLegacyWindowLock(popout);
+    if (closePromise) return closePromise;
+    closePromise = (async () => {
+      if (startupAutoLaunchTimer) {
+        clearTimeout(startupAutoLaunchTimer);
+        startupAutoLaunchTimer = null;
+      }
+      const cleanRes = await monitorProxy.releaseAllLeases({ permanent: true });
+      if (!cleanRes?.ok) {
+        process.stderr.write(JSON.stringify({ ok: false, code: cleanRes?.code || 'CLEANUP_ERROR', pendingActiveOps: cleanRes?.pendingActiveOps ?? 0, pendingReleases: cleanRes?.pendingReleases ?? 0 }) + '\n');
+      }
+      await popout.stop();
+      releaseLegacyWindowLock(popout);
+      return cleanRes;
+    })();
+    return closePromise;
   }
 
-  return { handleJsonRpc, callTool, close, popout };
+  return { handleJsonRpc, callTool, close, popout, monitorProxy };
 }
 
 export function startStdioServer(options = {}) {
   const dispatcher = createMcpDispatcher({
     ...options,
-    enableStartupAutoPopout: options.enableStartupAutoPopout !== false,
+    enableStartupAutoPopout: Boolean(options.enableStartupAutoPopout),
   });
   let buffer = Buffer.alloc(0);
   let useContentLength = false;
@@ -515,9 +429,14 @@ export function startStdioServer(options = {}) {
     drainBuffer();
   });
 
-  const shutdown = async () => {
-    await dispatcher.close();
-    process.exit(0);
+  let shutdownPromise = null;
+  const shutdown = () => {
+    if (shutdownPromise) return shutdownPromise;
+    shutdownPromise = (async () => {
+      await dispatcher.close();
+      process.exit(0);
+    })();
+    return shutdownPromise;
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);

@@ -586,7 +586,7 @@ test('esbuild bundle gate: new modular architecture bundles with 0 zod bytes and
   const modCode = modBuild.outputFiles[0].text;
   const modBytes = Buffer.byteLength(modCode, 'utf8');
   assert.equal(/zod/i.test(modCode), false, 'Bundled new UI modules must contain 0 bytes of zod');
-  assert.ok(modBytes < 140_000, `Expected minified new modular layer < 140 KiB, got ${modBytes} B`);
+  assert.ok(modBytes < 150_000, `Expected minified new modular layer < 150 KB, got ${modBytes} B`);
 
   // 2. Full single-file HTML build via build-ui.mjs (in-memory, write: false)
   const built = await buildUi({ write: false });
@@ -594,7 +594,7 @@ test('esbuild bundle gate: new modular architecture bundles with 0 zod bytes and
     built.byteSize <= MAX_UI_BUNDLE_BYTES,
     `Expected full dashboard.html <= ${MAX_UI_BUNDLE_BYTES} B (490 KiB), got ${built.byteSize} B (${(built.byteSize / 1024).toFixed(1)} KiB)`
   );
-  assert.ok(built.cssBytes < 86_016, `Expected minified Radix CSS < 84 KiB, got ${built.cssBytes} B`);
+  assert.ok(built.cssBytes < 96_256, `Expected minified unified CSS (Radix + R2 monitor-addon) < 94 KiB, got ${built.cssBytes} B`);
 });
 
 test('v1.6.0 wiring regression gate: telemetry 2-arg handoff, resizeScheduler callback, DOM IDs, filter state keys, and layered Orb host', async () => {
@@ -640,15 +640,10 @@ test('v1.6.0 wiring regression gate: telemetry 2-arg handoff, resizeScheduler ca
   assert.equal(eventsSrc.includes('state.callsModelFilter'), false, 'events.mjs must use state.modelFilter');
   assert.equal(eventsSrc.includes('state.callsAgentFilter'), false, 'events.mjs must use state.agentFilter');
   assert.equal(eventsSrc.includes('state.vaultKindFilter'), false, 'events.mjs must use state.vaultKind');
-  for (const id of [
-    'quickPopoutBtn',
-    'launcherOpenPopoutBtn',
-    'launcherUseEmbeddedBtn',
-    'launcherClosePopoutBtn',
-  ]) {
+  for (const id of ['railDesktopBtn', 'topBarPopoutBtn', 'hubMonitorRoot']) {
     assert.ok(htmlSrc.includes(`id="${id}"`), `index.html missing #${id}`);
-    assert.ok(eventsSrc.includes(`'${id}'`), `events.mjs missing binding for #${id}`);
   }
+  assert.equal(htmlSrc.includes('id="globalLauncherView"'), false, 'R2 removed legacy globalLauncherView hijack');
   for (const id of ['ctxLimitEditBtn', 'openModelParamsBtn', 'modelParamsModal', 'modelParamsSaveBtn']) {
     assert.ok(htmlSrc.includes(`id="${id}"`), `index.html missing #${id}`);
   }

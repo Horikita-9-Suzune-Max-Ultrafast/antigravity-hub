@@ -498,28 +498,317 @@ test('R1A-06: SQLite error classification protects busy/perms DBs and strong loc
     assert.equal(initSt.reason, 'lock_initializing');
     fs.unlinkSync(monitorLockFile);
 
-    // 5. Real dual-process concurrent race: exactly 1 winner, 1 loser
+    // 5. C-31 deterministic ready-barrier dual-process concurrent race:
+    //    both workers reach READY -> parent sends GO simultaneously -> winner holds lock until
+    //    parent verifies loser rejection & live lock identity/nonce -> parent allows release -> reacquire succeeds.
     const lockScript = path.resolve('src/core/standalone-lock.mjs').replace(/\\/g, '/');
-    const workerCode = `import { acquireSingleInstanceLock } from 'file:///${lockScript}'; const r = acquireSingleInstanceLock({ dataDir: ${JSON.stringify(dataDir)} }); console.log(JSON.stringify({ acquired: r.acquired })); if (r.acquired) { setTimeout(() => { r.release(); process.exit(0); }, 250); }`;
-    const runWorker = () =>
-      new Promise((resolve) => {
-        const p = spawn(process.execPath, ['--no-warnings', '--input-type=module', '-e', workerCode], {
-          stdio: ['ignore', 'pipe', 'pipe'],
-          windowsHide: true,
-        });
-        let out = '';
-        p.stdout.on('data', (d) => (out += d.toString()));
-        p.on('close', () => {
+    const barrierWorkerCode = `
+      import { acquireSingleInstanceLock } from 'file:///${lockScript}';
+      const wid = Number(process.env.WORKER_ID || 0);
+      const dataDir = process.env.LOCK_DATA_DIR;
+      let held = null;
+      const emit = (obj) => process.stdout.write(JSON.stringify({ workerId: wid, pid: process.pid, ts: Date.now(), ...obj }) + '\\n');
+      let buf = '';
+      process.stdin.setEncoding('utf8');
+      process.stdin.on('data', (chunk) => {
+        buf += chunk;
+        const lines = buf.split(/\\r?\\n/);
+        buf = lines.pop() ?? '';
+        for (const raw of lines) {
+          const cmd = raw.trim();
+          if (cmd === 'GO') {
+            emit({ event: 'attempt_start' });
+            const r = acquireSingleInstanceLock({ dataDir });
+            if (r.acquired) {
+              held = r;
+              emit({ event: 'acquired', nonce: r.lock?.nonce || null, guardMode: r.guardMode || null });
+            } else {
+              emit({
+                event: 'rejected',
+                reason: r.reason || null,
+                existingPid: r.existingLock?.pid ?? null,
+                existingNonce: r.existingLock?.nonce ?? null,
+                guardMode: r.guardMode || null,
+              });
+              process.exit(0);
+            }
+          } else if (cmd === 'RELEASE') {
+            if (held) {
+              held.release();
+              held = null;
+            }
+            emit({ event: 'released' });
+            process.exit(0);
+          }
+        }
+      });
+      emit({ event: 'ready' });
+    `;
+
+    const spawnBarrierWorker = (wid) => {
+      const child = spawn(process.execPath, ['--no-warnings', '--input-type=module', '-e', barrierWorkerCode], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: { ...process.env, WORKER_ID: String(wid), LOCK_DATA_DIR: dataDir },
+        windowsHide: true,
+      });
+      const events = [];
+      const waiters = [];
+      let stderr = '';
+      let lineBuf = '';
+      let exited = false;
+      let exitCode = null;
+      let exitSignal = null;
+      let resolveExit = null;
+      const exitPromise = new Promise((r) => { resolveExit = r; });
+
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (d) => {
+        lineBuf += d;
+        const parts = lineBuf.split(/\r?\n/);
+        lineBuf = parts.pop() ?? '';
+        for (const l of parts) {
+          if (!l.trim()) continue;
+          let parsed;
           try {
-            resolve(JSON.parse(out.trim()));
+            parsed = JSON.parse(l);
           } catch {
-            resolve({ acquired: false, raw: out });
+            parsed = { event: 'parse_error', raw: l };
+          }
+          events.push(parsed);
+          for (const w of [...waiters]) w(parsed);
+        }
+      });
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (d) => { stderr += d; });
+      child.once('exit', (code, signal) => {
+        exited = true;
+        exitCode = code;
+        exitSignal = signal;
+        for (const w of [...waiters]) w({ event: '_exit', code, signal });
+        resolveExit({ code, signal, stderr, events });
+      });
+
+      const waitEvent = (pred, timeoutMs = 15_000) =>
+        new Promise((resolve, reject) => {
+          for (const ev of events) {
+            if (pred(ev)) return resolve(ev);
+          }
+          if (exited) {
+            return reject(new Error(`worker ${wid} exited early (code=${exitCode}, signal=${exitSignal}): ${stderr}`));
+          }
+          const timer = setTimeout(() => {
+            const idx = waiters.indexOf(onEv);
+            if (idx >= 0) waiters.splice(idx, 1);
+            reject(new Error(`worker ${wid} timed out waiting for event; events=${JSON.stringify(events)} stderr=${stderr}`));
+          }, timeoutMs);
+          const onEv = (ev) => {
+            if (ev.event === '_exit') {
+              clearTimeout(timer);
+              const idx = waiters.indexOf(onEv);
+              if (idx >= 0) waiters.splice(idx, 1);
+              reject(new Error(`worker ${wid} exited unexpectedly (code=${ev.code}, signal=${ev.signal}); events=${JSON.stringify(events)} stderr=${stderr}`));
+              return;
+            }
+            if (pred(ev)) {
+              clearTimeout(timer);
+              const idx = waiters.indexOf(onEv);
+              if (idx >= 0) waiters.splice(idx, 1);
+              resolve(ev);
+            }
+          };
+          waiters.push(onEv);
+        });
+
+      return {
+        wid,
+        child,
+        events,
+        send: (cmd) => child.stdin.write(`${cmd}\n`),
+        waitEvent,
+        waitExit: (timeoutMs = 10_000) =>
+          Promise.race([
+            exitPromise,
+            new Promise((_, reject) => setTimeout(() => reject(new Error(`worker ${wid} exit timeout; stderr=${stderr}`)), timeoutMs)),
+          ]),
+        killSafe: () => {
+          try { if (!exited) child.kill('SIGKILL'); } catch {}
+        },
+      };
+    };
+
+    const w1 = spawnBarrierWorker(1);
+    const w2 = spawnBarrierWorker(2);
+    const timeline = [];
+    try {
+      const [ready1, ready2] = await Promise.all([
+        w1.waitEvent((e) => e.event === 'ready'),
+        w2.waitEvent((e) => e.event === 'ready'),
+      ]);
+      timeline.push({ phase: 'ready', w1Pid: ready1.pid, w2Pid: ready2.pid, ts: Date.now() });
+
+      const goAtMs = Date.now();
+      w1.send('GO');
+      w2.send('GO');
+      timeline.push({ phase: 'go', ts: goAtMs });
+
+      const [res1, res2] = await Promise.all([
+        w1.waitEvent((e) => e.event === 'acquired' || e.event === 'rejected'),
+        w2.waitEvent((e) => e.event === 'acquired' || e.event === 'rejected'),
+      ]);
+      timeline.push({ phase: 'race_settled', res1, res2, ts: Date.now() });
+
+      const results = [
+        { worker: w1, res: res1 },
+        { worker: w2, res: res2 },
+      ];
+      const winners = results.filter((x) => x.res.event === 'acquired');
+      const losers = results.filter((x) => x.res.event === 'rejected');
+      assert.equal(winners.length, 1, `deterministic concurrent lock race must have exactly 1 winner, got ${winners.length}: ${JSON.stringify(timeline)}`);
+      assert.equal(losers.length, 1, `deterministic concurrent lock race must have exactly 1 rejected loser, got ${losers.length}`);
+
+      const winner = winners[0];
+      const loser = losers[0];
+      const loserExit = await loser.worker.waitExit();
+      assert.equal(loserExit.code, 0, `rejected loser must exit 0 cleanly, got ${loserExit.code}: ${loserExit.stderr}`);
+
+      // Verify lock is STILL held on disk with exact winner PID & nonce before allowing release
+      assert.equal(fs.existsSync(monitorLockFile), true, 'winner lock file must still exist after loser rejection');
+      const liveLock = JSON.parse(fs.readFileSync(monitorLockFile, 'utf8'));
+      assert.equal(liveLock.pid, winner.res.pid);
+      assert.equal(liveLock.nonce, winner.res.nonce);
+      assert.equal(loser.res.existingPid, winner.res.pid);
+      assert.equal(loser.res.existingNonce, winner.res.nonce);
+
+      // Explicitly authorize winner to release and exit cleanly
+      winner.worker.send('RELEASE');
+      const relEv = await winner.worker.waitEvent((e) => e.event === 'released');
+      const winnerExit = await winner.worker.waitExit();
+      assert.equal(winnerExit.code, 0, `winner must exit 0 cleanly, got ${winnerExit.code}: ${winnerExit.stderr}`);
+      assert.equal(relEv.ts >= winner.res.ts, true, 'release timestamp must be >= acquired timestamp');
+      assert.equal(fs.existsSync(monitorLockFile), false, 'lock file must be cleanly removed after authorized release');
+
+      // Verify another process can cleanly re-acquire after normal release
+      const w3 = spawnBarrierWorker(3);
+      try {
+        await w3.waitEvent((e) => e.event === 'ready');
+        w3.send('GO');
+        const reAcq = await w3.waitEvent((e) => e.event === 'acquired' || e.event === 'rejected');
+        assert.equal(reAcq.event, 'acquired', `re-acquire after clean release must succeed, got ${JSON.stringify(reAcq)}`);
+        w3.send('RELEASE');
+        await w3.waitEvent((e) => e.event === 'released');
+        const w3Exit = await w3.waitExit();
+        assert.equal(w3Exit.code, 0);
+      } finally {
+        w3.killSafe();
+      }
+      assert.equal(fs.existsSync(monitorLockFile), false, 'lock file must be removed after re-acquire release');
+    } finally {
+      w1.killSafe();
+      w2.killSafe();
+    }
+
+    // 6. C-31 natural concurrency stress test: distinguishes legal sequential wins from illegal overlapping holds
+    const naturalWorkerCode = `
+      import { acquireSingleInstanceLock } from 'file:///${lockScript}';
+      const wid = Number(process.env.WORKER_ID || 0);
+      const dataDir = process.env.LOCK_DATA_DIR;
+      let buf = '';
+      process.stdin.setEncoding('utf8');
+      process.stdin.on('data', (chunk) => {
+        buf += chunk;
+        if (buf.includes('GO')) {
+          const attemptAtMs = Date.now();
+          const r = acquireSingleInstanceLock({ dataDir });
+          if (r.acquired) {
+            const acquiredAtMs = Date.now();
+            setTimeout(() => {
+              const releasedAtMs = Date.now();
+              r.release();
+              process.stdout.write(JSON.stringify({
+                workerId: wid,
+                pid: process.pid,
+                attemptAtMs,
+                acquired: true,
+                acquiredAtMs,
+                releasedAtMs,
+                nonce: r.lock?.nonce || null,
+              }) + '\\n');
+              process.exit(0);
+            }, 40);
+          } else {
+            process.stdout.write(JSON.stringify({
+              workerId: wid,
+              pid: process.pid,
+              attemptAtMs,
+              acquired: false,
+              reason: r.reason || null,
+            }) + '\\n');
+            process.exit(0);
+          }
+        }
+      });
+      process.stdout.write(JSON.stringify({ event: 'ready', workerId: wid }) + '\\n');
+    `;
+
+    const natWorkers = [1, 2, 3, 4].map((wid) => {
+      const p = spawn(process.execPath, ['--no-warnings', '--input-type=module', '-e', naturalWorkerCode], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: { ...process.env, WORKER_ID: String(wid), LOCK_DATA_DIR: dataDir },
+        windowsHide: true,
+      });
+      let out = '';
+      let err = '';
+      let readyResolve;
+      const readyPromise = new Promise((r) => { readyResolve = r; });
+      const donePromise = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          try { p.kill('SIGKILL'); } catch {}
+          reject(new Error(`natural worker ${wid} timed out; out=${out} err=${err}`));
+        }, 15_000);
+        p.stdout.setEncoding('utf8');
+        p.stdout.on('data', (d) => {
+          out += d;
+          if (out.includes('"event":"ready"')) readyResolve();
+        });
+        p.stderr.setEncoding('utf8');
+        p.stderr.on('data', (d) => { err += d; });
+        p.once('exit', (code, signal) => {
+          clearTimeout(timer);
+          const lines = out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+          const resultLine = lines.find((l) => l.includes('"acquired":'));
+          if (code !== 0 || !resultLine) {
+            return reject(new Error(`natural worker ${wid} abnormal exit (code=${code}, signal=${signal}); out=${out} err=${err}`));
+          }
+          try {
+            resolve(JSON.parse(resultLine));
+          } catch (e) {
+            reject(new Error(`natural worker ${wid} invalid JSON: ${resultLine}`));
           }
         });
       });
-    const [r1, r2] = await Promise.all([runWorker(), runWorker()]);
-    const wins = [r1, r2].filter((x) => x.acquired).length;
-    assert.equal(wins, 1, `concurrent lock race must have exactly 1 winner, got ${wins}`);
+      return { p, readyPromise, donePromise };
+    });
+
+    try {
+      await Promise.all(natWorkers.map((w) => w.readyPromise));
+      for (const w of natWorkers) w.p.stdin.write('GO\n');
+      const natResults = await Promise.all(natWorkers.map((w) => w.donePromise));
+      const natWinners = natResults.filter((r) => r.acquired).sort((a, b) => a.acquiredAtMs - b.acquiredAtMs);
+      assert.ok(natWinners.length >= 1, `natural concurrent race must have at least 1 winner: ${JSON.stringify(natResults)}`);
+      for (let i = 1; i < natWinners.length; i += 1) {
+        const prev = natWinners[i - 1];
+        const curr = natWinners[i];
+        assert.ok(
+          curr.acquiredAtMs >= prev.releasedAtMs,
+          `illegal overlapping lock acquisition detected: prev=${JSON.stringify(prev)} curr=${JSON.stringify(curr)}`
+        );
+      }
+      assert.equal(fs.existsSync(monitorLockFile), false, 'natural concurrent race must leave zero lock leftover');
+    } finally {
+      for (const w of natWorkers) {
+        try { if (w.p.exitCode === null) w.p.kill('SIGKILL'); } catch {}
+      }
+    }
   } finally {
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
@@ -636,8 +925,12 @@ test('R1A-07: true parent-child relay topology, dual hop=1 siblings, negative re
 });
 
 test('R1A-08 & R1A-09: 4-state pricing, contextWarningPct clamping, stepsTracker, alerts null vs [], and plugin AGENTS rule audit', async () => {
-  // 1. 4-state pricing
+  // 1. 4-state pricing (verified official Helium rate + unconfigured unknown model contract)
   assert.deepEqual(evaluateCallPricing({ model: 'gemini-4-helium', inputTokens: 1000, cacheReadTokens: 1000, outputTokens: 100 }, DEFAULT_CONFIG), {
+    status: 'priced',
+    costUsd: 0.002325,
+  });
+  assert.deepEqual(evaluateCallPricing({ model: 'unconfigured-test-model', inputTokens: 1000, cacheReadTokens: 1000, outputTokens: 100 }, DEFAULT_CONFIG), {
     status: 'unconfigured',
     costUsd: null,
   });

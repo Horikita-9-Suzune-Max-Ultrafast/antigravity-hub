@@ -1,14 +1,14 @@
 ---
 name: context-cache
 description: >-
-  Deep operations handbook for Antigravity Hub (context-cache v1.7.3): pluggable
-  module manager (3 zero-tamper core modules + optional Client Mods), 3-source
-  budgeted handoff capsules, mounted asset inspection, prefix-cache drop diagnosis,
-  ecosystem governance snapshots, decoupled Client Mods (localization & wallpaper),
-  and anti-fragile Doctor repair.
+  Deep operations handbook for Antigravity Hub (context-cache v2.0.0): unified
+  hub-daemon monitoring core, pluggable module manager (3 zero-tamper core modules
+  + optional local wallpaper), 3-source budgeted handoff capsules, mounted asset
+  inspection, prefix-cache drop diagnosis, ecosystem governance snapshots, isolated
+  legacy localization restore, and anti-fragile Doctor repair.
 ---
 
-# Antigravity Hub Operations Handbook (v1.7.3)
+# Antigravity Hub Operations Handbook (v2.0.0)
 
 ## 1. 3-Source Handoff Capsule Workflow (Context > 75%)
 
@@ -26,11 +26,11 @@ description: >-
   - `context_compacted_or_reset`: Triggered by `/compact` or history reset.
   - `prefix_mutated_unknown`: System rules, MCP tool schemas, or early message prefix mutated.
 
-## 3. Ecosystem Governance, Wallpaper & Localization Recovery
+## 3. Ecosystem Governance, Wallpaper & Legacy Patch Restore
 
 - **Governance Rollback**: Every profile switch or toggle captures an immutable snapshot first. Roll back anytime from **生态治理 → 快照** or CLI `node --no-warnings bin/ctx.mjs gov rollback`.
 - **Wallpaper Emergency Off**: Local wallpaper engine introduces zero new ASAR injection points; disable instantly in UI or via `node --no-warnings bin/ctx.mjs wallpaper off`.
-- **Localization Restore**: Pure Node.js streaming ASAR patcher reads the real `app.asar` `package.json` version and enforces an anti-downgrade guard against stale `.bak` files; restore anytime in **界面汉化** or via `node --no-warnings bin/ctx.mjs i18n restore`.
+- **Legacy Localization Patch Restore (Isolated in v2.0.0)**: Because Antigravity now ships official Chinese UI, client localization is strictly isolated/disabled in `v2.0.0` (never injects or alters official menus/UI). Only read-only `status` and one-click lossless `restore` remain active for users migrating off historical `app.asar` patches: restore anytime in **客户端增强 → 运行时与还原** or via `node --no-warnings bin/ctx.mjs i18n restore`.
 
 ## 4. Antigravity Update Recovery (`Doctor`)
 

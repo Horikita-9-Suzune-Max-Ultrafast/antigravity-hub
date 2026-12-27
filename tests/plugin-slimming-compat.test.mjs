@@ -15,7 +15,7 @@ function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(base, prefix));
 }
 
-test('Phase 3: DEFAULT_CONFIG defaults hooks off, budget=0, uiBanner off, and Helium 512K with null pricing', () => {
+test('Phase 3: DEFAULT_CONFIG defaults hooks off, budget=0, uiBanner off, and Helium 512K with official pricing', () => {
   assert.equal(DEFAULT_CONFIG.uiBanner.enabled, false);
   assert.equal(DEFAULT_CONFIG.sessionStartBudgetTokens, 0);
   assert.deepEqual(DEFAULT_CONFIG.hooks, {
@@ -25,12 +25,13 @@ test('Phase 3: DEFAULT_CONFIG defaults hooks off, budget=0, uiBanner off, and He
     timingHooks: false,
   });
   assert.equal(getModelLimit('gemini-4-helium', DEFAULT_CONFIG), 512000);
-  assert.equal(DEFAULT_CONFIG.pricing['gemini-4-helium'], null);
-  assert.equal(DEFAULT_CONFIG.pricing['gemini-helium'], null);
+  assert.deepEqual(DEFAULT_CONFIG.pricing['gemini-4-helium'], { input: 1.5, cacheRead: 0.075, output: 7.5 });
+  assert.deepEqual(DEFAULT_CONFIG.pricing['gemini-helium'], { input: 1.5, cacheRead: 0.075, output: 7.5 });
 
+  // Legacy config.json containing "gemini-4-helium": null upgrades cleanly to official rate
   const sanitized = sanitizeConfig({ sessionStartBudgetTokens: 0, pricing: { 'gemini-4-helium': null } });
   assert.equal(sanitized.sessionStartBudgetTokens, 0);
-  assert.equal(sanitized.pricing['gemini-4-helium'], null);
+  assert.deepEqual(sanitized.pricing['gemini-4-helium'], { input: 1.5, cacheRead: 0.075, output: 7.5 });
 });
 
 test('Phase 3: all 4 plugin hooks return {} and write zero memories under default config', async () => {

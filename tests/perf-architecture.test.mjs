@@ -156,11 +156,11 @@ test('CSS GPU & compositor guarantees: zero backdrop-filter, zero infinite 60fps
     'styles.css must include @media (prefers-reduced-motion: reduce)'
   );
 
-  // App JS removes forced sync reflow in pulseEl and wires popout close sync
+  // App JS removes forced sync reflow in pulseEl and wires R2 shared monitor controller
   const appJs = fs.readFileSync(path.join(ROOT_DIR, 'src', 'ui', 'app.mjs'), 'utf8');
   assert.equal(/void\s+\w+\.offsetWidth/.test(appJs), false, 'app.mjs must not trigger forced synchronous offsetWidth reflow');
-  assert.ok(appJs.includes('exitGlobalLauncherMode'), 'app.mjs must auto-exit launcher mode when popout closes');
-  assert.ok(appJs.includes('userClosed'), 'app.mjs must respect popoutStatus.userClosed');
+  assert.ok(appJs.includes('createMonitorController'), 'app.mjs must mount R2 shared createMonitorController');
+  assert.ok(appJs.includes('createMcpAppBridgeTransport'), 'app.mjs must connect via createMcpAppBridgeTransport');
 });
 
 test('PopoutServerManager: immediate close & host exit transition without 3s/18s lag + /api/wallpaper/:id security', async () => {

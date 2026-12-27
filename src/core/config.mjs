@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { getDataPaths } from './paths.mjs';
 import { atomicWriteJsonObj, createLruCache, withFileLockSync } from './fs-utils.mjs';
 import {
@@ -10,6 +11,7 @@ import {
   isModuleEnabled,
 } from './module-registry.mjs';
 
+export const I18N_ISOLATED = true;
 export const VALID_POLL_INTERVALS = [3, 5, 10, 30, 60, 0];
 export const VALID_UI_LANGUAGES = ['zh-CN', 'en'];
 export const VALID_CURRENCIES = ['CNY', 'USD'];
@@ -79,8 +81,8 @@ export const DEFAULT_CONFIG = {
     enabled: false,
     riskAcknowledgedAt: null,
     installDirOverride: '',
-    updateReminderEnabled: true,
-    menuLocalizationEnabled: true,
+    updateReminderEnabled: false,
+    menuLocalizationEnabled: false,
     collectUntranslated: false,
     brandMode: 'original', // 'original' | 'zh' | 'custom' | 'hidden'
     customBrandText: 'Antigravity',
@@ -107,15 +109,27 @@ export const DEFAULT_CONFIG = {
     'gemini-4-helium': 512000,
     'gemini-helium': 512000,
     'gemini-4-hydrogen': 512000,
+    'gemini-hydrogen': 512000,
     'gemini-4-neon': 512000,
+    'gemini-neon': 512000,
     'gemini-4-carbon': 512000,
+    'gemini-carbon': 512000,
+    'gemini-4-argon': 512000,
+    'gemini-argon': 512000,
     'gemini-4-pro': 512000,
     'gemini-4-flash': 512000,
-    'gemini-4-argon': 512000,
     'gemini-4': 512000,
+    'gemini-3.8-flash': 1000000,
+    'gemini-3.7-flash': 1000000,
+    'gemini-3.6-flash': 1000000,
+    'gemini-3.1-pro': 1000000,
     'gemini-2.5': 512000,
     'gemini-2.0': 512000,
     gemini: 512000,
+    'claude-opus-5.5': 200000,
+    'claude-5.5-opus': 200000,
+    'claude-sonnet-5.5': 200000,
+    'claude-5.5-sonnet': 200000,
     'claude-4': 200000,
     'claude-3': 200000,
     claude: 200000,
@@ -125,16 +139,28 @@ export const DEFAULT_CONFIG = {
     o4: 200000,
     default: 200000,
   },
-  // USD per 1,000,000 tokens (null = unverified / unconfigured, never fabricated)
+  // USD per 1,000,000 tokens (Standard Paid Tier, 2026-12 verified; null = unconfigured)
   pricing: {
-    'gemini-4-helium': null,
-    'gemini-helium': null,
-    'gemini-4-hydrogen': { input: 2.5, cacheRead: 0.25, output: 15.0 },
-    'gemini-4-neon': { input: 2.5, cacheRead: 0.25, output: 15.0 },
-    'gemini-4-carbon': { input: 2.5, cacheRead: 0.25, output: 15.0 },
+    'gemini-4-helium': { input: 1.5, cacheRead: 0.075, output: 7.5 },
+    'gemini-helium': { input: 1.5, cacheRead: 0.075, output: 7.5 },
+    'gemini-4-hydrogen': { input: 1.5, cacheRead: 0.075, output: 7.5 },
+    'gemini-hydrogen': { input: 1.5, cacheRead: 0.075, output: 7.5 },
+    'gemini-4-neon': { input: 3.0, cacheRead: 0.15, output: 15.0 },
+    'gemini-neon': { input: 3.0, cacheRead: 0.15, output: 15.0 },
+    'gemini-4-carbon': { input: 4.0, cacheRead: 0.2, output: 20.0 },
+    'gemini-carbon': { input: 4.0, cacheRead: 0.2, output: 20.0 },
+    'gemini-4-argon': { input: 4.0, cacheRead: 0.2, output: 20.0 },
+    'gemini-argon': { input: 4.0, cacheRead: 0.2, output: 20.0 },
+    'gemini-3.8-flash': { input: 1.5, cacheRead: 0.15, output: 7.5 },
+    'gemini-3.7-flash': { input: 1.5, cacheRead: 0.15, output: 7.5 },
+    'gemini-3.6-flash': { input: 1.5, cacheRead: 0.15, output: 7.5 },
+    'gemini-3.1-pro': { input: 2.0, cacheRead: 0.2, output: 12.0 },
+    'claude-opus-5.5': { input: 4.0, cacheRead: 0.4, output: 20.0 },
+    'claude-5.5-opus': { input: 4.0, cacheRead: 0.4, output: 20.0 },
+    'claude-sonnet-5.5': { input: 2.0, cacheRead: 0.2, output: 10.0 },
+    'claude-5.5-sonnet': { input: 2.0, cacheRead: 0.2, output: 10.0 },
     'gemini-4-pro': { input: 2.0, cacheRead: 0.2, output: 12.0 },
     'gemini-4-flash': { input: 0.3, cacheRead: 0.03, output: 1.5 },
-    'gemini-4-argon': { input: 4.0, cacheRead: 0.4, output: 20.0 },
     'gemini-2.5-pro': { input: 1.25, cacheRead: 0.125, output: 10.0 },
     'gemini-2.5-flash': { input: 0.15, cacheRead: 0.015, output: 0.6 },
     'claude-4-opus': { input: 15.0, cacheRead: 1.5, output: 75.0 },
@@ -145,6 +171,21 @@ export const DEFAULT_CONFIG = {
     default: { input: 2.0, cacheRead: 0.2, output: 10.0 },
   },
 };
+
+export const BUILTIN_PRICING_HASH = (() => {
+  const norm = {};
+  for (const k of Object.keys(DEFAULT_CONFIG.pricing).sort()) {
+    const v = DEFAULT_CONFIG.pricing[k];
+    if (v && typeof v === 'object') {
+      const inner = {};
+      for (const ik of Object.keys(v).sort()) inner[ik] = v[ik];
+      norm[k] = inner;
+    } else {
+      norm[k] = v;
+    }
+  }
+  return crypto.createHash('sha256').update(JSON.stringify(norm)).digest('hex');
+})();
 
 const UNSAFE_MERGE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const LEGACY_V1_GEMINI_LIMIT_KEYS = new Set([
@@ -192,8 +233,9 @@ function sanitizePricing(rawPricing) {
     const key = String(rawKey || '').trim().slice(0, 64);
     if (!key || UNSAFE_MERGE_KEYS.has(key)) continue;
     if (rawVal === null) {
-      if (Object.prototype.hasOwnProperty.call(DEFAULT_CONFIG.pricing, key) && DEFAULT_CONFIG.pricing[key] === null) {
-        out[key] = null;
+      if (Object.prototype.hasOwnProperty.call(DEFAULT_CONFIG.pricing, key)) {
+        const defEntry = DEFAULT_CONFIG.pricing[key];
+        out[key] = defEntry && typeof defEntry === 'object' ? structuredClone(defEntry) : null;
       }
       continue;
     }
@@ -352,6 +394,14 @@ export function sanitizeConfig(cfg, migrationHints = null) {
     stopAutoSnapshot: rawHooks.stopAutoSnapshot === true,
     timingHooks: rawHooks.timingHooks === true,
   };
+  if (out.hooksMode !== 'off' && out.hooksMode !== 'session_start_only' && out.hooksMode !== 'legacy_full') {
+    delete out.hooksMode;
+  }
+  if (typeof out.lastCustomHooksBackup === 'string' && out.lastCustomHooksBackup.trim()) {
+    out.lastCustomHooksBackup = out.lastCustomHooksBackup.trim();
+  } else {
+    delete out.lastCustomHooksBackup;
+  }
   const rawBudget = out.sessionStartBudgetTokens;
   if (rawBudget === 0 || rawBudget === '0' || (Number.isFinite(Number(rawBudget)) && Number(rawBudget) <= 0)) {
     out.sessionStartBudgetTokens = 0;
@@ -381,9 +431,8 @@ export function sanitizeConfig(cfg, migrationHints = null) {
       rawModules[modId] === undefined ? Boolean(DEFAULT_MODULE_STATES[modId]) : Boolean(rawModules[modId]);
   }
   if (isLegacyModulesMigration) {
-    const legacyI18nOn = Boolean(hasRawObj && cfg.i18n?.enabled);
     const legacyAppOn = Boolean(migrationHints?.appearanceEnabled);
-    if (legacyI18nOn || legacyAppOn) {
+    if (legacyAppOn) {
       nextModules.clientMods = true;
     }
   }
@@ -406,12 +455,13 @@ export function sanitizeConfig(cfg, migrationHints = null) {
   out.console = {
     defaultModule: isModuleEnabled(out, resolvedDefaultMod) ? resolvedDefaultMod : 'monitor',
   };
-  out.i18n.enabled = Boolean(out.i18n.enabled);
+  // I18N_ISOLATED: Antigravity ships official Chinese; force-disable all localization toggles.
+  out.i18n.enabled = false;
   out.i18n.riskAcknowledgedAt = unifiedRiskAck;
   out.i18n.installDirOverride = typeof out.i18n.installDirOverride === 'string' ? out.i18n.installDirOverride.trim() : '';
-  out.i18n.updateReminderEnabled = out.i18n.updateReminderEnabled === undefined ? true : Boolean(out.i18n.updateReminderEnabled);
-  out.i18n.menuLocalizationEnabled = out.i18n.menuLocalizationEnabled === undefined ? true : Boolean(out.i18n.menuLocalizationEnabled);
-  out.i18n.collectUntranslated = Boolean(out.i18n.collectUntranslated);
+  out.i18n.updateReminderEnabled = false;
+  out.i18n.menuLocalizationEnabled = false;
+  out.i18n.collectUntranslated = false;
   if (!['original', 'zh', 'custom', 'hidden'].includes(out.i18n.brandMode)) {
     out.i18n.brandMode = 'original';
   }
@@ -518,6 +568,42 @@ export function getModelPricing(modelName, config = DEFAULT_CONFIG) {
     }
   }
   return bestVal;
+}
+
+/**
+ * Resolve effective per-1M token pricing rule for a model using the exact same longest-key match
+ * contract as evaluateCallPricing().
+ * Returns { status: 'priced' | 'free' | 'unconfigured', input: number | null, cacheRead: number | null, output: number | null, free: boolean }.
+ */
+export function resolveCallPricingRule(model, config = DEFAULT_CONFIG) {
+  const pricing = config?.pricing || DEFAULT_CONFIG.pricing;
+  if (!model || !pricing || typeof pricing !== 'object') {
+    return { status: 'unconfigured', input: null, cacheRead: null, output: null, free: false };
+  }
+  const lower = String(model).toLowerCase();
+  let bestKey = '';
+  let matched = undefined;
+  for (const [k, v] of Object.entries(pricing)) {
+    if (k === 'default') continue;
+    if (lower.includes(k.toLowerCase()) && k.length > bestKey.length) {
+      bestKey = k;
+      matched = v;
+    }
+  }
+  const entry = bestKey ? matched : undefined;
+  if (!entry || typeof entry !== 'object') {
+    return { status: 'unconfigured', input: null, cacheRead: null, output: null, free: false };
+  }
+  const inRate = Number(entry.input);
+  const cacheRate = Number(entry.cacheRead);
+  const outRate = Number(entry.output);
+  if (entry.isFree === true || (inRate === 0 && cacheRate === 0 && outRate === 0)) {
+    return { status: 'free', input: 0, cacheRead: 0, output: 0, free: true };
+  }
+  if (!Number.isFinite(inRate) || !Number.isFinite(cacheRate) || !Number.isFinite(outRate)) {
+    return { status: 'unconfigured', input: null, cacheRead: null, output: null, free: false };
+  }
+  return { status: 'priced', input: inRate, cacheRead: cacheRate, output: outRate, free: false };
 }
 
 /**

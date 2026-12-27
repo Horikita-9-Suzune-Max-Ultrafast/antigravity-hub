@@ -327,7 +327,9 @@ export function getMergedDictionary(options = {}) {
 }
 
 /**
- * Compile merged dictionary + config.i18n into <dataDir>/i18n/runtime-bundle.json atomically.
+ * Compile runtime-bundle.json atomically.
+ * I18N_ISOLATED: Antigravity ships official Chinese; translation & menu localization are hard-locked OFF
+ * so shared app.asar runtime (e.g. local wallpaper) NEVER translates DOM or native menus.
  */
 export function compileRuntimeBundle(options = {}) {
   const paths = getDataPaths(options);
@@ -338,17 +340,19 @@ export function compileRuntimeBundle(options = {}) {
   const bundle = {
     version: 1,
     compiledAt: new Date().toISOString(),
+    isolated: true,
     config: {
-      translationEnabled: Boolean(i18nCfg.enabled),
-      brandMode: i18nCfg.brandMode || 'original',
-      customBrandText: i18nCfg.customBrandText || 'Antigravity',
-      menuLocalizationEnabled: i18nCfg.menuLocalizationEnabled !== false,
-      collectUntranslated: Boolean(i18nCfg.collectUntranslated),
+      translationEnabled: false,
+      isolated: true,
+      brandMode: 'original',
+      customBrandText: 'Antigravity',
+      menuLocalizationEnabled: false,
+      collectUntranslated: false,
       immunity: i18nCfg.immunity || {},
     },
-    ui: i18nCfg.menuLocalizationEnabled !== false ? { ...merged.menu, ...merged.ui } : merged.ui,
-    menu: merged.menu,
-    patterns: merged.patterns,
+    ui: {},
+    menu: {},
+    patterns: [],
     stats: merged.stats,
   };
 

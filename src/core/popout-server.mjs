@@ -9,7 +9,7 @@ import { getDataDir, getDataPaths } from './paths.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const WIN_HOST_SCRIPT = path.join(__dirname, 'win-floating-host.ps1');
-const HOST_ABI_VERSION = 'v1.6.0-native-host-1';
+const HOST_ABI_VERSION = 'v2.0.0-native-host-vsync-1';
 const MIN_COMPILED_EXE_BYTES = 4096;
 const HOST_EXE_PREFIX = 'floating-host-';
 
@@ -399,6 +399,49 @@ export function buildWinHostCliArgs({
  * On Windows, prefers a native borderless WebView2 host (zero browser titlebar, TopMost pin,
  * Win11 rounded corners, native drag & 8-edge resize). Falls back cleanly to --app mode.
  */
+/**
+ * Strictly validate loopback monitor entry URLs before sending RELOAD_URL to native host (C-05).
+ * Rejects non-http, non-exact 127.0.0.1 host, userinfo, wrong port/path, missing token, or control chars.
+ */
+export function validateLoopbackMonitorUrl(rawUrl, { expectedPort = null, expectedPath = '/' } = {}) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    return { ok: false, reason: 'empty_url' };
+  }
+  if (/[\r\n\0\t ]/.test(rawUrl)) {
+    return { ok: false, reason: 'invalid_chars' };
+  }
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return { ok: false, reason: 'url_parse_failed' };
+  }
+  if (parsed.protocol !== 'http:') {
+    return { ok: false, reason: 'invalid_scheme' };
+  }
+  if (parsed.hostname !== '127.0.0.1') {
+    return { ok: false, reason: 'invalid_host' };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, reason: 'userinfo_forbidden' };
+  }
+  const portNum = Number(parsed.port);
+  if (!Number.isInteger(portNum) || portNum <= 0 || portNum > 65535) {
+    return { ok: false, reason: 'invalid_port' };
+  }
+  if (expectedPort !== null && Number(expectedPort) !== portNum) {
+    return { ok: false, reason: 'port_mismatch' };
+  }
+  if (parsed.pathname !== expectedPath) {
+    return { ok: false, reason: 'path_mismatch' };
+  }
+  const token = parsed.searchParams.get('token');
+  if (!token || token.length < 16) {
+    return { ok: false, reason: 'missing_token' };
+  }
+  return { ok: true, url: parsed.toString(), port: portNum, path: parsed.pathname };
+}
+
 export class PopoutServerManager {
   constructor({
     getHtml,
@@ -409,6 +452,7 @@ export class PopoutServerManager {
     onHostState = null,
     onHostReady = null,
     onHostClosed = null,
+    onShutdownHubRequested = null,
     stopGraceMs = DEFAULT_STOP_GRACE_MS,
     dataDir = null,
     userDataDir = null,
@@ -424,6 +468,9 @@ export class PopoutServerManager {
     this.onHostState = onHostState;
     this.onHostReady = onHostReady;
     this.onHostClosed = onHostClosed;
+    this.onShutdownHubRequested = onShutdownHubRequested;
+    this._hostChild = null;
+    this._hostChildGeneration = 0;
     this.dataDir = dataDir;
     this.userDataDir = userDataDir;
     this.focusEventPrefix = focusEventPrefix || 'Local\\ContextCacheFocus_';
@@ -1096,7 +1143,7 @@ exit 2
     }
     const child = spawn(command, args, {
       detached: false,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
     if (!isLaunchActive()) {
@@ -1107,6 +1154,7 @@ exit 2
           // already exited
         }
       }
+      child.stdin?.destroy();
       child.stdout?.resume();
       child.stderr?.resume();
       child.stdout?.unref?.();
@@ -1115,6 +1163,8 @@ exit 2
       return { ok: false, cancelled: true, errBuf: 'Launch cancelled' };
     }
     this.hostPid = child.pid || null;
+    this._hostChild = child;
+    this._hostChildGeneration = launchToken ?? this._launchGeneration;
     this.hostMode = 'webview2';
     this.hostStartedAt = Date.now();
 
@@ -1165,9 +1215,19 @@ exit 2
           }
           return;
         }
+        if (line === 'CMD:SHUTDOWN_HUB') {
+          if (this.hostPid !== child.pid) return;
+          try {
+            this.onShutdownHubRequested?.(child.pid || null);
+          } catch {
+            // ignore
+          }
+          return;
+        }
         if (line === 'CLOSED') {
           const isCurrentHost = child.pid != null && this.hostPid === child.pid;
           if (!isCurrentHost) return;
+          if (this._hostChild === child) this._hostChild = null;
           this._flushPendingHostState();
           if (settled) {
             this._handleHostProcessExited();
@@ -1204,6 +1264,7 @@ exit 2
         }
         const wasCurrentHost = this.hostPid === child.pid;
         if (wasCurrentHost) {
+          if (this._hostChild === child) this._hostChild = null;
           this._flushPendingHostState();
         }
         if (!settled) {
@@ -1256,6 +1317,32 @@ exit 2
       this.hostStartedAt = 0;
     }
     return { ok, errBuf: errBuf.trim() };
+  }
+
+  sendHostControlCommand(cmdLine) {
+    if (this.hostMode !== 'webview2') {
+      return { ok: false, reason: this.hostMode === 'browser-app' ? 'browser_fallback_no_pipe' : 'no_host' };
+    }
+    const child = this._hostChild;
+    if (!child || child.killed || !child.stdin || child.stdin.destroyed || !child.stdin.writable) {
+      return { ok: false, reason: 'pipe_unavailable' };
+    }
+    const clean = String(cmdLine || '').replace(/[\r\n]/g, '');
+    if (!clean) return { ok: false, reason: 'empty_command' };
+    try {
+      child.stdin.write(`${clean}\n`, 'utf8');
+      return { ok: true };
+    } catch {
+      return { ok: false, reason: 'pipe_write_failed' };
+    }
+  }
+
+  reloadHostUrl(newUrl, { expectedPort = null, expectedPath = '/' } = {}) {
+    const valid = validateLoopbackMonitorUrl(newUrl, { expectedPort, expectedPath });
+    if (!valid.ok) {
+      return { ok: false, reason: `invalid_reload_url:${valid.reason}` };
+    }
+    return this.sendHostControlCommand(`RELOAD_URL:${valid.url}`);
   }
 
   async _launchWindowInternal(sizeOrOpts = '460x720', positionArg = null, launchToken = null) {

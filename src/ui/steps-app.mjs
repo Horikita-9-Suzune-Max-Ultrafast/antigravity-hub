@@ -1,6 +1,7 @@
 import { App, applyDocumentTheme, applyHostStyleVariables, applyHostFonts } from './core/mcp-app-client.mjs';
 
 const state = {
+  panelId: `steps-${Math.random().toString(16).slice(2, 10)}`,
   followActive: true,
   conversationId: '',
   lastRev: '',
@@ -20,10 +21,15 @@ function esc(str) {
     .replace(/'/g, '&#39;');
 }
 
-function formatElapsed(startedAtMs, updatedAtMs) {
-  if (!startedAtMs) return '';
-  const end = updatedAtMs && updatedAtMs >= startedAtMs ? updatedAtMs : Date.now();
-  const sec = Math.max(0, Math.floor((end - startedAtMs) / 1000));
+function formatElapsed(startedAtMs, updatedAtMs, elapsedSec = null) {
+  let sec = null;
+  if (elapsedSec != null && Number.isFinite(Number(elapsedSec)) && Number(elapsedSec) >= 0) {
+    sec = Math.floor(Number(elapsedSec));
+  } else if (startedAtMs) {
+    const end = updatedAtMs && updatedAtMs >= startedAtMs ? updatedAtMs : Date.now();
+    sec = Math.max(0, Math.floor((end - startedAtMs) / 1000));
+  }
+  if (sec === null) return '';
   if (sec < 60) return `Worked for ${sec}s`;
   const min = Math.floor(sec / 60);
   if (min < 60) return `Worked for ${min}m`;
@@ -36,7 +42,7 @@ function renderStatusIcon(status) {
   if (status === 'done') {
     return '<svg class="step-ico step-ico-done" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M5.4 8.2l1.8 1.8 3.5-3.8"/></svg>';
   }
-  if (status === 'in_progress') {
+  if (status === 'in_progress' || status === 'active') {
     return '<svg class="step-ico step-ico-active" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4" width="2.4" height="8" rx="0.8"/><rect x="9.1" y="4" width="2.4" height="8" rx="0.8"/></svg>';
   }
   if (status === 'failed') {
@@ -72,16 +78,21 @@ function renderPayload(ctx) {
   }
 
   const tracker = ctx.stepsTracker || {};
-  const steps = Array.isArray(tracker.steps) ? tracker.steps : [];
-  const doneCount = Number(tracker.doneCount) || 0;
-  const totalCount = steps.length;
-  const focus = String(tracker.focus || '').trim();
+  const steps = Array.isArray(tracker.items) ? tracker.items : Array.isArray(tracker.steps) ? tracker.steps : [];
+  const doneCount =
+    tracker.completed != null
+      ? Number(tracker.completed) || 0
+      : tracker.doneCount != null
+        ? Number(tracker.doneCount) || 0
+        : steps.filter((s) => s?.status === 'done').length;
+  const totalCount = tracker.total != null ? Number(tracker.total) || steps.length : steps.length;
+  const focus = String(tracker.focusText ?? tracker.focus ?? '').trim();
 
   const countEl = document.getElementById('stepsCountLabel');
   if (countEl) countEl.textContent = `${doneCount}/${totalCount} steps`;
 
   const elapsedEl = document.getElementById('stepsElapsedLabel');
-  const elapsed = formatElapsed(Number(tracker.startedAtMs) || 0, Number(tracker.updatedAtMs) || 0);
+  const elapsed = formatElapsed(Number(tracker.startedAtMs) || 0, Number(tracker.updatedAtMs) || 0, tracker.elapsedSec);
   if (elapsedEl) {
     elapsedEl.textContent = elapsed;
     elapsedEl.classList.toggle('hidden', !elapsed);
@@ -124,22 +135,46 @@ async function pollSteps(force = false) {
   if (!mcpApp || state.inflight) return;
   state.inflight = true;
   try {
+    const rpcPayload = {
+      visible: document.visibilityState !== 'hidden',
+      followMode: state.followActive ? 'view' : 'pin',
+      ...(state.followActive ? {} : state.conversationId ? { setPinnedConversationId: state.conversationId } : {}),
+      ...(!force && state.lastRev ? { lastRev: state.lastRev } : {}),
+    };
+    const res = await mcpApp.callServerTool({
+      name: 'app_monitor_rpc',
+      arguments: {
+        action: 'snapshot',
+        panelId: state.panelId,
+        entryKind: 'steps',
+        payload: rpcPayload,
+      },
+    });
+    const sc = res?.structuredContent;
+    if (sc?.ok !== false && sc?.current) {
+      renderPayload({
+        rev: sc.viewRev || sc.rev || '',
+        conversationId: sc.current.conversationId || state.conversationId,
+        stepsTracker: sc.current.stepsTracker || {},
+        sessions: Array.isArray(sc.sessionList)
+          ? sc.sessionList.map((s) => ({ id: s.conversationId, label: s.title || s.conversationId }))
+          : [],
+      });
+      return;
+    }
+    if (sc?.unchanged) return;
+    // Fallback for compatibility when hub-daemon is temporarily unavailable
     const args = {
       followActive: state.followActive,
       force: Boolean(force),
     };
-    if (!state.followActive && state.conversationId) {
-      args.conversationId = state.conversationId;
-    }
-    if (!force && state.lastRev) {
-      args.lastRev = state.lastRev;
-    }
-    const res = await mcpApp.callServerTool({
+    if (!state.followActive && state.conversationId) args.conversationId = state.conversationId;
+    if (!force && state.lastRev) args.lastRev = state.lastRev;
+    const legacy = await mcpApp.callServerTool({
       name: 'app_get_context_breakdown',
       arguments: args,
     });
-    const payload = res?.structuredContent;
-    if (payload) renderPayload(payload);
+    if (legacy?.structuredContent) renderPayload(legacy.structuredContent);
   } catch {
     // fail open on transient poll errors
   } finally {
@@ -215,6 +250,14 @@ async function boot() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       void pollSteps(false);
+    }
+  });
+  window.addEventListener('beforeunload', () => {
+    if (mcpApp) {
+      void mcpApp.callServerTool({
+        name: 'app_monitor_rpc',
+        arguments: { action: 'release', panelId: state.panelId, entryKind: 'steps', payload: { reason: 'panel_unmount' } },
+      }).catch(() => {});
     }
   });
 

@@ -4,13 +4,13 @@
   --foreground: #1c2024;
   --muted: #f2f4f7;
   --muted-foreground: #60646c;
-  --border: #e0e1e6;
+  --border: #e4e5ea;
   --primary: #0090ff;
   --primary-subtle: rgba(0, 144, 255, 0.1);
   --success: #29a383;
   --error: #e5484d;
-  --r-sm: 6px;
-  --r-md: 10px;
+  --r-sm: 7px;
+  --r-md: 11px;
 }
 
 :root[data-theme="dark"] {

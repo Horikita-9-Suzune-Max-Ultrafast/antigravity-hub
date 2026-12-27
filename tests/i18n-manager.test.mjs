@@ -91,14 +91,18 @@ test('3-layer dictionary precedence, disabled exclusion, pagination, import/expo
     );
     assert.ok(importGroupedRes && importGroupedRes.stats);
 
-    // 5. compileRuntimeBundle
+    // 5. compileRuntimeBundle (v2.0.0: pure isolation locks runtime bundle to inert/empty)
     const compiled = compileRuntimeBundle(opts);
     const bundle = compiled.bundle || compiled;
-    assert.ok(bundle.ui && bundle.menu);
-    assert.equal(bundle.ui.Settings, '自定义设置');
-    assert.equal(bundle.ui['Imported Flat'], '导入扁平');
-    assert.equal(bundle.menu['Imported Grouped Menu'], '导入分组菜单');
-    assert.equal('Disabled By Custom' in bundle.ui, false);
+    assert.equal(bundle.isolated, true);
+    assert.equal(bundle.config.isolated, true);
+    assert.equal(bundle.config.translationEnabled, false);
+    assert.equal(bundle.config.menuLocalizationEnabled, false);
+    assert.equal(bundle.config.collectUntranslated, false);
+    assert.equal(bundle.config.brandMode, 'original');
+    assert.deepEqual(bundle.ui, {});
+    assert.deepEqual(bundle.menu, {});
+    assert.deepEqual(bundle.patterns, []);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

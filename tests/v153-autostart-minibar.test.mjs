@@ -12,6 +12,7 @@ import {
   saveConfig,
 } from '../src/core/config.mjs';
 import { maybeAutoLaunchPopoutOnStartup } from '../src/mcp/server.mjs';
+import { releaseLegacyWindowLock } from '../src/mcp/handlers/config.mjs';
 import {
   ensureCompiledWinHostExe,
   extractHostCSharpSource,
@@ -117,7 +118,8 @@ test('v1.5.3 startup auto-popout launches once per host ppid and respects opt-ou
     assert.equal(optedOut.reason, 'disabled_in_config');
     assert.equal(launches, 2);
   } finally {
-    fs.rmSync(dataDir, { recursive: true, force: true });
+    releaseLegacyWindowLock(fakePopout);
+    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 });
   }
 });
 

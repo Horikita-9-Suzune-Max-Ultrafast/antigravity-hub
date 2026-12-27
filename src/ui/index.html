@@ -71,34 +71,7 @@
     </div>
   </div>
 
-  <!-- 左侧边栏（global）自动弹出独立悬浮窗后的轻量控制卡 -->
-  <div id="globalLauncherView" class="launcher-shell hidden">
-    <div class="agy-group launcher-card p-5 space-y-4 panel-enter">
-      <div class="flex items-start justify-between gap-3">
-        <div class="space-y-1">
-          <div class="flex items-center gap-2 flex-wrap">
-            <span id="launcherStatusDot" class="live-halo"><span></span></span>
-            <span id="launcherTitle" class="text-base font-semibold text-fg" data-i18n="launcher.titleRunning">独立悬浮窗已启动</span>
-          </div>
-          <div id="launcherSubMeta" class="text-xs text-muted mono-num">127.0.0.1 / 自动跟随活跃对话</div>
-        </div>
-        <span id="launcherPortBadge" class="agy-pill mono-num text-success" style="border-color: var(--success);" data-i18n="launcher.statusRunning">运行中</span>
-      </div>
-
-      <p class="text-xs text-muted m-0 leading-relaxed" data-i18n="launcher.desc">悬浮窗支持拖动、缩放并记忆位置，自动跟随当前活跃对话；关闭后自动释放本地端口。</p>
-
-      <div class="agy-subtle px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
-        <span class="text-muted" data-i18n="launcher.currentSession">当前跟踪对话</span>
-        <span id="launcherSessionLabel" class="font-medium text-fg truncate" data-i18n="launcher.autoFollowLatest">自动跟随活跃对话</span>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-2 pt-1">
-        <button id="launcherOpenPopoutBtn" type="button" class="agy-btn agy-btn-primary" data-i18n="launcher.btnFocus">聚焦悬浮窗</button>
-        <button id="launcherUseEmbeddedBtn" type="button" class="agy-btn agy-btn-secondary" data-i18n="launcher.btnEmbedded">页内查看</button>
-        <button id="launcherClosePopoutBtn" type="button" class="agy-btn agy-btn-secondary" data-i18n="launcher.btnClose">关闭悬浮窗</button>
-      </div>
-    </div>
-  </div>
+  <!-- R2: Legacy globalLauncherView sidebar hijack removed per Rev.1 §1.1/§8.3. Use topbar/rail Desktop button to open/focus standalone window. -->
 
   <div id="appShell">
     <!-- 宽屏左侧窄图标导航栏（> 680px 显示；默认展示 3 安全核心，客户端增强按需开启） -->
@@ -130,7 +103,7 @@
           <span class="console-rail-lbl" data-i18n="nav.prompts">预设</span>
         </button>
 
-        <button type="button" class="console-rail-btn hidden" data-module="clientMods" data-active="false" title="客户端增强（界面汉化 / 本地壁纸）" data-i18n-title="nav.clientModsTitle">
+        <button type="button" class="console-rail-btn hidden" data-module="clientMods" data-active="false" title="客户端增强（本地壁纸 / 历史补丁还原）" data-i18n-title="nav.clientModsTitle">
           <svg width="18" height="18" class="agy-ico" aria-hidden="true"><use href="#ico-client-mods"/></svg>
           <span class="console-rail-lbl" data-i18n="nav.clientMods">增强</span>
           <span id="railClientModsAlertDot" class="console-rail-dot hidden" title="客户端已更新，运行时补丁待重打" data-i18n-title="nav.clientModsAlertTitle"></span>
@@ -138,6 +111,10 @@
       </div>
 
       <div class="console-rail-bottom">
+        <button id="railDesktopBtn" type="button" class="console-rail-btn" title="打开或聚焦独立桌面监控" aria-label="打开或聚焦独立桌面监控">
+          <svg width="18" height="18" class="agy-ico" aria-hidden="true"><use href="#ico-popout"/></svg>
+          <span class="console-rail-lbl">桌面版</span>
+        </button>
         <button id="railSettingsBtn" type="button" class="console-rail-btn" data-active="false" title="插件设置" data-i18n-title="nav.settingsTitle">
           <svg width="18" height="18" class="agy-ico gear-svg" aria-hidden="true"><use href="#ico-settings"/></svg>
           <span class="console-rail-lbl" data-i18n="nav.settings">设置</span>

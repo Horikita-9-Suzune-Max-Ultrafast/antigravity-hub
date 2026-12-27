@@ -1,10 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { getDataPaths } from '../core/paths.mjs';
+import { BUILTIN_PRICING_HASH } from '../core/config.mjs';
 import { sanitizeDisplayTitle, redactSensitiveText } from '../core/redact.mjs';
 
 export const MONITOR_SCHEMA_VERSION = 2;
+export const MONITOR_V2_SCHEMA_VERSION = 3;
 export const PRIVACY_SCHEMA_REV = 4;
 
 const TIMING_PRIORITY = {
@@ -149,6 +152,773 @@ function readLegacySeedPrefs(configFile) {
   } catch {
     return null;
   }
+}
+
+export function normalizeLanguageTag(lang, fallback = 'zh-CN') {
+  if (typeof lang !== 'string' || !lang.trim()) return fallback;
+  const low = lang.trim().toLowerCase();
+  if (low === 'en' || low === 'en-us' || low.startsWith('en-')) return 'en-US';
+  if (low === 'zh' || low === 'zh-cn' || low.startsWith('zh-')) return 'zh-CN';
+  return fallback;
+}
+
+export function canonicalPricingHash(pricing = {}) {
+  const keys = pricing && typeof pricing === 'object' ? Object.keys(pricing).sort() : [];
+  const norm = {};
+  for (const k of keys) {
+    const v = pricing[k];
+    if (v === null) {
+      norm[k] = null;
+    } else if (v && typeof v === 'object') {
+      const inner = {};
+      for (const ik of Object.keys(v).sort()) {
+        inner[ik] = v[ik];
+      }
+      norm[k] = inner;
+    }
+  }
+  return crypto.createHash('sha256').update(JSON.stringify({ _builtin: BUILTIN_PRICING_HASH, user: norm })).digest('hex');
+}
+
+export const PREFS_V2_INITIAL_FIELD_REVS = Object.freeze({
+  'shared.theme': 1,
+  'shared.language': 1,
+  'shared.tokenNumberFormat': 1,
+  'shared.contextWarningPct': 1,
+  'shared.pollIntervalMs': 1,
+  'shared.idlePollIntervalMs': 1,
+  'shared.cnyPerUsd': 1,
+  'shared.statsCurrency': 1,
+  'shared.modelLimits': 1,
+  'shared.pricing': 1,
+  'desktop.followMode': 1,
+  'desktop.pinnedConversationId': 1,
+  'desktop.miniBarModules': 1,
+  'desktop.miniBarWidth': 1,
+  'desktop.popout': 1,
+  'mcpApp.defaultFollowMode': 1,
+  'mcpApp.pinnedConversationId': 1,
+});
+
+export const DEFAULT_MONITOR_PREFS_V2 = Object.freeze({
+  schemaVersion: 2,
+  seededFromLegacyAtMs: null,
+  syncPinSeq: 0,
+  fieldRevs: { ...PREFS_V2_INITIAL_FIELD_REVS },
+  shared: {
+    theme: 'auto', // 'auto' | 'light' | 'dark'
+    language: 'zh-CN',
+    tokenNumberFormat: 'en', // 'en' | 'zh'
+    contextWarningPct: 75,
+    pollIntervalMs: 8000,
+    idlePollIntervalMs: 20000,
+    cnyPerUsd: 7.2,
+    statsCurrency: 'USD', // 'USD' | 'CNY'
+    modelLimits: {},
+    pricing: {},
+    pricingConfigHash: canonicalPricingHash({}),
+  },
+  desktop: {
+    followMode: 'view',
+    pinnedConversationId: null,
+    miniBarModules: ['context', 'cache', 'elapsed', 'tps', 'model'],
+    miniBarWidth: 744,
+    popout: {
+      windowMode: 'orb',
+      size: '560x760',
+      position: null,
+      miniBarPosition: null,
+      orbPosition: null,
+      alwaysOnTop: true,
+      maximized: false,
+    },
+  },
+  mcpApp: {
+    defaultFollowMode: 'view',
+    pinnedConversationId: null,
+  },
+});
+
+function sanitizePricingMap(raw) {
+  if (!raw || typeof raw !== 'object') return {};
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const key = String(k || '').trim().slice(0, 64);
+    if (!key) continue;
+    if (v === null) {
+      out[key] = null;
+      continue;
+    }
+    if (v && typeof v === 'object') {
+      const entry = {};
+      for (const field of ['inputPer1M', 'cacheReadPer1M', 'outputPer1M', 'input', 'cacheRead', 'output', 'free']) {
+        if (v[field] !== undefined) {
+          if (field === 'free') entry.free = Boolean(v[field]);
+          else {
+            const num = Number(v[field]);
+            if (Number.isFinite(num) && num >= 0 && num <= 1000) entry[field] = num;
+          }
+        }
+      }
+      out[key] = entry;
+    }
+  }
+  return out;
+}
+
+function sanitizeModelLimitsMap(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw)) {
+    const num = Number(v);
+    if (k && Number.isFinite(num) && num >= 1000 && num <= 10_000_000) {
+      out[String(k).slice(0, 64)] = Math.round(num);
+    }
+  }
+  return out;
+}
+
+function sanitizeThemeV2(val, fallback = 'auto') {
+  if (val === 'auto' || val === 'light' || val === 'dark') return val;
+  return fallback;
+}
+
+function sanitizeTokenNumberFormat(val, fallback = 'en') {
+  return val === 'zh' || val === 'en' ? val : fallback;
+}
+
+function sanitizeStatsCurrency(val, fallback = 'USD') {
+  if (val === 'CNY' || val === 'USD') return val;
+  return fallback === 'CNY' ? 'CNY' : 'USD';
+}
+
+function sanitizePopoutV2(popSrc, popBase) {
+  const src = popSrc && typeof popSrc === 'object' ? popSrc : {};
+  const base = popBase || DEFAULT_MONITOR_PREFS_V2.desktop.popout;
+  const rawMode = src.windowMode ?? base.windowMode;
+  const windowMode = rawMode === 'console' || rawMode === 'minibar' || rawMode === 'orb' ? rawMode : 'orb';
+  const sizeStr = /^\d{3,4}x\d{3,4}$/.test(String(src.size || '')) ? String(src.size) : base.size || '560x760';
+  return {
+    windowMode,
+    size: sizeStr,
+    position: src.position !== undefined ? sanitizePoint(src.position) : sanitizePoint(base.position),
+    miniBarPosition: src.miniBarPosition !== undefined ? sanitizePoint(src.miniBarPosition) : sanitizePoint(base.miniBarPosition),
+    orbPosition: src.orbPosition !== undefined ? sanitizePoint(src.orbPosition) : sanitizePoint(base.orbPosition),
+    alwaysOnTop: src.alwaysOnTop !== undefined ? Boolean(src.alwaysOnTop) : base.alwaysOnTop !== false,
+    maximized: src.maximized !== undefined ? Boolean(src.maximized) : Boolean(base.maximized),
+  };
+}
+
+function sanitizeFollowMode(val, fallback = 'view') {
+  return val === 'recent' || val === 'pin' || val === 'view' ? val : fallback;
+}
+
+function sanitizePinnedId(val, fallback = null) {
+  if (val === null) return null;
+  if (typeof val === 'string' && val.trim()) return path.basename(val.trim());
+  return fallback;
+}
+
+export function sanitizeMonitorPrefsV2(raw = {}, base = DEFAULT_MONITOR_PREFS_V2) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const sBase = base.shared || DEFAULT_MONITOR_PREFS_V2.shared;
+  const dBase = base.desktop || DEFAULT_MONITOR_PREFS_V2.desktop;
+  const mBase = base.mcpApp || DEFAULT_MONITOR_PREFS_V2.mcpApp;
+  const sSrc = src.shared && typeof src.shared === 'object' ? src.shared : {};
+  const dSrc = src.desktop && typeof src.desktop === 'object' ? src.desktop : {};
+  const mSrc = src.mcpApp && typeof src.mcpApp === 'object' ? src.mcpApp : {};
+
+  const pricing = sSrc.pricing !== undefined ? sanitizePricingMap(sSrc.pricing) : sanitizePricingMap(sBase.pricing);
+  const pollRaw = Number(sSrc.pollIntervalMs ?? sBase.pollIntervalMs);
+  const idleRaw = Number(sSrc.idlePollIntervalMs ?? sBase.idlePollIntervalMs);
+  const warnRaw = Number(sSrc.contextWarningPct ?? sBase.contextWarningPct);
+  const cnyRaw = Number(sSrc.cnyPerUsd ?? sBase.cnyPerUsd);
+  const barWRaw = Number(dSrc.miniBarWidth ?? dBase.miniBarWidth);
+
+  const fieldRevs = { ...PREFS_V2_INITIAL_FIELD_REVS, ...(base.fieldRevs || {}) };
+  if (src.fieldRevs && typeof src.fieldRevs === 'object') {
+    for (const k of Object.keys(PREFS_V2_INITIAL_FIELD_REVS)) {
+      const rv = Number(src.fieldRevs[k]);
+      if (Number.isInteger(rv) && rv >= 1) fieldRevs[k] = rv;
+    }
+  }
+
+  return {
+    schemaVersion: 2,
+    seededFromLegacyAtMs: Number.isFinite(Number(src.seededFromLegacyAtMs))
+      ? Number(src.seededFromLegacyAtMs)
+      : base.seededFromLegacyAtMs ?? null,
+    syncPinSeq: Number.isInteger(Number(src.syncPinSeq)) && Number(src.syncPinSeq) >= 0
+      ? Number(src.syncPinSeq)
+      : Number(base.syncPinSeq || 0),
+    fieldRevs,
+    shared: {
+      theme: sanitizeThemeV2(sSrc.theme, sBase.theme),
+      language: normalizeLanguageTag(sSrc.language, sBase.language),
+      tokenNumberFormat: sanitizeTokenNumberFormat(sSrc.tokenNumberFormat, sBase.tokenNumberFormat || 'en'),
+      contextWarningPct: Number.isFinite(warnRaw) ? Math.max(50, Math.min(95, Math.round(warnRaw))) : 75,
+      pollIntervalMs: Number.isFinite(pollRaw) ? Math.max(2000, Math.min(60000, Math.round(pollRaw))) : 8000,
+      idlePollIntervalMs: Number.isFinite(idleRaw) ? Math.max(8000, Math.min(120000, Math.round(idleRaw))) : 20000,
+      cnyPerUsd: Number.isFinite(cnyRaw) && cnyRaw > 0 && cnyRaw < 100 ? Number(cnyRaw.toFixed(4)) : 7.2,
+      statsCurrency: sanitizeStatsCurrency(sSrc.statsCurrency, sBase.statsCurrency || 'USD'),
+      modelLimits: sSrc.modelLimits !== undefined ? sanitizeModelLimitsMap(sSrc.modelLimits) : sanitizeModelLimitsMap(sBase.modelLimits),
+      pricing,
+      pricingConfigHash: canonicalPricingHash(pricing),
+    },
+    desktop: {
+      followMode: sanitizeFollowMode(dSrc.followMode, dBase.followMode),
+      pinnedConversationId: dSrc.pinnedConversationId !== undefined
+        ? sanitizePinnedId(dSrc.pinnedConversationId, dBase.pinnedConversationId)
+        : dBase.pinnedConversationId,
+      miniBarModules: dSrc.miniBarModules !== undefined
+        ? normalizeMiniBarModules(dSrc.miniBarModules)
+        : normalizeMiniBarModules(dBase.miniBarModules),
+      miniBarWidth: Number.isFinite(barWRaw) ? Math.max(420, Math.min(1400, Math.round(barWRaw))) : 744,
+      popout: sanitizePopoutV2(dSrc.popout, dBase.popout),
+    },
+    mcpApp: {
+      defaultFollowMode: sanitizeFollowMode(mSrc.defaultFollowMode, mBase.defaultFollowMode),
+      pinnedConversationId: mSrc.pinnedConversationId !== undefined
+        ? sanitizePinnedId(mSrc.pinnedConversationId, mBase.pinnedConversationId)
+        : mBase.pinnedConversationId,
+    },
+  };
+}
+
+function writePrefsAtomic(filePath, data) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmpFile = `${filePath}.${process.pid}.${Date.now()}.${crypto.randomBytes(3).toString('hex')}.tmp`;
+  const fd = fs.openSync(tmpFile, 'w');
+  try {
+    fs.writeFileSync(fd, JSON.stringify(data, null, 2), 'utf8');
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.renameSync(tmpFile, filePath);
+}
+
+/**
+ * One-time read-only seed migration from legacy config.json + R1 monitor/prefs.json.
+ * NEVER writes back to either legacy file.
+ */
+function buildSeededPrefsV2(configFile, r1PrefsFile) {
+  const shared = { ...DEFAULT_MONITOR_PREFS_V2.shared };
+  const desktop = { ...DEFAULT_MONITOR_PREFS_V2.desktop, popout: { ...DEFAULT_MONITOR_PREFS_V2.desktop.popout } };
+  const mcpApp = { ...DEFAULT_MONITOR_PREFS_V2.mcpApp };
+  let seeded = false;
+
+  // Step 1: read legacy config.json (lowest seed priority)
+  try {
+    if (fs.existsSync(configFile)) {
+      const cfg = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+      if (cfg && typeof cfg === 'object') {
+        seeded = true;
+        if (cfg.theme === 'dark' || cfg.theme === 'light' || cfg.theme === 'auto') shared.theme = cfg.theme;
+        if (cfg.language || cfg.ui?.language) shared.language = normalizeLanguageTag(cfg.language || cfg.ui.language);
+        if (Number.isFinite(Number(cfg.contextWarningPct ?? cfg.alerts?.contextWarningPct))) {
+          shared.contextWarningPct = Number(cfg.contextWarningPct ?? cfg.alerts?.contextWarningPct);
+        }
+        if (Number.isFinite(Number(cfg.cnyPerUsd ?? cfg.pricing?.cnyPerUsd))) {
+          shared.cnyPerUsd = Number(cfg.cnyPerUsd ?? cfg.pricing?.cnyPerUsd);
+        }
+        if (cfg.modelLimits || cfg.customModelLimits) {
+          shared.modelLimits = sanitizeModelLimitsMap(cfg.modelLimits || cfg.customModelLimits);
+        }
+        if (cfg.pricing?.models && typeof cfg.pricing.models === 'object') {
+          shared.pricing = sanitizePricingMap(cfg.pricing.models);
+        } else if (cfg.modelPricing && typeof cfg.modelPricing === 'object') {
+          shared.pricing = sanitizePricingMap(cfg.modelPricing);
+        }
+        if (Array.isArray(cfg.miniBarModules || cfg.popout?.miniBarModules)) {
+          desktop.miniBarModules = normalizeMiniBarModules(cfg.miniBarModules || cfg.popout.miniBarModules);
+        }
+        if (cfg.miniBarWidth || cfg.popout?.miniBarWidth) {
+          desktop.miniBarWidth = Number(cfg.miniBarWidth || cfg.popout.miniBarWidth);
+        }
+        if (cfg.popout && typeof cfg.popout === 'object') {
+          desktop.popout = sanitizePopoutV2(cfg.popout, desktop.popout);
+        }
+      }
+    }
+  } catch {
+    // ignore corrupt legacy file during seed
+  }
+
+  // Step 2: overlay R1 monitor/prefs.json (newer monitor-specific user preferences win)
+  try {
+    if (fs.existsSync(r1PrefsFile)) {
+      const r1 = JSON.parse(fs.readFileSync(r1PrefsFile, 'utf8'));
+      if (r1 && typeof r1 === 'object') {
+        seeded = true;
+        if (r1.theme === 'dark' || r1.theme === 'light' || r1.theme === 'auto') shared.theme = r1.theme;
+        if (r1.language) shared.language = normalizeLanguageTag(r1.language);
+        if (Number.isFinite(Number(r1.contextWarningPct))) shared.contextWarningPct = Number(r1.contextWarningPct);
+        if (Number.isFinite(Number(r1.pollIntervalMs))) shared.pollIntervalMs = Number(r1.pollIntervalMs);
+        if (Number.isFinite(Number(r1.idlePollIntervalMs))) shared.idlePollIntervalMs = Number(r1.idlePollIntervalMs);
+        if (r1.customModelLimits && typeof r1.customModelLimits === 'object') {
+          shared.modelLimits = { ...shared.modelLimits, ...sanitizeModelLimitsMap(r1.customModelLimits) };
+        }
+        if (r1.followMode) desktop.followMode = sanitizeFollowMode(r1.followMode);
+        if (r1.pinnedConversationId !== undefined) desktop.pinnedConversationId = sanitizePinnedId(r1.pinnedConversationId);
+        if (Array.isArray(r1.miniBarModules)) desktop.miniBarModules = normalizeMiniBarModules(r1.miniBarModules);
+        if (Number.isFinite(Number(r1.miniBarWidth))) desktop.miniBarWidth = Number(r1.miniBarWidth);
+        if (r1.popout && typeof r1.popout === 'object') {
+          desktop.popout = sanitizePopoutV2(r1.popout, desktop.popout);
+        }
+        if (r1.followMode) mcpApp.defaultFollowMode = sanitizeFollowMode(r1.followMode);
+      }
+    }
+  } catch {
+    // ignore corrupt R1 prefs during seed
+  }
+
+  return sanitizeMonitorPrefsV2({
+    schemaVersion: 2,
+    seededFromLegacyAtMs: seeded ? Date.now() : null,
+    syncPinSeq: 0,
+    fieldRevs: { ...PREFS_V2_INITIAL_FIELD_REVS },
+    shared,
+    desktop,
+    mcpApp,
+  });
+}
+
+export function loadMonitorPrefsV2(options = {}) {
+  const { monitorV2PrefsFile, monitorPrefsFile, configFile } = getDataPaths(options);
+  try {
+    if (fs.existsSync(monitorV2PrefsFile)) {
+      const raw = JSON.parse(fs.readFileSync(monitorV2PrefsFile, 'utf8'));
+      return sanitizeMonitorPrefsV2(raw, DEFAULT_MONITOR_PREFS_V2);
+    }
+  } catch {
+    // Fall through to seed/defaults
+  }
+  const seeded = buildSeededPrefsV2(configFile, monitorPrefsFile);
+  if (options.persistSeed !== false && seeded.seededFromLegacyAtMs) {
+    try {
+      writePrefsAtomic(monitorV2PrefsFile, seeded);
+    } catch {
+      // non-fatal on read-only paths
+    }
+  }
+  return seeded;
+}
+
+/**
+ * Flatten v2 prefs into R1 snapshot-compatible shape (read projection only).
+ */
+export function flattenPrefsV2ForLegacyView(prefsV2, consumerKind = 'desktop') {
+  const p = prefsV2 || DEFAULT_MONITOR_PREFS_V2;
+  const followMode = consumerKind === 'mcp-app' ? p.mcpApp.defaultFollowMode : p.desktop.followMode;
+  const pinnedConversationId = consumerKind === 'mcp-app' ? p.mcpApp.pinnedConversationId : p.desktop.pinnedConversationId;
+  return {
+    schemaVersion: 2,
+    followMode,
+    pinnedConversationId,
+    pollIntervalMs: p.shared.pollIntervalMs,
+    idlePollIntervalMs: p.shared.idlePollIntervalMs,
+    theme: p.shared.theme,
+    language: p.shared.language,
+    tokenNumberFormat: p.shared.tokenNumberFormat || 'en',
+    miniBarModules: p.desktop.miniBarModules,
+    miniBarWidth: p.desktop.miniBarWidth,
+    contextWarningPct: p.shared.contextWarningPct,
+    cnyPerUsd: p.shared.cnyPerUsd,
+    statsCurrency: p.shared.statsCurrency || 'USD',
+    customModelLimits: p.shared.modelLimits,
+    modelLimits: p.shared.modelLimits,
+    pricing: p.shared.pricing,
+    pricingConfigHash: p.shared.pricingConfigHash,
+    popout: p.desktop.popout,
+    syncPinSeq: p.syncPinSeq,
+    fieldRevs: { ...p.fieldRevs },
+  };
+}
+
+const ALLOWED_FQ_FIELDS_BY_SCOPE = Object.freeze({
+  shared: new Set([
+    'shared.theme',
+    'shared.language',
+    'shared.tokenNumberFormat',
+    'shared.contextWarningPct',
+    'shared.pollIntervalMs',
+    'shared.idlePollIntervalMs',
+    'shared.cnyPerUsd',
+    'shared.statsCurrency',
+    'shared.modelLimits',
+    'shared.pricing',
+  ]),
+  desktop: new Set([
+    'desktop.followMode',
+    'desktop.pinnedConversationId',
+    'desktop.miniBarModules',
+    'desktop.miniBarWidth',
+    'desktop.popout',
+  ]),
+  desktop_bar: new Set([
+    'desktop.miniBarModules',
+    'desktop.miniBarWidth',
+  ]),
+  mcpApp: new Set([
+    'mcpApp.defaultFollowMode',
+    'mcpApp.pinnedConversationId',
+  ]),
+});
+
+const ALLOWED_FQ_FIELDS_BY_CONSUMER = Object.freeze({
+  'mcp-app': new Set([
+    ...ALLOWED_FQ_FIELDS_BY_SCOPE.shared,
+    ...ALLOWED_FQ_FIELDS_BY_SCOPE.mcpApp,
+    ...ALLOWED_FQ_FIELDS_BY_SCOPE.desktop_bar,
+  ]),
+  desktop: new Set([
+    ...ALLOWED_FQ_FIELDS_BY_SCOPE.shared,
+    ...ALLOWED_FQ_FIELDS_BY_SCOPE.desktop,
+  ]),
+});
+
+const SECTION_NAMES = new Set(['shared', 'desktop', 'mcpApp']);
+
+/**
+ * Trusted internal initialization/migration seed helper (separate from public CAS API).
+ * Reads legacy config.json / R1 prefs.json strictly read-only and never overwrites existing v2 prefs.
+ */
+export function seedMonitorPrefsV2Internal(options = {}) {
+  const { monitorV2PrefsFile, monitorPrefsFile, configFile } = getDataPaths(options);
+  if (fs.existsSync(monitorV2PrefsFile)) {
+    return loadMonitorPrefsV2({ ...options, persistSeed: false });
+  }
+  const seeded = buildSeededPrefsV2(configFile, monitorPrefsFile);
+  if (options.persistSeed !== false && seeded.seededFromLegacyAtMs) {
+    try {
+      writePrefsAtomic(monitorV2PrefsFile, seeded);
+    } catch {
+      // non-fatal on read-only paths
+    }
+  }
+  return seeded;
+}
+
+/**
+ * Optimistic concurrency CAS update on monitor/v2/prefs.json (§10.2).
+ * - Normalizes every key (including dotted paths and nested section objects) and strictly enforces scope + consumerKind.
+ * - Rejects missing, partial-missing, or invalid baseFieldRevs (never silently overwrites).
+ * - Rejects stale updates with 409 PREFS_CONFLICT; multi-field checks are strictly atomic (no partial commit).
+ */
+export function updateMonitorPrefsV2Cas(
+  { scope = 'shared', patch = {}, baseFieldRevs = null, consumerKind = null } = {},
+  options = {}
+) {
+  const { monitorV2PrefsFile } = getDataPaths(options);
+  const current = options.basePrefs || loadMonitorPrefsV2(options);
+
+  const allowedForScope = ALLOWED_FQ_FIELDS_BY_SCOPE[scope];
+  if (!allowedForScope) {
+    return {
+      ok: false,
+      statusCode: 403,
+      code: 'SCOPE_FORBIDDEN',
+      error: `Forbidden prefs scope: ${scope}`,
+    };
+  }
+  if (consumerKind) {
+    const allowedForConsumer = ALLOWED_FQ_FIELDS_BY_CONSUMER[consumerKind];
+    if (!allowedForConsumer) {
+      return {
+        ok: false,
+        statusCode: 403,
+        code: 'SCOPE_FORBIDDEN',
+        error: `Unknown consumerKind: ${consumerKind}`,
+      };
+    }
+    const validScopesForConsumer =
+      consumerKind === 'mcp-app'
+        ? new Set(['shared', 'mcpApp', 'desktop_bar'])
+        : new Set(['shared', 'desktop', 'desktop_bar']);
+    if (!validScopesForConsumer.has(scope)) {
+      return {
+        ok: false,
+        statusCode: 403,
+        code: 'SCOPE_FORBIDDEN',
+        error: `Consumer ${consumerKind} is forbidden from writing scope: ${scope}`,
+      };
+    }
+  }
+
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    return {
+      ok: false,
+      statusCode: 400,
+      code: 'INVALID_PATCH',
+      error: 'Prefs patch must be a plain object',
+    };
+  }
+
+  const allowedForConsumer = consumerKind ? ALLOWED_FQ_FIELDS_BY_CONSUMER[consumerKind] : null;
+  const qualified = {};
+  const scopeViolations = [];
+  const unknownFields = [];
+
+  const registerNormalized = (fqKey, rawKey, val) => {
+    if (PREFS_V2_INITIAL_FIELD_REVS[fqKey] === undefined) {
+      unknownFields.push(rawKey);
+      return;
+    }
+    if (!allowedForScope.has(fqKey)) {
+      scopeViolations.push(fqKey);
+      return;
+    }
+    if (allowedForConsumer && !allowedForConsumer.has(fqKey)) {
+      scopeViolations.push(fqKey);
+      return;
+    }
+    qualified[fqKey] = val;
+  };
+
+  const resolveKey = (rawKey, val, prefix = null) => {
+    const k = String(rawKey || '').trim();
+    if (!k) {
+      unknownFields.push(String(rawKey));
+      return;
+    }
+
+    // Reject prototype-pollution / meta keys
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') {
+      unknownFields.push(k);
+      return;
+    }
+
+    // Handle nested section objects like { desktop: { pinnedConversationId: '...' } }
+    if (!prefix && SECTION_NAMES.has(k) && val && typeof val === 'object' && !Array.isArray(val)) {
+      const innerKeys = Object.keys(val);
+      if (innerKeys.length === 0) {
+        scopeViolations.push(k);
+        return;
+      }
+      for (const ik of innerKeys) {
+        resolveKey(ik, val[ik], k);
+      }
+      return;
+    }
+
+    // Dotted explicit path (e.g. 'desktop.pinnedConversationId')
+    if (k.includes('.')) {
+      const fullPath = prefix ? `${prefix}.${k}` : k;
+      const normalized =
+        fullPath === 'shared.customModelLimits'
+          ? 'shared.modelLimits'
+          : fullPath === 'mcpApp.followMode'
+            ? 'mcpApp.defaultFollowMode'
+            : fullPath;
+      registerNormalized(normalized, k, val);
+      return;
+    }
+
+    // Unqualified key resolved against explicit nested prefix OR target scope
+    const section = prefix || (scope === 'desktop_bar' ? 'desktop' : scope);
+    let candidate = `${section}.${k}`;
+    if (section === 'shared' && k === 'customModelLimits') {
+      candidate = 'shared.modelLimits';
+    } else if (section === 'mcpApp' && k === 'followMode') {
+      candidate = 'mcpApp.defaultFollowMode';
+    }
+
+    if (PREFS_V2_INITIAL_FIELD_REVS[candidate] !== undefined) {
+      registerNormalized(candidate, k, val);
+      return;
+    }
+
+    // Check if the bare key actually belongs to another scope (so cross-scope writes get 403 SCOPE_FORBIDDEN!)
+    const crossMatches = [];
+    for (const sec of ['shared', 'desktop', 'mcpApp']) {
+      const alt = sec === 'mcpApp' && k === 'followMode' ? 'mcpApp.defaultFollowMode' : `${sec}.${k}`;
+      if (PREFS_V2_INITIAL_FIELD_REVS[alt] !== undefined) crossMatches.push(alt);
+    }
+    if (crossMatches.length > 0) {
+      scopeViolations.push(`${scope}.${k}`);
+      return;
+    }
+
+    unknownFields.push(prefix ? `${prefix}.${k}` : k);
+  };
+
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined) continue;
+    resolveKey(k, v, null);
+  }
+
+  // Atomic rejection: NEVER silently ignore forbidden or unknown fields, and NEVER commit partial updates!
+  if (scopeViolations.length > 0) {
+    return {
+      ok: false,
+      statusCode: 403,
+      code: 'SCOPE_FORBIDDEN',
+      fields: scopeViolations,
+      error: `Forbidden prefs field(s) for scope=${scope}${consumerKind ? ` consumer=${consumerKind}` : ''}: ${scopeViolations.join(', ')}`,
+    };
+  }
+  if (unknownFields.length > 0) {
+    return {
+      ok: false,
+      statusCode: 400,
+      code: 'INVALID_PREFS_FIELD',
+      fields: unknownFields,
+      error: `Unknown prefs field(s): ${unknownFields.join(', ')}`,
+    };
+  }
+
+  const changedKeys = Object.keys(qualified);
+  if (changedKeys.length === 0) {
+    return { ok: true, prefs: current, fieldRevs: { ...current.fieldRevs }, changedKeys: [], pricingChanged: false };
+  }
+
+  // P1-03: Strict per-field CAS validation — baseFieldRevs is MANDATORY for every modified protected field.
+  if (!baseFieldRevs || typeof baseFieldRevs !== 'object' || Array.isArray(baseFieldRevs)) {
+    return {
+      ok: false,
+      statusCode: 400,
+      code: 'PREFS_REVISION_REQUIRED',
+      missing: changedKeys,
+      currentFieldRevs: { ...current.fieldRevs },
+      error: `baseFieldRevs is required for field(s): ${changedKeys.join(', ')}`,
+    };
+  }
+
+  const missing = [];
+  const invalid = [];
+  const conflicts = [];
+  for (const fqKey of changedKeys) {
+    if (!Object.prototype.hasOwnProperty.call(baseFieldRevs, fqKey) || baseFieldRevs[fqKey] === undefined) {
+      missing.push(fqKey);
+      continue;
+    }
+    const expected = baseFieldRevs[fqKey];
+    if (typeof expected !== 'number' || !Number.isInteger(expected) || expected < 1) {
+      invalid.push(fqKey);
+      continue;
+    }
+    const actual = Number(current.fieldRevs[fqKey] || 1);
+    if (expected !== actual) {
+      conflicts.push(fqKey);
+    }
+  }
+
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      statusCode: 400,
+      code: 'PREFS_REVISION_REQUIRED',
+      missing,
+      invalid,
+      conflicts,
+      currentFieldRevs: { ...current.fieldRevs },
+      error: `Missing baseFieldRevs for field(s): ${missing.join(', ')}`,
+    };
+  }
+  if (invalid.length > 0) {
+    return {
+      ok: false,
+      statusCode: 400,
+      code: 'INVALID_PREFS_REVISION',
+      invalid,
+      conflicts,
+      currentFieldRevs: { ...current.fieldRevs },
+      error: `Invalid baseFieldRevs for field(s): ${invalid.join(', ')}`,
+    };
+  }
+  if (conflicts.length > 0) {
+    return {
+      ok: false,
+      statusCode: 409,
+      code: 'PREFS_CONFLICT',
+      conflicts,
+      currentPrefs: current,
+      currentFieldRevs: { ...current.fieldRevs },
+      error: `Prefs CAS conflict on field(s): ${conflicts.join(', ')}`,
+    };
+  }
+
+  const nextDraft = {
+    ...current,
+    fieldRevs: { ...current.fieldRevs },
+    shared: { ...current.shared },
+    desktop: { ...current.desktop, popout: { ...current.desktop.popout } },
+    mcpApp: { ...current.mcpApp },
+  };
+
+  for (const fqKey of changedKeys) {
+    const [section, field] = fqKey.split('.');
+    if (section === 'desktop' && field === 'popout' && qualified[fqKey] && typeof qualified[fqKey] === 'object') {
+      nextDraft.desktop.popout = { ...nextDraft.desktop.popout, ...qualified[fqKey] };
+    } else {
+      nextDraft[section][field] = qualified[fqKey];
+    }
+    nextDraft.fieldRevs[fqKey] = Number(current.fieldRevs[fqKey] || 1) + 1;
+  }
+
+  const prevPricingHash = current.shared.pricingConfigHash;
+  const sanitized = sanitizeMonitorPrefsV2(nextDraft, current);
+  writePrefsAtomic(monitorV2PrefsFile, sanitized);
+
+  return {
+    ok: true,
+    prefs: sanitized,
+    fieldRevs: { ...sanitized.fieldRevs },
+    changedKeys,
+    pricingChanged: sanitized.shared.pricingConfigHash !== prevPricingHash,
+    modelLimitsChanged: changedKeys.includes('shared.modelLimits'),
+  };
+}
+
+/**
+ * Atomic sync_pin_all update with baseSyncSeq conflict check (§7.5).
+ */
+export function syncPinAllPrefsV2({ conversationId = null, followMode = 'view', baseSyncSeq } = {}, options = {}) {
+  const { monitorV2PrefsFile } = getDataPaths(options);
+  const current = options.basePrefs || loadMonitorPrefsV2(options);
+  if (Number(baseSyncSeq) !== Number(current.syncPinSeq || 0)) {
+    return {
+      ok: false,
+      statusCode: 409,
+      code: 'SYNC_PIN_CONFLICT',
+      currentSyncPinSeq: Number(current.syncPinSeq || 0),
+    };
+  }
+  const safeMode = sanitizeFollowMode(followMode, 'view');
+  const safePin = safeMode === 'pin' ? sanitizePinnedId(conversationId, null) : null;
+  const next = sanitizeMonitorPrefsV2(
+    {
+      ...current,
+      syncPinSeq: Number(current.syncPinSeq || 0) + 1,
+      fieldRevs: {
+        ...current.fieldRevs,
+        'desktop.followMode': Number(current.fieldRevs['desktop.followMode'] || 1) + 1,
+        'desktop.pinnedConversationId': Number(current.fieldRevs['desktop.pinnedConversationId'] || 1) + 1,
+        'mcpApp.defaultFollowMode': Number(current.fieldRevs['mcpApp.defaultFollowMode'] || 1) + 1,
+        'mcpApp.pinnedConversationId': Number(current.fieldRevs['mcpApp.pinnedConversationId'] || 1) + 1,
+      },
+      desktop: {
+        ...current.desktop,
+        followMode: safeMode,
+        pinnedConversationId: safePin,
+      },
+      mcpApp: {
+        ...current.mcpApp,
+        defaultFollowMode: safeMode,
+        pinnedConversationId: safePin,
+      },
+    },
+    current
+  );
+  writePrefsAtomic(monitorV2PrefsFile, next);
+  return {
+    ok: true,
+    prefs: next,
+    syncPinSeq: next.syncPinSeq,
+    desktop: { followMode: next.desktop.followMode, pinnedConversationId: next.desktop.pinnedConversationId },
+    mcpApp: { defaultFollowMode: next.mcpApp.defaultFollowMode, pinnedConversationId: next.mcpApp.pinnedConversationId },
+  };
 }
 
 export function loadMonitorPrefs(options = {}) {
@@ -298,6 +1068,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   pricing_status TEXT DEFAULT 'unconfigured',
   priced_subtotal_usd REAL,
   priced_request_count INTEGER DEFAULT 0,
+  pricing_hash TEXT,
   subagent_count INTEGER DEFAULT 0,
   timing_quality TEXT,
   native_db_sig TEXT,
@@ -369,7 +1140,11 @@ CREATE TABLE IF NOT EXISTS sync_cursors (
 `;
 
 export function openMonitorStore(options = {}) {
-  const { monitorDir, monitorDbFile } = getDataPaths(options);
+  const paths = getDataPaths(options);
+  const isV2 = options.storageMode === 'v2';
+  const monitorDir = isV2 ? paths.monitorV2Dir : paths.monitorDir;
+  const monitorDbFile = isV2 ? paths.monitorV2DbFile : paths.monitorDbFile;
+  const targetSchemaVersion = isV2 ? MONITOR_V2_SCHEMA_VERSION : MONITOR_SCHEMA_VERSION;
   fs.mkdirSync(monitorDir, { recursive: true });
 
   let db = null;
@@ -403,7 +1178,7 @@ export function openMonitorStore(options = {}) {
         conn.exec('DROP TABLE IF EXISTS requests; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS sync_cursors;');
         conn.exec(SCHEMA_SQL);
         const now = Date.now();
-        conn.prepare("INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('schema_version', ?)").run(String(MONITOR_SCHEMA_VERSION));
+        conn.prepare("INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('schema_version', ?)").run(String(targetSchemaVersion));
         conn.prepare("INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('privacy_schema_rev', ?)").run(String(PRIVACY_SCHEMA_REV));
         conn.prepare("INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('migrated_from_version', ?)").run(String(prevVer));
         conn.prepare("INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('migrated_from_privacy_rev', ?)").run(String(prevPrivacyRev));
@@ -416,12 +1191,23 @@ export function openMonitorStore(options = {}) {
         migratedPrivacyV4 = prevPrivacyRev < 4;
       } else {
         conn.exec(SCHEMA_SQL);
+        // Safe additive migration for v2 pricing_hash column
+        try {
+          const cols = conn.prepare('PRAGMA table_info(sessions)').all();
+          if (!cols.some((c) => c.name === 'pricing_hash')) {
+            conn.exec('ALTER TABLE sessions ADD COLUMN pricing_hash TEXT;');
+          }
+        } catch {
+          // ignore
+        }
         const verRow = conn.prepare("SELECT value FROM schema_meta WHERE key = 'schema_version'").get();
         if (!verRow) {
           const now = Date.now();
-          conn.prepare("INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('schema_version', ?)").run(String(MONITOR_SCHEMA_VERSION));
+          conn.prepare("INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('schema_version', ?)").run(String(targetSchemaVersion));
           conn.prepare("INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('privacy_schema_rev', ?)").run(String(PRIVACY_SCHEMA_REV));
           conn.prepare("INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('rebuilt_at_ms', ?)").run(String(now));
+        } else if (isV2 && prevVer < MONITOR_V2_SCHEMA_VERSION) {
+          conn.prepare("INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('schema_version', ?)").run(String(MONITOR_V2_SCHEMA_VERSION));
         }
       }
       return conn;
@@ -1012,11 +1798,16 @@ export function openMonitorStore(options = {}) {
       pricedSubtotal: Number(aggRow?.priced_subtotal || 0),
     });
 
+    const totalInputTokens = Number(aggRow?.total_in || 0);
+    const totalCacheReadTokens = Number(aggRow?.total_cache || 0);
+    const totalOutputTokens = Number(aggRow?.total_out || 0);
+
     const summaryBento = {
       requestCount: Number(aggRow?.request_count || 0),
-      totalInputTokens: Number(aggRow?.total_in || 0),
-      totalCacheReadTokens: Number(aggRow?.total_cache || 0),
-      totalOutputTokens: Number(aggRow?.total_out || 0),
+      totalInputTokens,
+      totalCacheReadTokens,
+      totalOutputTokens,
+      totalTokens: totalInputTokens + totalCacheReadTokens + totalOutputTokens,
       weightedCacheRate: knownIn + knownCache > 0 ? knownCache / (knownIn + knownCache) : null,
       midZeroHitCount: Number(aggRow?.mid_zero_count || 0),
       cacheKnownRequestCount: Number(aggRow?.cache_known_count || 0),
@@ -1024,7 +1815,50 @@ export function openMonitorStore(options = {}) {
       ...pricing,
     };
 
-    return { total, hasMore: off + rows.length < total, rows, summaryBento };
+    const reqWhereSql = reqWhere.join(' AND ');
+    const modelBreakdownRows = db
+      .prepare(
+        `SELECT
+          COALESCE(NULLIF(TRIM(r.model), ''), 'unknown') AS model,
+          COUNT(*) AS request_count,
+          COALESCE(SUM(CASE WHEN r.input_tokens IS NOT NULL THEN r.input_tokens ELSE 0 END), 0) AS input_tokens,
+          COALESCE(SUM(CASE WHEN r.cache_read_tokens IS NOT NULL THEN r.cache_read_tokens ELSE 0 END), 0) AS cache_read_tokens,
+          COALESCE(SUM(CASE WHEN r.output_tokens IS NOT NULL THEN r.output_tokens ELSE 0 END), 0) AS output_tokens,
+          COALESCE(SUM(CASE WHEN r.pricing_status = 'priced' AND r.estimated_cost_usd IS NOT NULL THEN r.estimated_cost_usd ELSE 0 END), 0) AS priced_subtotal_usd,
+          COALESCE(SUM(CASE WHEN r.pricing_status = 'priced' AND r.estimated_cost_usd IS NOT NULL THEN 1 ELSE 0 END), 0) AS priced_count,
+          COALESCE(SUM(CASE WHEN r.pricing_status = 'free' THEN 1 ELSE 0 END), 0) AS free_count,
+          COALESCE(SUM(CASE WHEN r.pricing_status = 'unconfigured' OR r.pricing_status IS NULL THEN 1 ELSE 0 END), 0) AS unconfigured_count
+        FROM requests r
+        WHERE ${reqWhereSql}
+        GROUP BY COALESCE(NULLIF(TRIM(r.model), ''), 'unknown')
+        ORDER BY priced_subtotal_usd DESC, request_count DESC`
+      )
+      .all(...reqParams);
+
+    const topSessionRows = db
+      .prepare(
+        `SELECT
+          r.conversation_id AS conversation_id,
+          s.title AS title,
+          s.last_model AS last_model,
+          COUNT(*) AS request_count,
+          COALESCE(SUM(CASE WHEN r.input_tokens IS NOT NULL THEN r.input_tokens ELSE 0 END), 0) AS input_tokens,
+          COALESCE(SUM(CASE WHEN r.cache_read_tokens IS NOT NULL THEN r.cache_read_tokens ELSE 0 END), 0) AS cache_read_tokens,
+          COALESCE(SUM(CASE WHEN r.output_tokens IS NOT NULL THEN r.output_tokens ELSE 0 END), 0) AS output_tokens,
+          COALESCE(SUM(CASE WHEN r.pricing_status = 'priced' AND r.estimated_cost_usd IS NOT NULL THEN r.estimated_cost_usd ELSE 0 END), 0) AS priced_subtotal_usd,
+          COALESCE(SUM(CASE WHEN r.pricing_status = 'priced' AND r.estimated_cost_usd IS NOT NULL THEN 1 ELSE 0 END), 0) AS priced_count,
+          COALESCE(SUM(CASE WHEN r.pricing_status = 'free' THEN 1 ELSE 0 END), 0) AS free_count,
+          COALESCE(SUM(CASE WHEN r.pricing_status = 'unconfigured' OR r.pricing_status IS NULL THEN 1 ELSE 0 END), 0) AS unconfigured_count
+        FROM requests r
+        LEFT JOIN sessions s ON s.conversation_id = r.conversation_id
+        WHERE ${reqWhereSql}
+        GROUP BY r.conversation_id
+        ORDER BY priced_subtotal_usd DESC, request_count DESC
+        LIMIT 10`
+      )
+      .all(...reqParams);
+
+    return { total, hasMore: off + rows.length < total, rows, summaryBento, modelBreakdownRows, topSessionRows };
   };
 
   const getRequests = (conversationId, { agentType = null } = {}) => {
@@ -1076,9 +1910,77 @@ export function openMonitorStore(options = {}) {
     };
   };
 
-  const close = () => {
+  const getMeta = (key) => {
+    const row = db.prepare('SELECT value FROM schema_meta WHERE key = ?').get(String(key));
+    return row ? row.value : null;
+  };
+
+  const setMeta = (key, value) => {
+    db.prepare('INSERT OR REPLACE INTO schema_meta(key, value) VALUES (?, ?)').run(String(key), String(value));
+  };
+
+  const getStalePricingSessionIds = (targetHash, limit = 20) =>
+    db
+      .prepare('SELECT conversation_id FROM sessions WHERE pricing_hash IS NULL OR pricing_hash != ? LIMIT ?')
+      .all(String(targetHash || ''), Math.max(1, Math.min(500, Number(limit) || 20)))
+      .map((r) => r.conversation_id);
+
+  /**
+   * Recompute pricing strictly from stored SQLite columns (model, input_tokens, cache_read_tokens, output_tokens).
+   * Guarantees 0 bytes read from original transcript files (§10.3).
+   */
+  const recomputeSessionPricing = (conversationId, { modelPricingFn, pricingHash } = {}) => {
+    if (!conversationId || typeof modelPricingFn !== 'function') return { recomputedRequests: 0 };
+    const reqRows = db
+      .prepare("SELECT call_uid, model, input_tokens, cache_read_tokens, output_tokens FROM requests WHERE conversation_id = ? AND agent_type = 'main'")
+      .all(conversationId);
+    const updateReq = db.prepare('UPDATE requests SET estimated_cost_usd = ?, pricing_status = ? WHERE call_uid = ?');
+    let unconfiguredCount = 0;
+    let freeCount = 0;
+    let pricedCount = 0;
+    let pricedSubtotal = 0;
+    db.exec('BEGIN IMMEDIATE');
     try {
-      db.exec('PRAGMA wal_checkpoint(PASSIVE);');
+      for (const r of reqRows) {
+        const res = modelPricingFn({
+          model: r.model,
+          inputTokens: r.input_tokens,
+          cacheReadTokens: r.cache_read_tokens,
+          outputTokens: r.output_tokens,
+        });
+        const status = res?.status || 'unconfigured';
+        const cost = status === 'priced' && Number.isFinite(Number(res?.costUsd)) ? Number(res.costUsd) : status === 'free' ? 0 : null;
+        updateReq.run(cost, status, r.call_uid);
+        if (status === 'free') freeCount++;
+        else if (status === 'priced' && cost !== null) {
+          pricedCount++;
+          pricedSubtotal += cost;
+        } else {
+          unconfiguredCount++;
+        }
+      }
+      const rolled = rollupPricingState({ unconfiguredCount, freeCount, pricedCount, pricedSubtotal });
+      db.prepare(
+        'UPDATE sessions SET total_cost_usd = ?, pricing_status = ?, priced_subtotal_usd = ?, priced_request_count = ?, pricing_hash = ? WHERE conversation_id = ?'
+      ).run(
+        rolled.totalCostUsd,
+        rolled.pricingStatus,
+        rolled.pricedSubtotalUsd,
+        rolled.pricedRequestCount,
+        String(pricingHash || ''),
+        conversationId
+      );
+      db.exec('COMMIT');
+      return { recomputedRequests: reqRows.length, pricingStatus: rolled.pricingStatus, totalCostUsd: rolled.totalCostUsd };
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  };
+
+  const close = ({ truncate = false } = {}) => {
+    try {
+      db.exec(truncate ? 'PRAGMA wal_checkpoint(TRUNCATE);' : 'PRAGMA wal_checkpoint(PASSIVE);');
     } catch {
       // ignore
     }
@@ -1092,6 +1994,7 @@ export function openMonitorStore(options = {}) {
   return {
     db,
     dbFile: monitorDbFile,
+    storageMode: isV2 ? 'v2' : 'v1',
     recoveredFromCorrupt,
     migratedPrivacy,
     migratedPrivacyV2,
@@ -1099,6 +2002,10 @@ export function openMonitorStore(options = {}) {
     migratedPrivacyV4,
     privacySchemaRev: PRIVACY_SCHEMA_REV,
     backupPath,
+    getMeta,
+    setMeta,
+    getStalePricingSessionIds,
+    recomputeSessionPricing,
     upsertSession,
     updateSessionAnnotation,
     upsertRequests,

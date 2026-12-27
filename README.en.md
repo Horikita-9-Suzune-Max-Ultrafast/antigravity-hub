@@ -2,9 +2,9 @@
 
 [简体中文](./README.md) | **English**
 
-**Modular Native Control Center (MCP App) for Google Antigravity: 3 Zero-Tamper Core Modules (Context Monitor & Vault / Local Code Review / Ecosystem Governance) + Pluggable Module Manager + Optional Client Mods (Localization & Wallpaper, Off by Default)**
+**Modular Native Control Center (MCP App & Unified `hub-daemon` Core) for Google Antigravity: 3 Zero-Tamper Core Modules (Context Monitor & Vault / Local Code Review / Ecosystem Governance) + Pluggable Module Manager + Optional Local Wallpaper (Client Localization Isolated, Off by Default)**
 
-[![Version: v1.7.3](https://img.shields.io/badge/Version-v1.7.3-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v1.7.3)
+[![Version: v2.0.0](https://img.shields.io/badge/Version-v2.0.0-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v2.0.0)
 [![Antigravity 2.39.0 Update Verified](https://img.shields.io/badge/Antigravity%202.39.0-Update%20Verified-10b981.svg)](#battle-tested-official-update-survival-proof)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933.svg)](https://nodejs.org/)
@@ -13,10 +13,10 @@
 > **Core Commitments**: **0 LLM tokens** consumed by live monitoring & UI ｜ **Zero files written** inside your business repositories ｜ **Zero runtime dependencies** (no `node_modules`) ｜ **Battle-tested through live official Antigravity updates with zero data loss & one-click rollback**
 
 > [!WARNING]
-> **Client Localization & Local Wallpaper Risk Notice (Both Disabled by Default)**:
-> - Client localization and the local wallpaper engine share the same `resources/app.asar` runtime injection, which modifies official Antigravity binaries and breaks file integrity and code signatures.
-> - Modifying official client files may trigger anti-tamper checks or account risk-control policies, carrying potential risks of **rate-limiting, forced sign-out, account restrictions, or auto-update integrity failures** (even if you only want wallpapers without translating text, patching `app.asar` carries the same risk).
-> - **Both client localization and wallpapers are disabled by default**, and enabling patching requires reading and explicitly acknowledging the risk warning dialog. Antigravity Hub's own console already supports **Chinese & English natively**, so keeping these off does not affect Context Monitor, Code Review, Governance, or Vault.
+> **Client Mods (Local Wallpaper) Risk Notice & Pure Isolation of Client Localization**:
+> - Because Antigravity now ships official Simplified Chinese UI, client localization is **strictly isolated and disabled in `v2.0.0`** across config, runtime bundles, CLI, MCP tools, and UI (`src/core/i18n/` is preserved inert on disk and never interferes with official UI or native menus). Only read-only `status` inspection and one-click lossless **Restore Original** for historical `app.asar` patches remain active.
+> - Optional **Local Wallpaper** remains disabled and hidden by default; enabling it injects into `resources/app.asar`, breaking file integrity and code signatures with potential risks of **account risk-control, rate-limiting, or auto-update failures**. Explicit confirmation is required before enabling.
+> - Antigravity Hub's own console supports **Chinese & English natively**, so keeping Client Mods off never affects Context Monitor, Code Review, Governance, or Vault.
 > - If you previously patched `app.asar`, **One-Click Restore Original remains available at all times** to revert cleanly to the unmodified official client.
 
 ---
@@ -25,7 +25,7 @@
 
 - [Module Architecture at a Glance (3 Core + 1 Optional Client Mods)](#module-architecture-at-a-glance)
 - [Battle-Tested: Official Update Survival Proof](#battle-tested-official-update-survival-proof)
-- [What's New in v1.7.x & v1.6.x](#whats-new-in-v17x--v16x)
+- [What's New in v2.0.0 & Previous Releases](#whats-new-in-v200--previous-releases)
 - [Quick Start (3-Step Prebuilt Bundle)](#quick-start)
 - [Key Features](#key-features)
 - [Architecture & Design Principles](#architecture--design-principles)
@@ -38,14 +38,14 @@
 
 ## Module Architecture at a Glance
 
-**Antigravity Hub v1.7.3** is powered by a unified `Module Registry`—showing zero-tamper core modules by default (`56px` left icon rail on wide viewports, compact top switcher on narrow panes), with live module toggling in **Settings → Module Manager** (no restart, zero data deletion) and **instant zh-CN / English switching**.
+**Antigravity Hub v2.0.0** is powered by a unified `hub-daemon` monitoring core and `Module Registry`—showing zero-tamper core modules by default (`56px` left icon rail on wide viewports, compact top switcher on narrow panes), with live module toggling in **Settings → Module Manager** (no restart, zero data deletion) and **instant zh-CN / English switching**.
 
 | Module | Tier & Default | Pain Point Solved | Core Capabilities |
 | :--- | :--- | :--- | :--- |
 | **1. Context Monitor & Vault**<br>`monitor` | Core (always on) | Slow turns, prefix-cache drops, opaque context bloat, missing cumulative usage overview | 6-category context breakdown (Mounted Assets default-collapsed with quick Governance jump), **Cross-Session Cumulative Usage Stats**, click-through Asset Inspector, one-click Alert jump, main/sub-agent Decode TPS & TTFT, Win32 120fps Orb & Mini Bar, 3-source Handoff Capsule |
 | **2. Local Code Review**<br>`review` | Optional (ON) | Missing hardcoded secrets/conflicts/empty catches, tedious manual lint/test, AI review polluting chat | Zero-dep Git diff parser, **8 millisecond L1 static security rules**, whitelisted native project gates, **L2 isolated subagent review & one-click fix prompt**, persistent ignores & 20-report history |
 | **3. Ecosystem & Harness Governance**<br>`governance` | Optional (ON) | Too many plugins/MCPs bloating sessions; manual toggling risks disabling essentials | **3 streamlined tabs** (`Overview / Assets[Plugins & MCP + P1–P4 Stack] / Profiles & Snapshots`), 4-pillar continuous scoring, offline 3-in-1 linter, multi-signal profiles, immutable snapshots & CLI rollback |
-| **4. Client Mods**<br>`clientMods` | High-risk optional (OFF & hidden) | Using client localization or local wallpapers without cluttering the zero-tamper default workspace | **Unifies Localization & Local Wallpaper over one shared `app.asar` runtime**, decoupled into 3 sub-tabs (`Runtime / Localization / Wallpaper`) with independent sub-toggles (wallpaper-only mode supported); unified risk acknowledgment & always-available one-click Restore Original escape hatch |
+| **4. Client Mods**<br>`clientMods` | High-risk optional (OFF & hidden) | Using optional local wallpapers or restoring historical `app.asar` patches cleanly | Focused **2 sub-tabs** (`Runtime & Restore / Wallpaper`); client localization is strictly isolated/disabled in `v2.0.0`; unified risk acknowledgment for wallpapers & always-available one-click Restore Original escape hatch |
 
 ---
 
@@ -68,7 +68,12 @@ We intentionally ran live, in-place official upgrades through **Antigravity `2.3
 
 ---
 
-## What's New in v1.7.x & v1.6.x
+## What's New in v2.0.0 & Previous Releases
+
+- **v2.0.0 Unified `hub-daemon` Core, Workbench Polish & Pure Isolation of Client Localization**:
+  - **Unified `hub-daemon` Core & Standalone Desktop Supervisor (R2 Architecture)**: Both the MCP App side pane and the Win32 native floating window share one single-writer `hub-daemon` (fail-closed token ACL, per-field CAS prefs sync, SQLite v2 cache, and zero-byte pricing recompute), eliminating multi-view races and redundant scans; supports standalone desktop monitoring via `antigravity-hub` / `npm run monitor`.
+  - **Workbench Layout Fixes & Softened Visual System**: Resolved all 4 real-device layout/interaction issues—deterministic `@container` 2-row CSS Grid fallback for narrow Calls tables, de-nested Cost Breakdown modal with left-aligned session rows and fixed `PREFS_FIELD_SCOPE` CAS alias syncing for conversation jumps, zero-offset Estimated Cost KPI button alignment, and clear Model-Switch Simulator separation; unified concentric radii & hairline borders with zero `backdrop-filter` / zero idle rAF, plus targeted partial re-render with scroll-anchor preservation on Call-row expand/collapse.
+  - **Pure Isolation of Client Localization**: Since Antigravity now offers official Simplified Chinese UI, client localization is locked off across config, compiled runtime bundles, CLI (`ctx i18n`), MCP tools, and UI (preserving `src/core/i18n/` inert on disk while keeping read-only `status` and lossless one-click `restore` for legacy patches); stripped `i18n-module.mjs` from the frontend bundle (`~614 KiB` single-file console).
 
 - **v1.7.3 Antigravity `2.38.0` Breaking-Change Fixes & Prompt Presets Module**:
   - **Fixed `PostInvocation` Hook Panic on Antigravity `2.38.0`**: Migrated inline telemetry banners from `metadata.user_markdown` (which triggered `type mismatch: cannot convert string to message` in `hookcaller.go`) to the native proto field `renderInfo.markdown`, verified with zero panics in live `language_server.log`.
@@ -135,16 +140,16 @@ We intentionally ran live, in-place official upgrades through **Antigravity `2.3
 
 ### Option A: Prebuilt Release Bundle (Recommended, 3 Steps, Zero `npm install`)
 
-1. Download `context-cache-v1.7.3-plugin.zip` (readable `.mjs` source + pre-bundled single-file UI, zero `node_modules`) from [Releases](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest).
+1. Download `context-cache-v2.0.0-plugin.zip` (readable `.mjs` source + pre-bundled single-file UI, zero `node_modules`) from [Releases](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest).
 2. Extract into `~/.gemini/config/plugins/` so `plugin.json` lives at `~/.gemini/config/plugins/context-cache/plugin.json`:
    - **Windows PowerShell**:
      ```powershell
-     Expand-Archive -Path .\context-cache-v1.7.3-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
+     Expand-Archive -Path .\context-cache-v2.0.0-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
      ```
    - **macOS / Linux**:
      ```bash
      mkdir -p ~/.gemini/config/plugins
-     unzip -o context-cache-v1.7.3-plugin.zip -d ~/.gemini/config/plugins
+     unzip -o context-cache-v2.0.0-plugin.zip -d ~/.gemini/config/plugins
      ```
 3. Antigravity discovers and loads the plugin automatically (no restart required):
    - **Left Sidebar**: Open **`Antigravity Hub`** for the full-page console;
@@ -218,12 +223,9 @@ npm run pack:release
 - **Local Library & Read-Only Folders**: Supports external local wallpaper library (15 MiB circuit breaker + Blob cleanup) and 100% read-only folder scanning, with source filtering, custom library subset rotation, 1-minute custom intervals, and dual-buffer crossfade.
 - **Real-Time Tuning & Theme Bindings**: Drag sliders for live opacity, blur, saturation, global scrim, panel `scrimOpacity`, and glassmorphism, with independent light/dark theme bindings.
 
-### 8. Antigravity Chinese Localization
-- **Zero-Dep Pure Node.js Streaming ASAR Patcher**: Patches `resources/app.asar` in-place while maintaining Electron 4 MiB block SHA-256 `integrity` hashes and preserving `unpacked`/`executable`/`link` metadata.
-- **5-State Detection & Clean Backup Guard**: Auto-detects install path, version, and state; never backs up a patched `app.asar` as a clean original.
-- **Detached Breakaway Apply/Restore Worker**: On Windows, spawns via WMI `Win32_Process.Create` outside Antigravity's process tree and Job Object to safely close Antigravity, patch/restore `app.asar`, and relaunch.
-- **739+ Curated Entries & 3-Layer Hot-Reload**: Merges `custom > community MIT > builtin` into `%USERPROFILE%\.context-cache\i18n\runtime-bundle.json` so dictionary, brand, and immunity edits apply without repacking `app.asar`.
-- **Physical Immunity Zones & Update Alerts**: Protects code editors, inputs, terminals, file paths, and custom CSS selectors; alerts automatically when an official Antigravity update overwrites `app.asar`.
+### 8. Legacy Patch Status & One-Click Restore (Client Localization Isolated in v2.0.0)
+- **Strictly Isolated**: Since Antigravity now ships official Simplified Chinese UI, client localization patching and runtime translation are locked off across config, compiled bundles, CLI, and MCP tools so they never interfere with official UI or native menus.
+- **Lossless Legacy Restore**: The underlying streaming ASAR status detector and clean-backup verifier remain intact so users who patched `app.asar` in earlier versions can still check status or run one-click lossless restore in **Client Mods → Runtime & Restore** or via CLI (`ctx i18n status` / `ctx i18n restore`).
 
 ---
 
@@ -282,10 +284,8 @@ node --no-warnings bin/ctx.mjs wallpaper status
 node --no-warnings bin/ctx.mjs wallpaper next
 node --no-warnings bin/ctx.mjs wallpaper off
 
-# Antigravity localization status, live bundle refresh, apply, and restore
+# Legacy localization patch status & one-click restore (localization is isolated in v2.0.0)
 node --no-warnings bin/ctx.mjs i18n status
-node --no-warnings bin/ctx.mjs i18n refresh
-node --no-warnings bin/ctx.mjs i18n apply
 node --no-warnings bin/ctx.mjs i18n restore
 ```
 
@@ -295,7 +295,7 @@ node --no-warnings bin/ctx.mjs i18n restore
 
 ### Smooth Upgrade
 - **In-App One-Click Update (v1.5.4+ Recommended)**: Open **Settings → Maintenance & Actions**, click **Check Updates**, then click **Update Now (SHA-256)** to verify checksums, atomically swap the plugin directory (auto-rollback on lock/error), and safely restart Antigravity.
-- **Prebuilt Bundle Manual Extract**: Download the latest `context-cache-v1.7.3-plugin.zip` and extract over `~/.gemini/config/plugins`. All vault memories, wallpapers, custom dictionaries, governance preferences, and snapshots live in `%USERPROFILE%\.context-cache` with **zero data loss**.
+- **Prebuilt Bundle Manual Extract**: Download the latest `context-cache-v2.0.0-plugin.zip` and extract over `~/.gemini/config/plugins`. All vault memories, wallpapers, governance preferences, and snapshots live in `%USERPROFILE%\.context-cache` with **zero data loss**.
 - **Source Users**: Run `git pull && npm run deploy`.
 
 ### Clean Uninstall & Lossless Rollback

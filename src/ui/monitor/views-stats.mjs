@@ -1,7 +1,7 @@
 /*
  * Tab 3: Stats, Comparison, True Parent-Child Branched Relay Tree, & Paginated History.
  */
-import { esc, fmtK, fmtRatioPct, getCostDisplay } from './format.mjs';
+import { esc, fmtInt, fmtK, fmtRatioPct, getCostDisplay, getTokenNumberFormat } from './format.mjs';
 import { buildRelayTopology, renderRelayDeltaBoxHtml, renderRelayTreeHtml } from './relay.mjs';
 
 export function renderStatsView({
@@ -18,6 +18,13 @@ export function renderStatsView({
   document.querySelectorAll('#statsRangeNav [data-range]').forEach((b) => {
     b.dataset.active = String(b.dataset.range === state.statsRange);
   });
+  const numFmt = state.prefs?.tokenNumberFormat || getTokenNumberFormat();
+  const numFmtLabel = numFmt === 'zh' ? t('stats.numFmtZh') : t('stats.numFmtEn');
+  const numFmtBtn = $('statsNumFmtBtn');
+  if (numFmtBtn) {
+    numFmtBtn.textContent = numFmtLabel;
+    numFmtBtn.title = t('stats.numFmtTitle');
+  }
   const curBtn = $('statsCurrencyBtn');
   if (curBtn) curBtn.textContent = state.statsCurrency === 'CNY' ? '¥ CNY' : '$ USD';
 
@@ -37,6 +44,7 @@ export function renderStatsView({
   const bento = history?.summaryBento || null;
   const bentoGrid = $('statsBentoGrid');
   if (bentoGrid) {
+    const totalSessions = Number(history?.total ?? 0);
     const reqs = bento?.requestCount ?? 0;
     const totalIn = bento?.totalInputTokens ?? 0;
     const totalCache = bento?.totalCacheReadTokens ?? 0;
@@ -49,6 +57,7 @@ export function renderStatsView({
       {
         useCurrency: true,
         currency: state.statsCurrency,
+        cnyPerUsd: state.prefs?.cnyPerUsd,
         pricedSubtotalUsd: bento?.pricedSubtotalUsd,
         pricedRequestCount: bento?.pricedRequestCount,
         requestCount: reqs,
@@ -56,12 +65,34 @@ export function renderStatsView({
       state.lang,
       t
     );
+    const outTokens = bento?.totalOutputTokens ?? 0;
+    const totalTokens = Number.isFinite(Number(bento?.totalTokens))
+      ? Number(bento.totalTokens)
+      : totalIn + totalCache + outTokens;
+    const pctIn = totalTokens > 0 ? (totalIn / totalTokens) * 100 : 0;
+    const pctCache = totalTokens > 0 ? (totalCache / totalTokens) * 100 : 0;
+    const pctOut = totalTokens > 0 ? Math.max(0, 100 - pctIn - pctCache) : 0;
+    const tokParts = [
+      ['input', totalIn, pctIn, t('stats.tokInShort'), t('costModal.inputType')],
+      ['cache', totalCache, pctCache, t('stats.tokCacheShort'), t('costModal.cacheType')],
+      ['output', outTokens, pctOut, t('stats.tokOutShort'), t('costModal.outputType')],
+    ];
+    const totalTokTitle = `${fmtInt(totalTokens)} tokens (${tokParts.map(([, v, , , f]) => `${f} ${fmtInt(v)}`).join(' | ')})`;
+    const tokSegsHtml = tokParts
+      .map(([p, v, pct]) => `<div class="stats-token-seg" data-part="${p}" data-nonzero="${v > 0}" style="flex:${pct.toFixed(3)} 1 0%;"></div>`)
+      .join('');
+    const tokItemsHtml = tokParts
+      .map(
+        ([p, v, pct, s, f]) =>
+          `<span class="stats-token-item" title="${esc(`${f}: ${fmtInt(v)} (${pct.toFixed(1)}%)`)}"><span class="stats-token-dot" data-part="${p}"></span><span>${esc(s)}</span><strong class="text-fg">${esc(fmtK(v))}</strong></span>`
+      )
+      .join('');
     const hitPctScale = wRate != null ? Math.max(0, Math.min(1, Number(wRate))) : 0;
     bentoGrid.innerHTML = `
       <div class="agy-group stats-card">
         <span class="stats-lbl">${esc(en ? 'Filtered Requests' : '筛选内请求总量')}</span>
-        <span class="stats-kpi-val mono-num">${esc(reqs.toLocaleString())}</span>
-        <span class="text-xs text-muted mono-num">${esc(fmtK(totalIn))} in | ${esc(fmtK(totalCache))} cache</span>
+        <span class="stats-kpi-val mono-num" title="${esc(fmtInt(reqs))}">${esc(reqs.toLocaleString())}</span>
+        <span class="text-xs text-muted mono-num">${esc(t('stats.reqSessionsSub', { n: totalSessions.toLocaleString() }))}</span>
       </div>
       <div class="agy-group stats-card">
         <span class="stats-lbl">${esc(en ? 'Weighted Cache Rate' : '加权缓存命中率')}</span>
@@ -70,15 +101,22 @@ export function renderStatsView({
         <span class="text-xs text-muted mono-num">${esc(t('ctx.midZeroSub', { n: midZero }))}${unkCnt > 0 ? ` | ${unkCnt} ${en ? 'unknown' : '未知'}` : ''}</span>
       </div>
       <div class="agy-group stats-card">
-        <span class="stats-lbl">${esc(en ? 'Output Tokens' : '累计输出 Token')}</span>
-        <span class="stats-kpi-val mono-num">${esc(fmtK(bento?.totalOutputTokens ?? 0))}</span>
-        <span class="text-xs text-muted">${esc(en ? 'Across all matching requests' : '覆盖筛选后全部请求（翻页不变）')}</span>
+        <div class="flex items-center justify-between gap-1.5">
+          <span class="stats-lbl">${esc(t('stats.totalTokensLabel'))}</span>
+          <button type="button" class="num-fmt-chip mono-num" data-action="toggle-num-fmt" title="${esc(t('stats.numFmtTitle'))}">${esc(numFmtLabel)}</button>
+        </div>
+        <span class="stats-kpi-val mono-num" title="${esc(totalTokTitle)}">${esc(fmtK(totalTokens))}</span>
+        <div class="stats-token-bar" aria-label="${esc(t('stats.totalTokensLabel'))}">${tokSegsHtml}</div>
+        <div class="stats-token-breakdown mono-num">${tokItemsHtml}</div>
       </div>
-      <div class="agy-group stats-card">
-        <span class="stats-lbl">${esc(en ? 'Estimated Cost' : '参考费用合计')}</span>
+      <button type="button" class="agy-group stats-card stats-card-interactive" data-action="open-cost-breakdown">
+        <span class="flex items-center justify-between gap-1.5 w-full">
+          <span class="stats-lbl">${esc(en ? 'Estimated Cost' : '参考费用合计')}</span>
+          <span class="stats-detail-link">${esc(t('stats.costDetailLink'))}</span>
+        </span>
         <span class="stats-kpi-val ${costDisp.muted ? 'text-muted' : 'mono-num text-fg'}" style="font-size:20px;">${esc(costDisp.main)}</span>
         <span class="text-xs text-muted">${esc(costDisp.sub)}</span>
-      </div>`;
+      </button>`;
   }
 
   // Pick comparison target from history or current chain

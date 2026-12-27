@@ -13,7 +13,7 @@ import {
   ensureCompiledWinHostExe,
 } from '../src/core/popout-server.mjs';
 import { maybeAutoLaunchPopoutOnStartup } from '../src/mcp/server.mjs';
-import { handleConfigManage } from '../src/mcp/handlers/config.mjs';
+import { handleConfigManage, releaseLegacyWindowLock } from '../src/mcp/handlers/config.mjs';
 import { createNativeChromeModule } from '../src/ui/modules/native-chrome.mjs';
 
 function makeTempDir(prefix) {
@@ -172,7 +172,8 @@ test('v1.7.1 startup auto-launch and manual open_popout forward windowMode, mini
     assert.deepEqual(launchedCalls[1].orbPosition, { x: 364, y: 38 });
     assert.equal(launchedCalls[1].theme, 'dark');
   } finally {
-    fs.rmSync(dataDir, { recursive: true, force: true });
+    releaseLegacyWindowLock(fakePopout);
+    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 });
   }
 });
 

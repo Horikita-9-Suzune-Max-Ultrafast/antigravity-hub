@@ -51,11 +51,12 @@ test('MODULE_REGISTRY defines 4 zero-tamper core modules + 1 optional clientMods
   assert.equal(MODULE_REGISTRY.find((m) => m.id === 'prompts')?.defaultEnabled, true);
   assert.equal(MODULE_REGISTRY.find((m) => m.id === 'clientMods')?.defaultEnabled, false);
 
+  // I18N_ISOLATED: legacy 'i18n' no longer opens a localization page; falls back to monitor
   assert.deepEqual(resolveModuleTarget('i18n', 'dict'), {
-    module: 'clientMods',
-    subTab: 'i18n',
-    nestedTab: 'dict',
-    fromLegacyAlias: 'i18n',
+    module: 'monitor',
+    subTab: 'dict',
+    nestedTab: null,
+    fromLegacyAlias: null,
   });
   assert.deepEqual(resolveModuleTarget('appearance', 'tuning'), {
     module: 'clientMods',
@@ -63,6 +64,7 @@ test('MODULE_REGISTRY defines 4 zero-tamper core modules + 1 optional clientMods
     nestedTab: 'tuning',
     fromLegacyAlias: 'appearance',
   });
+  assert.deepEqual(MODULE_REGISTRY.find((m) => m.id === 'clientMods')?.subTabs, ['runtime', 'appearance']);
   assert.equal(resolveModuleTarget('unknown-mod').module, 'monitor');
 
   assert.deepEqual(getEnabledModules(DEFAULT_CONFIG), ['monitor', 'review', 'governance', 'prompts']);
@@ -82,7 +84,7 @@ test('config v2 -> v3 migration preserves legacy i18n/appearance opt-in and stri
     clientMods: false,
   });
 
-  // Legacy v2 with i18n enabled migrates clientMods -> true
+  // I18N_ISOLATED: legacy v2 with i18n enabled does NOT auto-enable clientMods or localization
   const ack = '2026-11-20T00:00:00.000Z';
   const migratedI18n = sanitizeConfig({
     version: 2,
@@ -92,9 +94,10 @@ test('config v2 -> v3 migration preserves legacy i18n/appearance opt-in and stri
     quotaCalibrations: { legacy: {} },
   });
   assert.equal(migratedI18n.version, 3);
-  assert.equal(migratedI18n.modules.clientMods, true);
+  assert.equal(migratedI18n.i18n.enabled, false);
+  assert.equal(migratedI18n.modules.clientMods, false);
   assert.equal(migratedI18n.clientMods.riskAcknowledgedAt, ack);
-  assert.equal(migratedI18n.console.defaultModule, 'clientMods');
+  assert.equal(migratedI18n.console.defaultModule, 'monitor');
   assert.equal('quotaGroups' in migratedI18n, false);
   assert.equal('quotaCalibrations' in migratedI18n, false);
 
@@ -131,27 +134,28 @@ test('shared app.asar runtime decouples translationEnabled from wallpaper-only p
     const { installDir, dataDir } = createFakeClientInstall(root);
     const opts = { dataDir, installDir };
 
-    // 1. Default (clientMods: false) rejects apply_patch
+    // 1. Default (clientMods: false) rejects wallpaper runtime apply_patch
     await assert.rejects(
-      () => triggerApplyPatch({ skipProcessControl: true, relaunch: false }, opts),
+      () => triggerApplyPatch({ runtimeOnly: true, skipProcessControl: true, relaunch: false }, opts),
       /默认已关闭.*风控/
     );
 
-    // 2. Enable clientMods ONLY (keep i18n.enabled = false for wallpaper-only usage)
+    // 2. Enable clientMods ONLY (keep i18n hard-isolated OFF for wallpaper-only usage)
     saveConfig(
       {
         modules: { clientMods: true },
         clientMods: { riskAcknowledgedAt: new Date().toISOString() },
-        i18n: { enabled: false },
+        i18n: { enabled: true },
       },
       opts
     );
 
     const compiledOff = compileRuntimeBundle(opts);
     assert.equal(compiledOff.bundle.config.translationEnabled, false);
+    assert.equal(compiledOff.bundle.config.menuLocalizationEnabled, false);
 
-    // Patch succeeds even when translation sub-toggle is OFF
-    const applyRes = await triggerApplyPatch({ skipProcessControl: true, relaunch: false }, opts);
+    // Wallpaper-only runtime patch succeeds while keeping translation hard-disabled
+    const applyRes = await triggerApplyPatch({ runtimeOnly: true, skipProcessControl: true, relaunch: false }, opts);
     assert.equal(applyRes.ok, true);
 
     // Verify renderer runtime respects translationEnabled: false in sandbox
@@ -209,11 +213,16 @@ test('MCP dispatcher removes legacy quota tools, routes legacy module aliases, a
     assert.ok(cfgRes.structuredContent.patchSummary);
     assert.equal(typeof cfgRes.structuredContent.patchSummary.patched, 'boolean');
 
-    // 2. Requesting legacy 'i18n' while clientMods is disabled reports disabledRequestedModule
-    const openDisabled = await dispatcher.callTool('ctx_open_monitor', { module: 'i18n' });
+    // 2. Requesting isolated 'i18n' never opens a localization tab; falls back cleanly to monitor
+    const openIsolated = await dispatcher.callTool('ctx_open_monitor', { module: 'i18n' });
+    assert.equal(openIsolated.structuredContent.initialModule, 'monitor');
+    assert.equal(openIsolated.structuredContent.fromLegacyAlias, null);
+
+    // Requesting 'appearance' while clientMods is disabled reports disabledRequestedModule
+    const openDisabled = await dispatcher.callTool('ctx_open_monitor', { module: 'appearance' });
     assert.equal(openDisabled.structuredContent.initialModule, 'monitor');
     assert.equal(openDisabled.structuredContent.disabledRequestedModule, 'clientMods');
-    assert.equal(openDisabled.structuredContent.fromLegacyAlias, 'i18n');
+    assert.equal(openDisabled.structuredContent.fromLegacyAlias, 'appearance');
 
     // 3. Enable clientMods -> requesting 'appearance' routes to clientMods/appearance
     await dispatcher.callTool('app_config_manage', {
@@ -249,10 +258,15 @@ test('HTML partial resolver guards traversal and built dashboard meets v1.7.0 mo
   assert.ok(html.includes('id="module-clientMods"'), 'Unified clientMods module must be present');
   assert.ok(html.includes('id="settingsModulesSection"'), 'Settings Module Manager section must be present');
   assert.ok(html.includes('id="gov-panel-assets"'), 'Merged Governance Assets tab panel must be present');
-  assert.ok(html.includes('id="inventoryCollapseBtn"'), 'Collapsible Mounted Assets trigger must be present');
+  assert.ok(html.includes('id="hubMonitorRoot"'), 'R2 shared monitor root #hubMonitorRoot must be mounted');
+  assert.equal(html.includes('id="globalLauncherView"'), false, 'Legacy globalLauncherView sidebar hijack must be removed');
   assert.equal(html.includes('data-tab="quota"'), false, 'Legacy hidden quota tab must be removed');
   assert.equal(html.includes('id="module-appearance"'), false, 'Legacy top-level appearance module must be merged');
   assert.equal(html.includes('id="module-i18n"'), false, 'Legacy top-level i18n module must be merged');
+  assert.equal(html.includes('id="cm-panel-i18n"'), false, 'Isolated localization panel must not be bundled in dashboard.html');
+  assert.equal(html.includes('id="cmI18nFeatureSwitch"'), false, 'Isolated localization switch must not be bundled in dashboard.html');
+  assert.equal(html.includes('id="i18nEntryModal"'), false, 'Isolated dictionary entry modal must not be bundled in dashboard.html');
+  assert.equal(html.includes('id="i18nImportModal"'), false, 'Isolated dictionary import modal must not be bundled in dashboard.html');
   assert.equal(
     /<use\b[^>]*\bhref=[^"'\s>]*\//i.test(html),
     false,

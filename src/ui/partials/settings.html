@@ -1,14 +1,14 @@
       <!-- ==================== 全局设置视图 ==================== -->
       <div id="module-settings" class="console-module hidden">
-        <main class="agy-main space-y-5">
+        <main class="agy-main space-y-4">
       <!-- ==================== 5. 插件设置 ==================== -->
-      <section id="panel-settings" class="space-y-5 panel-enter">
+      <section id="panel-settings" class="space-y-4 panel-enter">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-2.5">
             <button id="exitSettingsBtn" type="button" class="agy-btn agy-btn-secondary" style="height: 30px; padding: 0 10px;" data-i18n="settings.back">← 返回</button>
             <span class="text-base font-semibold" data-i18n="settings.title">插件设置</span>
           </div>
-          <span id="settingsVersionLabel" class="agy-pill mono-num text-xs">Antigravity Hub v1.7.3</span>
+          <span id="settingsVersionLabel" class="agy-pill mono-num text-xs">Antigravity Hub v2.0.0</span>
         </div>
 
         <!-- 1. 模块管理（可插拔启停，免重启生效） -->
@@ -18,7 +18,7 @@
             <span class="text-xs text-muted" data-i18n="settings.modules.hint">按需显隐模块，关闭不删数据</span>
           </div>
           <div class="agy-group divide-y overflow-hidden">
-            <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+            <div class="px-5 py-2.5 flex items-center justify-between gap-4">
               <div class="min-w-0">
                 <div class="text-sm font-medium flex items-center gap-2 flex-wrap">
                   <span data-i18n="nav.monitorTitle">上下文监控与记忆库</span>
@@ -29,7 +29,7 @@
               <span class="agy-pill text-success text-xs shrink-0" style="border-color: var(--success);" data-i18n="settings.modules.alwaysOn">已启用</span>
             </div>
 
-            <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+            <div class="px-5 py-2.5 flex items-center justify-between gap-4">
               <div class="min-w-0">
                 <div class="text-sm font-medium flex items-center gap-2 flex-wrap">
                   <span data-i18n="nav.reviewTitle">本地代码审查</span>
@@ -41,7 +41,7 @@
               </button>
             </div>
 
-            <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+            <div class="px-5 py-2.5 flex items-center justify-between gap-4">
               <div class="min-w-0">
                 <div class="text-sm font-medium flex items-center gap-2 flex-wrap">
                   <span data-i18n="nav.governanceTitle">生态治理与场景预设</span>
@@ -53,7 +53,7 @@
               </button>
             </div>
 
-            <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+            <div class="px-5 py-2.5 flex items-center justify-between gap-4">
               <div class="min-w-0">
                 <div class="text-sm font-medium flex items-center gap-2 flex-wrap">
                   <span data-i18n="nav.promptsTitle">提示词预设</span>
@@ -65,14 +65,14 @@
               </button>
             </div>
 
-            <div class="px-5 py-3.5 space-y-2.5">
+            <div class="px-5 py-2.5 space-y-2.5">
               <div class="flex items-center justify-between gap-4">
                 <div class="min-w-0">
                   <div class="text-sm font-medium flex items-center gap-2 flex-wrap">
-                    <span data-i18n="settings.modules.clientModsTitle">客户端增强（界面汉化 / 本地壁纸）</span>
+                    <span data-i18n="settings.modules.clientModsTitle">客户端增强（本地壁纸）</span>
                     <span id="settingsClientModsBadge" class="agy-pill mono-num text-xs" data-i18n="settings.i18nRisk.closed">默认关闭</span>
                   </div>
-                  <div class="text-xs text-muted mt-0.5" data-i18n="settings.modules.clientModsDesc">共用 resources/app.asar 注入运行时，可能触发官方完整性校验与账号风控；开启前需确认风险</div>
+                  <div class="text-xs text-muted mt-0.5" data-i18n="settings.modules.clientModsDesc">可选本地壁纸引擎（需注入 app.asar 运行时，可能触发官方校验与风控；汉化功能已隔离停用）</div>
                 </div>
                 <button id="settingsModClientModsSwitch" type="button" class="agy-switch shrink-0" data-module-toggle="clientMods" data-on="false">
                   <span class="agy-switch-thumb"></span>
@@ -90,7 +90,7 @@
         <div class="space-y-2">
           <div class="text-sm font-semibold px-1" data-i18n="settings.section.general">通用与语言</div>
           <div class="agy-group divide-y overflow-hidden">
-            <div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div class="px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
               <div class="min-w-0">
                 <div class="text-sm font-medium" data-i18n="settings.lang.title">界面语言</div>
                 <div class="text-xs text-muted mt-0.5" data-i18n="settings.lang.desc">切换插件控制台显示语言，即时生效</div>
@@ -101,7 +101,7 @@
               </div>
             </div>
 
-            <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+            <div class="px-5 py-2.5 flex items-center justify-between gap-4">
               <div class="min-w-0">
                 <div class="text-sm font-medium" data-i18n="settings.auxAuto.title">右侧边栏自动呼出</div>
                 <div class="text-xs text-muted mt-0.5" data-i18n="settings.auxAuto.desc">触发诊断或交接时自动打开右侧面板</div>
@@ -117,7 +117,7 @@
         <div class="space-y-2">
           <div class="text-sm font-semibold px-1" data-i18n="settings.section.monitor">监控与预警</div>
           <div class="agy-group divide-y overflow-hidden">
-            <div class="px-5 py-3.5 flex items-center justify-between gap-4">
+            <div class="px-5 py-2.5 flex items-center justify-between gap-4">
               <div class="min-w-0">
                 <div class="text-sm font-medium" data-i18n="settings.poll.title">定时检测周期</div>
                 <div class="text-xs text-muted mt-0.5" data-i18n="settings.poll.desc">自动增量拉取频率（0 模型 Token 消耗）</div>
@@ -125,7 +125,7 @@
               <div class="agy-select-wrap" id="settingsPollHost"></div>
             </div>
 
-            <div class="px-5 py-3.5 space-y-3">
+            <div class="px-5 py-2.5 space-y-3">
               <div class="flex items-center justify-between gap-4">
                 <div class="min-w-0">
                   <div class="text-sm font-medium" data-i18n="settings.banner.title">聊天流单行状态条</div>
@@ -292,6 +292,35 @@
                 </div>
                 <button id="launchPopoutBtn" type="button" class="agy-btn agy-btn-primary" data-i18n="settings.popout.launch">弹出悬浮窗</button>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3.5 R2 生命周期 Hooks 与统一核心控制（默认零 Hook 自动注入） -->
+        <div class="space-y-2" id="settingsR2HooksSection">
+          <div class="flex items-center justify-between px-1">
+            <span class="text-sm font-semibold">生命周期 Hooks 与统一核心</span>
+            <span id="settingsHooksModeBadge" class="agy-pill mono-num text-xs">off</span>
+          </div>
+          <div class="agy-group divide-y overflow-hidden text-xs">
+            <div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div class="min-w-0">
+                <div class="text-sm font-medium">插件 Hooks 模式</div>
+                <div class="text-xs text-muted mt-0.5">仅读写本插件 hooks.json（变更需重载插件生效）；检测到自定义文件时自动备份并提示确认</div>
+              </div>
+              <div id="settingsHooksModeSeg" class="lang-seg" role="radiogroup" aria-label="Hooks 模式">
+                <button type="button" class="lang-seg-btn" data-hooks-mode="off" data-active="true">关闭 (off)</button>
+                <button type="button" class="lang-seg-btn" data-hooks-mode="session_start_only" data-active="false">仅启动简报</button>
+                <button type="button" class="lang-seg-btn" data-hooks-mode="legacy_full" data-active="false">完整 4 事件</button>
+              </div>
+            </div>
+            <div id="settingsHooksNotice" class="hidden px-5 py-2.5 text-muted"></div>
+            <div class="px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div class="min-w-0">
+                <div class="text-sm font-medium">统一监控核心（hub-daemon）</div>
+                <div class="text-xs text-muted mt-0.5">手动停止将写入 shutdown-intent.json，不会由后台轮询自动重启</div>
+              </div>
+              <button id="settingsShutdownDaemonBtn" type="button" class="agy-btn agy-btn-danger agy-btn-sm shrink-0">停止监控核心</button>
             </div>
           </div>
         </div>

@@ -64,6 +64,33 @@ test('Deploy handles Windows path with spaces, produces zero node_modules, valid
     assert.equal(hookExec.status, 0);
     assert.deepEqual(JSON.parse(hookExec.stdout.trim()), {});
 
+    // Check the transactional installer layout, not just the legacy deploy script.
+    const manifestPath = path.join(pluginDir, 'deploy-manifest.json');
+    const originalManifest = fs.readFileSync(manifestPath);
+    const installedAt = '2026-12-24T14:19:22.160Z';
+    fs.writeFileSync(manifestPath, JSON.stringify({ installedAt, version: '2.0.0' }));
+    const inspect = async () => (await runDoctorCli({ dataDir, pluginDir })).report;
+    assert.equal((await inspect()).deployment.deployedAt, installedAt);
+    fs.writeFileSync(manifestPath, originalManifest);
+    for (const entry of ['monitor', 'steps', 'prompts', 'dashboard']) {
+      const rel = 'dist/' + entry + '.html';
+      const file = path.join(pluginDir, rel);
+      const original = fs.readFileSync(file);
+      fs.writeFileSync(file, '');
+      assert.equal((await inspect()).healthy, false, rel);
+      fs.unlinkSync(file);
+      assert.ok((await inspect()).deployment.missingFiles.includes(rel));
+      fs.writeFileSync(file, original);
+    }
+    const configPath = path.join(pluginDir, 'mcp_config.json');
+    const originalConfig = fs.readFileSync(configPath);
+    for (const args of [[], ['--no-warnings', path.resolve('src/mcp/server.mjs')]]) {
+      fs.writeFileSync(configPath, JSON.stringify({ mcpServers: { hub: { command: 'node', args } } }));
+      assert.equal((await inspect()).healthy, false, 'must launch this installation');
+    }
+    fs.writeFileSync(configPath, originalConfig);
+    assert.equal((await inspect()).healthy, true);
+
     // 4. Simulate corruption: save memory, delete SQLite DB, trip circuit breaker, delete a deployed file
     saveMemory(
       { projectDir: root, kind: 'decision', title: 'Spaced path safe', summary: 'Relative hooks work everywhere.' },

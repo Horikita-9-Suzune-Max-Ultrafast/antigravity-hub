@@ -20,10 +20,52 @@ export function icon(name, size = 14, cls = '') {
   return `<svg width="${size}" height="${size}" class="agy-ico ${cls}" aria-hidden="true"><use href="#${sym}"/></svg>`;
 }
 
-export function fmtK(n) {
+let _tokenNumberFormat = 'en';
+let _cnyPerUsd = 7.2;
+
+export function setTokenNumberFormat(mode) {
+  _tokenNumberFormat = mode === 'zh' ? 'zh' : 'en';
+  return _tokenNumberFormat;
+}
+
+export function getTokenNumberFormat() {
+  return _tokenNumberFormat;
+}
+
+export function setCnyPerUsd(rate) {
+  const n = Number(rate);
+  if (Number.isFinite(n) && n > 0 && n < 100) {
+    _cnyPerUsd = Number(n.toFixed(4));
+  }
+  return _cnyPerUsd;
+}
+
+export function getCnyPerUsd() {
+  return _cnyPerUsd;
+}
+
+export function fmtCurrency(usdVal, { currency = 'USD', cnyPerUsd = null, decimals = 3 } = {}) {
+  if (usdVal == null || !Number.isFinite(Number(usdVal))) return '—';
+  const cny = currency === 'CNY';
+  const fx = cny ? (Number(cnyPerUsd) > 0 ? Number(cnyPerUsd) : _cnyPerUsd) : 1;
+  const sym = cny ? '¥' : '$';
+  const val = Number(usdVal) * fx;
+  const minUnit = Math.pow(10, -decimals);
+  if (val > 0 && val < minUnit) return `< ${sym}${minUnit.toFixed(decimals)}`;
+  return `${sym}${val.toFixed(decimals)}`;
+}
+
+export function fmtK(n, modeOverride = null) {
   if (n == null || !Number.isFinite(Number(n))) return '—';
   const v = Number(n);
   const abs = Math.abs(v);
+  const mode = modeOverride === 'zh' || modeOverride === 'en' ? modeOverride : _tokenNumberFormat;
+  if (mode === 'zh') {
+    if (abs >= 1e8) return `${(v / 1e8).toFixed(2)}亿`;
+    if (abs >= 1e4) return `${(v / 1e4).toFixed(abs >= 1e5 ? 1 : 2)}万`;
+    return Math.round(v).toLocaleString();
+  }
+  if (abs >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
   if (abs >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
   if (abs >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
   return String(Math.round(v));
@@ -34,11 +76,20 @@ export function fmtInt(n) {
   return Number(n).toLocaleString();
 }
 
-export function fmtDelta(n) {
+export function fmtDelta(n, modeOverride = null) {
   if (n == null || !Number.isFinite(Number(n))) return '—';
   const v = Number(n);
+  const abs = Math.abs(v);
   const sign = v > 0 ? '+' : '';
-  if (Math.abs(v) >= 1e3) return `${sign}${(v / 1e3).toFixed(1)}K`;
+  const mode = modeOverride === 'zh' || modeOverride === 'en' ? modeOverride : _tokenNumberFormat;
+  if (mode === 'zh') {
+    if (abs >= 1e8) return `${sign}${(v / 1e8).toFixed(2)}亿`;
+    if (abs >= 1e4) return `${sign}${(v / 1e4).toFixed(abs >= 1e5 ? 1 : 2)}万`;
+    return `${sign}${Math.round(v)}`;
+  }
+  if (abs >= 1e9) return `${sign}${(v / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${sign}${(v / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${sign}${(v / 1e3).toFixed(1)}K`;
   return `${sign}${Math.round(v)}`;
 }
 
@@ -172,7 +223,7 @@ export function getCacheStepDisplay(step, t) {
 export function getCostDisplay(costUsd, pricingStatus, opts = {}, lang = 'zh-CN', t = (k) => k) {
   const status = pricingStatus || (costUsd != null ? 'priced' : 'unconfigured');
   const cny = Boolean(opts.useCurrency && opts.currency === 'CNY');
-  const fx = cny ? 7.25 : 1;
+  const fx = cny ? (Number(opts.cnyPerUsd) > 0 ? Number(opts.cnyPerUsd) : _cnyPerUsd) : 1;
   const sym = cny ? '¥' : '$';
   const en = lang === 'en-US';
 

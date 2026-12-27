@@ -30,8 +30,8 @@ const COMPAT_MODULES = [
     id: 'client-mods',
     nameZh: '客户端外观模组（Client Mods）',
     nameEn: 'Client Appearance Mods',
-    descZh: '汉化与本地壁纸保留于原插件，独立监控使用纯离线零外链界面。',
-    descEn: 'Localization and wallpapers stay in legacy plugin; monitor stays offline and self-contained.',
+    descZh: '本地壁纸可选模块保留于控制台，界面汉化已隔离停用；独立监控保持纯离线零外链。',
+    descEn: 'Optional local wallpaper stays in console (localization isolated); monitor stays offline and self-contained.',
   },
   {
     id: 'vault-write',
@@ -57,6 +57,10 @@ export function renderSettingsModal({ $, state, handoff, maintStatus, maintDiagJ
   });
   document.querySelectorAll('#settingsLangSeg [data-set-lang]').forEach((b) => {
     b.dataset.active = String(b.dataset.setLang === state.lang);
+  });
+  const curNumFmt = state.prefs.tokenNumberFormat === 'zh' ? 'zh' : 'en';
+  document.querySelectorAll('#settingsNumFmtSeg [data-set-num-fmt]').forEach((b) => {
+    b.dataset.active = String(b.dataset.setNumFmt === curNumFmt);
   });
 
   const warnInput = $('settingsWarnPctInput');

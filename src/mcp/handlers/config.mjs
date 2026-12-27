@@ -5,12 +5,16 @@ import { clearTelemetryCache } from '../../core/telemetry.mjs';
 import { recordActiveSession } from '../../core/session-tracker.mjs';
 import { restartAntigravity } from '../../core/client-restart.mjs';
 import { checkForUpdate, applySelfUpdate } from '../../core/self-update.mjs';
+import { getHooksModeStatus, setHooksMode, restoreCustomHooksBackup } from '../../core/hooks-mode.mjs';
 import {
   getStandaloneMonitorStatus,
   getRuntimeWindowLockStatus,
+  getNamedLockStatus,
   activateStandaloneMonitor,
   acquireSingleInstanceLock,
+  isLockGuardUnavailableResult,
 } from '../../core/standalone-lock.mjs';
+import { getDataPaths } from '../../core/paths.mjs';
 
 const legacyWindowLocks = new WeakMap();
 const legacyLaunchInFlight = new WeakMap();
@@ -89,17 +93,37 @@ export function updateLegacyWindowLockHost(popout, options = {}, hostPid = null,
 }
 
 function buildLockRefusalResponse(lockRes, options, { reasonFallback = 'legacy_popout_active' } = {}) {
+  if (isLockGuardUnavailableResult(lockRes)) {
+    return {
+      isError: true,
+      content: [{ type: 'text', text: `Windows lock guard unavailable (${lockRes.guardFailureReason || lockRes.reason}); refusing unprotected writer lock` }],
+      structuredContent: {
+        ok: false,
+        code: 'LOCK_GUARD_UNAVAILABLE',
+        reason: lockRes.reason || 'lock_guard_unavailable',
+        guardFailureReason: lockRes.guardFailureReason || null,
+        config: loadConfig(options),
+        popoutStatus: {
+          running: false,
+          launched: false,
+          managedBy: lockRes.ownerMode || 'unknown',
+          activated: false,
+          reason: lockRes.reason || 'lock_guard_unavailable',
+        },
+      },
+    };
+  }
   const ownerMode = lockRes?.ownerMode || lockRes?.existingLock?.mode || null;
   const act = activateStandaloneMonitor(lockRes?.existingLock);
-  if (ownerMode === 'standalone') {
-    return toolOk('managed_by_standalone', {
+  if (ownerMode === 'standalone' || ownerMode === 'daemon_v2') {
+    return toolOk(ownerMode === 'daemon_v2' ? 'managed_by_daemon_v2' : 'managed_by_standalone', {
       config: loadConfig(options),
       popoutStatus: {
         running: false,
         launched: false,
-        managedBy: 'standalone',
+        managedBy: ownerMode,
         activated: act.activated,
-        reason: 'managed_by_standalone',
+        reason: ownerMode === 'daemon_v2' ? 'managed_by_daemon_v2' : 'managed_by_standalone',
       },
     });
   }
@@ -162,31 +186,173 @@ function toolErr(message) {
   };
 }
 
-export async function handleConfigManage(args, { options, popout, invalidateActiveConvCache, clearUiHtmlCache }) {
+const R2_SHARED_CONFIG_KEYS = new Set([
+  'theme',
+  'language',
+  'contextWarningPct',
+  'pollIntervalMs',
+  'idlePollIntervalMs',
+  'cnyPerUsd',
+  'modelLimits',
+  'customModelLimits',
+]);
+
+function extractR2OwnedConfigFields(patch = {}) {
+  const sharedFields = [];
+  if (!patch || typeof patch !== 'object') return sharedFields;
+  for (const k of Object.keys(patch)) {
+    if (R2_SHARED_CONFIG_KEYS.has(k)) sharedFields.push(k);
+  }
+  if (patch.alerts && typeof patch.alerts === 'object' && patch.alerts.contextWarningPct !== undefined) {
+    sharedFields.push('alerts.contextWarningPct');
+  }
+  if (patch.pricing && typeof patch.pricing === 'object') {
+    if (patch.pricing.cnyPerUsd !== undefined) sharedFields.push('pricing.cnyPerUsd');
+    if (patch.pricing.models !== undefined) sharedFields.push('pricing.models');
+  }
+  if (patch.popout && typeof patch.popout === 'object') {
+    for (const pk of ['windowMode', 'size', 'position', 'miniBarPosition', 'orbPosition', 'alwaysOnTop', 'maximized', 'miniBarModules', 'miniBarWidth']) {
+      if (patch.popout[pk] !== undefined) sharedFields.push(`popout.${pk}`);
+    }
+  }
+  return sharedFields;
+}
+
+function shouldRouteToR2Desktop({ options, monitorProxy }) {
+  if (options?.useR2Desktop === true) return true;
+  if (!monitorProxy) return false;
+  const dp = getDataPaths(options);
+  if (getNamedLockStatus(dp.desktopWindowLockFile).running) return true;
+  const rt = getRuntimeWindowLockStatus(options);
+  if (rt.running && rt.mode === 'daemon_v2') return true;
+  if (rt.running && (rt.mode === 'standalone' || rt.mode === 'legacy_popout')) return false;
+  // Default production path when monitorProxy is wired: unified R2 desktop supervisor
+  return true;
+}
+
+function unwrapProxySc(resp) {
+  return resp?.structuredContent && typeof resp.structuredContent === 'object' ? resp.structuredContent : { ok: false, error: 'Invalid proxy response' };
+}
+
+export async function handleConfigManage(args, { options, popout, monitorProxy = null, invalidateActiveConvCache, clearUiHtmlCache }) {
   if (args.action === 'get') {
+    let popoutStatus = popout.getStatus();
+    if (monitorProxy && shouldRouteToR2Desktop({ options, monitorProxy })) {
+      const ds = unwrapProxySc(await monitorProxy.handle({ action: 'desktop_status' }));
+      if (ds.ok) {
+        popoutStatus = {
+          ...popoutStatus,
+          running: Boolean(ds.desktopOpen),
+          windowOpen: Boolean(ds.desktopOpen),
+          hostPid: ds.hostPid ?? null,
+          windowMode: ds.windowMode || null,
+          managedBy: 'hub-desktop-host',
+          daemonHealthy: Boolean(ds.daemonHealthy),
+          daemonPid: ds.daemonPid ?? null,
+        };
+      }
+    }
     return toolOk('ok', {
       config: loadConfig(options),
       defaults: getEditableDefaults(),
-      popoutStatus: popout.getStatus(),
+      popoutStatus,
       patchSummary: getPatchSummary(options),
     });
   }
   if (args.action === 'update') {
-    const next = saveConfig(args.patch || {}, options);
+    const patch = args.patch || {};
+    const r2Owned = extractR2OwnedConfigFields(patch);
+    // Rev.1 §15: Guard R2 single source of truth — do not let legacy config.json silently diverge when hub-daemon is live!
+    if (monitorProxy && r2Owned.length > 0) {
+      const health = await monitorProxy.client.health({ autoStart: false }).catch(() => ({ ok: false }));
+      if (health?.ok) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: JSON.stringify({ ok: false, code: 'USE_MONITOR_PREFS_CAS', fields: r2Owned }) }],
+          structuredContent: {
+            ok: false,
+            statusCode: 409,
+            code: 'USE_MONITOR_PREFS_CAS',
+            fields: r2Owned,
+            error: `Shared/desktop monitor fields (${r2Owned.join(', ')}) are owned by hub-daemon monitor/v2/prefs.json; update via app_monitor_rpc prefs with baseFieldRevs.`,
+          },
+        };
+      }
+    }
+    const next = saveConfig(patch, options);
     clearTelemetryCache();
-    if (args.patch?.popout && Object.prototype.hasOwnProperty.call(args.patch.popout, 'enabled') && !next.popout?.enabled) {
+    let popoutStatus = popout.getStatus();
+    if (patch?.popout && Object.prototype.hasOwnProperty.call(patch.popout, 'enabled') && !next.popout?.enabled) {
       cancelLegacyWindowLaunch(popout);
       await popout.stop({ userClosed: true });
       releaseLegacyWindowLock(popout);
+      if (monitorProxy && shouldRouteToR2Desktop({ options, monitorProxy })) {
+        const closed = unwrapProxySc(await monitorProxy.handle({ action: 'close_desktop' }));
+        popoutStatus = {
+          running: false,
+          windowOpen: false,
+          closed: Boolean(closed.closed),
+          managedBy: 'hub-desktop-host',
+        };
+      } else {
+        popoutStatus = popout.getStatus();
+      }
     }
     return toolOk('updated', {
       config: next,
       defaults: getEditableDefaults(),
-      popoutStatus: popout.getStatus(),
+      popoutStatus,
       patchSummary: getPatchSummary(options),
     });
   }
   if (args.action === 'open_popout') {
+    if (monitorProxy && shouldRouteToR2Desktop({ options, monitorProxy })) {
+      const opened = unwrapProxySc(
+        await monitorProxy.handle({
+          action: 'open_desktop',
+          payload: {
+            mode: args.mode === 'console' || args.mode === 'minibar' || args.mode === 'orb' ? args.mode : null,
+          },
+        })
+      );
+      if (opened.ok) {
+        return toolOk(opened.focused ? 'already_running' : 'launched', {
+          config: loadConfig(options),
+          popoutStatus: {
+            running: Boolean(opened.opened || opened.focused),
+            windowOpen: Boolean(opened.opened || opened.focused),
+            launched: Boolean(opened.opened),
+            focused: Boolean(opened.focused),
+            hostPid: opened.hostPid ?? null,
+            managedBy: opened.managedBy || 'hub-desktop-host',
+            reason: opened.reason || null,
+          },
+        });
+      }
+      if (opened.code === 'LEGACY_WRITER_ACTIVE') {
+        return toolOk('managed_by_standalone', {
+          config: loadConfig(options),
+          popoutStatus: {
+            running: false,
+            launched: false,
+            managedBy: opened.ownerMode || 'standalone',
+            activated: Boolean(opened.activated),
+            existingPid: opened.existingPid ?? null,
+            reason: opened.code,
+          },
+        });
+      }
+      return toolOk('launch_failed', {
+        config: loadConfig(options),
+        popoutStatus: {
+          running: false,
+          launched: false,
+          managedBy: 'hub-desktop-host',
+          code: opened.code || 'DESKTOP_LAUNCH_FAILED',
+          error: opened.error || 'Failed to launch desktop supervisor',
+        },
+      });
+    }
     if (legacyLaunchInFlight.has(popout)) {
       const existingLock = getRuntimeWindowLockStatus(options);
       const act = activateStandaloneMonitor(existingLock.lock);
@@ -260,10 +426,23 @@ export async function handleConfigManage(args, { options, popout, invalidateActi
   }
   if (args.action === 'close_popout') {
     cancelLegacyWindowLaunch(popout);
-    const status = await popout.stop({ userClosed: true });
+    const legacyStatus = await popout.stop({ userClosed: true });
     releaseLegacyWindowLock(popout);
+    if (monitorProxy && shouldRouteToR2Desktop({ options, monitorProxy })) {
+      const closed = unwrapProxySc(await monitorProxy.handle({ action: 'close_desktop' }));
+      return toolOk('closed', {
+        config: loadConfig(options),
+        popoutStatus: {
+          running: false,
+          windowOpen: false,
+          closed: Boolean(closed.closed),
+          managedBy: 'hub-desktop-host',
+          reason: closed.reason || closed.code || null,
+        },
+      });
+    }
     const next = saveConfig({ popout: { enabled: false } }, options);
-    return toolOk('closed', { config: next, popoutStatus: status });
+    return toolOk('closed', { config: next, popoutStatus: legacyStatus });
   }
   if (args.action === 'set_active_session') {
     const convId = String(args.conversationId || '').trim();
@@ -287,6 +466,32 @@ export async function handleConfigManage(args, { options, popout, invalidateActi
     invalidateActiveConvCache?.('');
     clearUiHtmlCache?.();
     const cfg = loadConfig(options);
+    if (monitorProxy && shouldRouteToR2Desktop({ options, monitorProxy })) {
+      const ds = unwrapProxySc(await monitorProxy.handle({ action: 'desktop_status' }));
+      let focusedOrOpened = false;
+      if (args.relaunchPopout && !args.dryRun && ds.desktopOpen) {
+        const focused = unwrapProxySc(await monitorProxy.handle({ action: 'open_desktop' }));
+        focusedOrOpened = Boolean(focused.ok);
+      }
+      return toolOk(
+        args.relaunchPopout && ds.desktopOpen ? 'managed_by_daemon_v2' : 'reloaded',
+        {
+          ok: true,
+          mode: args.relaunchPopout && ds.desktopOpen ? 'managed_by_daemon_v2' : 'reload',
+          managedBy: 'hub-desktop-host',
+          focused: focusedOrOpened,
+          clearedCaches: true,
+          config: cfg,
+          popoutStatus: {
+            running: Boolean(ds.desktopOpen),
+            windowOpen: Boolean(ds.desktopOpen),
+            hostPid: ds.hostPid ?? null,
+            managedBy: 'hub-desktop-host',
+            daemonHealthy: Boolean(ds.daemonHealthy),
+          },
+        }
+      );
+    }
     const status = popout?.getStatus ? popout.getStatus() : { running: false };
     const standaloneStatus = getStandaloneMonitorStatus(options);
     const shouldRelaunch = Boolean(args.relaunchPopout) && Boolean(status.running) && !args.dryRun && !standaloneStatus.running;
@@ -393,6 +598,41 @@ export async function handleConfigManage(args, { options, popout, invalidateActi
       force: Boolean(args.force),
     });
     return toolOk(res.message || res.status || 'done', res);
+  }
+  if (args.action === 'get_hooks_mode') {
+    const res = getHooksModeStatus(options);
+    return toolOk(res.detectedMode, res);
+  }
+  if (args.action === 'set_hooks_mode') {
+    const res = setHooksMode({
+      mode: args.mode,
+      confirm: Boolean(args.confirm),
+      overwriteCustom: Boolean(args.overwriteCustom),
+      options,
+    });
+    if (!res.ok) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: res.error || res.code }],
+        structuredContent: res,
+      };
+    }
+    return toolOk(`hooks_mode:${res.mode}`, res);
+  }
+  if (args.action === 'restore_custom_hooks') {
+    const res = restoreCustomHooksBackup({
+      backupPath: args.backupPath || null,
+      confirm: Boolean(args.confirm),
+      options,
+    });
+    if (!res.ok) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: res.error || res.code }],
+        structuredContent: res,
+      };
+    }
+    return toolOk('custom_hooks_restored', res);
   }
   return toolErr(`Unsupported config action: ${args.action}`);
 }

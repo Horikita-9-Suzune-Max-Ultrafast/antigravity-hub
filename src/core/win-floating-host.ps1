@@ -113,6 +113,18 @@ namespace ContextCacheHost {
         [PreserveSig] int TryGetWebMessageAsString([MarshalAs(UnmanagedType.LPWStr)] out string resultAsString);
     }
 
+    [ComImport, Guid("d33a35bf-1c49-4f98-93ab-006e0533fe1c"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface ICoreWebView2NavigationCompletedEventHandler {
+        [PreserveSig] int Invoke([MarshalAs(UnmanagedType.Interface)] ICoreWebView2 sender, [MarshalAs(UnmanagedType.Interface)] ICoreWebView2NavigationCompletedEventArgs args);
+    }
+
+    [ComImport, Guid("30d68b7d-20d9-4752-a9ca-ec8448fbb5c1"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface ICoreWebView2NavigationCompletedEventArgs {
+        [PreserveSig] int get_IsSuccess(out int isSuccess);
+        [PreserveSig] int get_WebErrorStatus(out int webErrorStatus);
+        [PreserveSig] int get_NavigationId(out ulong navigationId);
+    }
+
     [ComImport, Guid("b96d755e-0319-4e92-a296-23436f46a1fc"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface ICoreWebView2Environment {
         [PreserveSig] int CreateCoreWebView2Controller(IntPtr parentWindow, [MarshalAs(UnmanagedType.Interface)] ICoreWebView2CreateCoreWebView2ControllerCompletedHandler handler);
@@ -188,7 +200,7 @@ namespace ContextCacheHost {
         [PreserveSig] int remove_SourceChanged(long t);
         [PreserveSig] int add_HistoryChanged(IntPtr h, out long t);
         [PreserveSig] int remove_HistoryChanged(long t);
-        [PreserveSig] int add_NavigationCompleted(IntPtr h, out long t);
+        [PreserveSig] int add_NavigationCompleted([MarshalAs(UnmanagedType.Interface)] ICoreWebView2NavigationCompletedEventHandler handler, out long token);
         [PreserveSig] int remove_NavigationCompleted(long t);
         [PreserveSig] int add_FrameNavigationStarting(IntPtr h, out long t);
         [PreserveSig] int remove_FrameNavigationStarting(long t);
@@ -956,7 +968,8 @@ namespace ContextCacheHost {
     public class FloatingForm : Form,
         ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler,
         ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,
-        ICoreWebView2WebMessageReceivedEventHandler {
+        ICoreWebView2WebMessageReceivedEventHandler,
+        ICoreWebView2NavigationCompletedEventHandler {
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern IntPtr LoadLibrary(string path);
@@ -1020,6 +1033,14 @@ namespace ContextCacheHost {
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
         [DllImport("dwmapi.dll")]
         static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS margins);
+        [DllImport("dwmapi.dll")]
+        static extern int DwmFlush();
+        [DllImport("winmm.dll")]
+        static extern uint timeBeginPeriod(uint uPeriod);
+        [DllImport("winmm.dll")]
+        static extern uint timeEndPeriod(uint uPeriod);
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern bool SystemParametersInfo(uint uiAction, uint uiParam, out bool pvParam, uint fWinIni);
 
         [StructLayout(LayoutKind.Sequential)]
         public struct NCCALCSIZE_PARAMS {
@@ -1080,6 +1101,7 @@ namespace ContextCacheHost {
         const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         const int DWMWCP_DONOTROUND = 1;
         const int DWMWCP_ROUND = 2;
+        const uint SPI_GETCLIENTAREAANIMATION = 0x1042;
         const uint MONITOR_DEFAULTTONEAREST = 2;
         const int MDT_EFFECTIVE_DPI = 0;
 
@@ -1089,7 +1111,7 @@ namespace ContextCacheHost {
         const int DEFAULT_MINIBAR_LOGICAL_HEIGHT = 40;
         const int ORB_LOGICAL_PX = 48;
 
-        private readonly string _url;
+        private string _url;
         private readonly string _userDataDir;
         private readonly string _focusEventPrefix;
         private bool _isDark;
@@ -1134,6 +1156,10 @@ namespace ContextCacheHost {
         private string _orbHealth = "safe";
         private bool _orbActiveTurn = false;
         private Timer _morphTimer;
+        private int _animGeneration = 0;
+        private volatile bool _isAnimatingRect = false;
+        private bool _consoleExpandedUpward = false;
+        private int _consoleExpandAnchorBottom = 0;
         private bool _formLayeredActive = false;
         private Timer _closeFallbackTimer;
 
@@ -1532,7 +1558,13 @@ namespace ContextCacheHost {
                 try {
                     var mmi = (MINMAXINFO)Marshal.PtrToStructure(m.LParam, typeof(MINMAXINFO));
                     Rectangle wa = GetCurrentWorkingArea();
-                    if (_windowMode == WindowMode.Orb) {
+                    if (_isAnimatingRect) {
+                        int minW = Math.Min(OrbPx(), MinSharedWidthPx());
+                        mmi.ptMinTrackSize.X = minW;
+                        mmi.ptMinTrackSize.Y = Math.Min(OrbPx(), MiniBarHeightPx());
+                        mmi.ptMaxTrackSize.X = Math.Max(minW, wa.Width);
+                        mmi.ptMaxTrackSize.Y = Math.Max(MinConsoleHeightPx(), wa.Height);
+                    } else if (_windowMode == WindowMode.Orb) {
                         int orbPx = OrbPx();
                         mmi.ptMinTrackSize.X = orbPx;
                         mmi.ptMinTrackSize.Y = orbPx;
@@ -1700,6 +1732,23 @@ namespace ContextCacheHost {
         private void ClearWindowRegion() {
             if (!IsHandleCreated) return;
             try { SetWindowRgn(Handle, IntPtr.Zero, true); } catch {}
+        }
+
+        private void SyncWebViewBoundsExplicit(int width, int height) {
+            if (_controller == null) return;
+            int w = Math.Max(1, width);
+            int h = Math.Max(1, height);
+            try {
+                var rect = new RECT {
+                    Left = 0,
+                    Top = 0,
+                    Right = w,
+                    Bottom = h
+                };
+                _controller.put_Bounds(rect);
+                _lastSyncedRect = rect;
+                _hasSyncedRect = true;
+            } catch {}
         }
 
         private void SyncBounds() {
@@ -1883,6 +1932,8 @@ namespace ContextCacheHost {
         }
 
         private void CancelMorphAnimation() {
+            System.Threading.Interlocked.Increment(ref _animGeneration);
+            _isAnimatingRect = false;
             if (_morphTimer != null) {
                 try { _morphTimer.Stop(); _morphTimer.Dispose(); } catch {}
                 _morphTimer = null;
@@ -1893,13 +1944,177 @@ namespace ContextCacheHost {
             ClearFormLayeredAlpha();
         }
 
+        private static bool AreClientAnimationsEnabled() {
+            try {
+                bool enabled = true;
+                if (SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, out enabled, 0)) {
+                    return enabled;
+                }
+            } catch {}
+            return true;
+        }
+
         private static int LerpInt(int a, int b, double t) {
             return (int)Math.Round(a + (b - a) * t);
         }
 
-        private static double EaseOutCubic(double t) {
-            double inv = 1.0 - Math.Max(0.0, Math.Min(1.0, t));
-            return 1.0 - inv * inv * inv;
+        private static double CriticallyDampedProgress(double elapsedMs, double durationMs, double omega) {
+            if (durationMs <= 0.0 || elapsedMs >= durationMs) return 1.0;
+            if (elapsedMs <= 0.0) return 0.0;
+            double t = elapsedMs / 1000.0;
+            double totalT = durationMs / 1000.0;
+            double raw = 1.0 - (1.0 + omega * t) * Math.Exp(-omega * t);
+            double norm = 1.0 - (1.0 + omega * totalT) * Math.Exp(-omega * totalT);
+            if (norm <= 1e-6) return Math.Max(0.0, Math.Min(1.0, elapsedMs / durationMs));
+            return Math.Max(0.0, Math.Min(1.0, raw / norm));
+        }
+
+        private void StartVsyncAnimation(double durationMs, double omega, Func<double, double, bool> onFrame, Action onComplete) {
+            int gen = System.Threading.Interlocked.Increment(ref _animGeneration);
+            if (!AreClientAnimationsEnabled() || durationMs <= 0.0) {
+                if (!IsDisposed && IsHandleCreated) {
+                    try { onFrame(1.0, 1.0); } catch {}
+                    try { if (onComplete != null) onComplete(); } catch {}
+                }
+                return;
+            }
+            var pump = new System.Threading.Thread(delegate() {
+                bool timerRaised = false;
+                var frameGate = new System.Threading.ManualResetEventSlim(false);
+                try {
+                    try { timerRaised = (timeBeginPeriod(1) == 0); } catch {}
+                    var sw = Stopwatch.StartNew();
+                    while (System.Threading.Thread.VolatileRead(ref _animGeneration) == gen) {
+                        if (IsDisposed || !IsHandleCreated) break;
+                        int hr = -1;
+                        try { hr = DwmFlush(); } catch {}
+                        if (hr != 0) {
+                            System.Threading.Thread.Sleep(7);
+                        }
+                        if (System.Threading.Thread.VolatileRead(ref _animGeneration) != gen) break;
+                        if (IsDisposed || !IsHandleCreated) break;
+
+                        double elapsed = sw.Elapsed.TotalMilliseconds;
+                        double rawT = Math.Min(1.0, elapsed / durationMs);
+                        double springT = CriticallyDampedProgress(elapsed, durationMs, omega);
+                        bool keepGoing = false;
+                        bool completed = false;
+                        frameGate.Reset();
+                        try {
+                            BeginInvoke((MethodInvoker)delegate {
+                                try {
+                                    if (System.Threading.Thread.VolatileRead(ref _animGeneration) != gen || IsDisposed || !IsHandleCreated) {
+                                        keepGoing = false;
+                                        return;
+                                    }
+                                    keepGoing = onFrame(rawT, springT);
+                                    if (rawT >= 1.0 || !keepGoing) {
+                                        completed = true;
+                                        if (onComplete != null) onComplete();
+                                    }
+                                } catch {
+                                    keepGoing = false;
+                                } finally {
+                                    try { frameGate.Set(); } catch {}
+                                }
+                            });
+                        } catch {
+                            break;
+                        }
+                        if (!frameGate.Wait(120)) break;
+                        if (completed || rawT >= 1.0 || !keepGoing) break;
+                    }
+                } finally {
+                    try { frameGate.Dispose(); } catch {}
+                    if (timerRaised) {
+                        try { timeEndPeriod(1); } catch {}
+                    }
+                }
+            });
+            pump.IsBackground = true;
+            pump.Start();
+        }
+
+        private void StartMiniBarToConsoleAnim(Rectangle fromBar, Rectangle toConsole, bool upward) {
+            CancelMorphAnimation();
+            _isAnimatingRect = true;
+            const double durationMs = 255.0;
+            const double omega = 26.0;
+
+            EmitHostState();
+            PostJsonToWebView(string.Format(
+                CultureInfo.InvariantCulture,
+                "{{\"type\":\"host:anim\",\"phase\":\"expand_start\",\"direction\":\"{0}\",\"durationMs\":{1}}}",
+                upward ? "up" : "down",
+                (int)durationMs
+            ));
+            // Zero-reflow pre-render: lock WebView2 bounds to final console dimensions once before animation starts
+            SyncWebViewBoundsExplicit(toConsole.Width, toConsole.Height);
+
+            StartVsyncAnimation(
+                durationMs,
+                omega,
+                delegate(double rawT, double s) {
+                    if (_windowMode != WindowMode.Console) return false;
+                    int curX = LerpInt(fromBar.X, toConsole.X, s);
+                    int curY = LerpInt(fromBar.Y, toConsole.Y, s);
+                    int curW = LerpInt(fromBar.Width, toConsole.Width, s);
+                    int curH = LerpInt(fromBar.Height, toConsole.Height, s);
+                    SetWindowPos(Handle, IntPtr.Zero, curX, curY, curW, curH, SWP_NOZORDER | SWP_NOACTIVATE);
+                    return true;
+                },
+                delegate() {
+                    _isAnimatingRect = false;
+                    if (_windowMode != WindowMode.Console || IsDisposed || !IsHandleCreated) return;
+                    SetWindowPos(Handle, IntPtr.Zero, toConsole.X, toConsole.Y, toConsole.Width, toConsole.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+                    _savedConsoleLocation = new Point(toConsole.X, toConsole.Y);
+                    _hasSavedConsoleLocation = true;
+                    _hasSyncedRect = false;
+                    SyncBounds();
+                    PostJsonToWebView("{\"type\":\"host:anim\",\"phase\":\"end\",\"mode\":\"console\"}");
+                    EmitHostState();
+                    EmitPersistentState(false);
+                }
+            );
+        }
+
+        private void StartConsoleToMiniBarAnim(Rectangle fromConsole, Rectangle toBar) {
+            CancelMorphAnimation();
+            _isAnimatingRect = true;
+            const double durationMs = 210.0;
+            const double omega = 28.0;
+
+            PostJsonToWebView(string.Format(
+                CultureInfo.InvariantCulture,
+                "{{\"type\":\"host:anim\",\"phase\":\"collapse_start\",\"durationMs\":{0}}}",
+                (int)durationMs
+            ));
+
+            StartVsyncAnimation(
+                durationMs,
+                omega,
+                delegate(double rawT, double s) {
+                    if (_windowMode != WindowMode.MiniBar) return false;
+                    int curX = LerpInt(fromConsole.X, toBar.X, s);
+                    int curY = LerpInt(fromConsole.Y, toBar.Y, s);
+                    int curW = LerpInt(fromConsole.Width, toBar.Width, s);
+                    int curH = LerpInt(fromConsole.Height, toBar.Height, s);
+                    SetWindowPos(Handle, IntPtr.Zero, curX, curY, curW, curH, SWP_NOZORDER | SWP_NOACTIVATE);
+                    return true;
+                },
+                delegate() {
+                    _isAnimatingRect = false;
+                    if (_windowMode != WindowMode.MiniBar || IsDisposed || !IsHandleCreated) return;
+                    SetWindowPos(Handle, IntPtr.Zero, toBar.X, toBar.Y, toBar.Width, toBar.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+                    _savedMiniBarLocation = new Point(toBar.X, toBar.Y);
+                    _hasSavedMiniBarLocation = true;
+                    _hasSyncedRect = false;
+                    SyncBounds();
+                    PostJsonToWebView("{\"type\":\"host:anim\",\"phase\":\"end\",\"mode\":\"minibar\"}");
+                    EmitHostState();
+                    EmitPersistentState(false);
+                }
+            );
         }
 
         private void StartOrbToMiniBarMorph(Rectangle fromDisc, Rectangle toBar) {
@@ -1918,52 +2133,48 @@ namespace ContextCacheHost {
             SyncBounds();
             EmitHostState();
 
-            var sw = Stopwatch.StartNew();
-            const double durationMs = 220.0;
-            _morphTimer = new Timer { Interval = 10 };
-            _morphTimer.Tick += delegate {
-                if (IsDisposed || _orbForm == null || _orbForm.IsDisposed || _windowMode != WindowMode.MiniBar) {
-                    CancelMorphAnimation();
-                    return;
-                }
-                double rawT = Math.Min(1.0, sw.Elapsed.TotalMilliseconds / durationMs);
-                double e = EaseOutCubic(rawT);
+            const double durationMs = 225.0;
+            StartVsyncAnimation(
+                durationMs,
+                26.0,
+                delegate(double rawT, double e) {
+                    if (_orbForm == null || _orbForm.IsDisposed || _windowMode != WindowMode.MiniBar) return false;
+                    int curX = LerpInt(fromDisc.X, toBar.X, e);
+                    int curY = LerpInt(fromDisc.Y, toBar.Y, e);
+                    int curW = LerpInt(fromDisc.Width, toBar.Width, e);
+                    int curH = LerpInt(fromDisc.Height, toBar.Height, e);
+                    float curR = (float)(24.0 + (8.0 - 24.0) * e);
 
-                int curX = LerpInt(fromDisc.X, toBar.X, e);
-                int curY = LerpInt(fromDisc.Y, toBar.Y, e);
-                int curW = LerpInt(fromDisc.Width, toBar.Width, e);
-                int curH = LerpInt(fromDisc.Height, toBar.Height, e);
-                float curR = (float)(24.0 + (8.0 - 24.0) * e);
+                    byte formAlpha = 0;
+                    byte orbAlpha = 255;
+                    if (rawT >= 0.56) {
+                        double ft = Math.Min(1.0, (rawT - 0.56) / 0.44);
+                        double smooth = ft * ft * (3.0 - 2.0 * ft);
+                        formAlpha = (byte)Math.Round(255.0 * smooth);
+                        orbAlpha = (byte)Math.Round(255.0 * (1.0 - smooth * 0.85));
+                    }
 
-                byte formAlpha = 0;
-                byte orbAlpha = 255;
-                if (rawT >= 0.56) {
-                    double ft = Math.Min(1.0, (rawT - 0.56) / 0.44);
-                    double smooth = ft * ft * (3.0 - 2.0 * ft);
-                    formAlpha = (byte)Math.Round(255.0 * smooth);
-                    orbAlpha = (byte)Math.Round(255.0 * (1.0 - smooth * 0.85));
-                }
-
-                _orbForm.PaintMorphFrame(curX, curY, curW, curH, curR, (float)e, orbAlpha, TopMost);
-                if (formAlpha > 0) {
-                    // Keep real WebView2 MiniBar right above morph pill during overlap crossfade
-                    SetWindowPos(Handle, TopMost ? new IntPtr(-1) : new IntPtr(-2), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                }
-                SetFormLayeredAlpha(formAlpha);
-
-                if (rawT >= 1.0) {
-                    CancelMorphAnimation();
+                    _orbForm.PaintMorphFrame(curX, curY, curW, curH, curR, (float)e, orbAlpha, TopMost);
+                    if (formAlpha > 0) {
+                        SetWindowPos(Handle, TopMost ? new IntPtr(-1) : new IntPtr(-2), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    }
+                    SetFormLayeredAlpha(formAlpha);
+                    return true;
+                },
+                delegate() {
+                    ClearFormLayeredAlpha();
                     if (_orbForm != null && !_orbForm.IsDisposed) {
+                        _orbForm.IsMorphing = false;
                         _orbForm.HideOrb();
                     }
+                    if (_windowMode != WindowMode.MiniBar || IsDisposed || !IsHandleCreated) return;
                     ShowWindow(Handle, 5); // SW_SHOW
                     SetWindowPos(Handle, TopMost ? new IntPtr(-1) : new IntPtr(-2), toBar.X, toBar.Y, toBar.Width, toBar.Height, SWP_NOACTIVATE);
                     SyncBounds();
                     EmitHostState();
                     EmitPersistentState(false);
                 }
-            };
-            _morphTimer.Start();
+            );
         }
 
         private void StartMiniBarToOrbMorph(Rectangle fromBar, Rectangle toDisc, Point finalOrbLoc) {
@@ -1979,39 +2190,34 @@ namespace ContextCacheHost {
             SetFormLayeredAlpha(255);
             SetWindowPos(Handle, TopMost ? new IntPtr(-1) : new IntPtr(-2), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 
-            var sw = Stopwatch.StartNew();
             const double durationMs = 220.0;
             bool formHidden = false;
-            _morphTimer = new Timer { Interval = 10 };
-            _morphTimer.Tick += delegate {
-                if (IsDisposed || _orbForm == null || _orbForm.IsDisposed || _windowMode != WindowMode.Orb) {
-                    CancelMorphAnimation();
-                    return;
-                }
-                double rawT = Math.Min(1.0, sw.Elapsed.TotalMilliseconds / durationMs);
-                double e = EaseOutCubic(rawT);
-
-                if (!formHidden) {
-                    if (rawT < 0.26) {
-                        double ft = 1.0 - (rawT / 0.26);
-                        SetFormLayeredAlpha((byte)Math.Round(255.0 * ft));
-                    } else {
-                        formHidden = true;
-                        ShowWindow(Handle, 0); // SW_HIDE
-                        ClearFormLayeredAlpha();
+            StartVsyncAnimation(
+                durationMs,
+                27.0,
+                delegate(double rawT, double e) {
+                    if (_orbForm == null || _orbForm.IsDisposed || _windowMode != WindowMode.Orb) return false;
+                    if (!formHidden) {
+                        if (rawT < 0.26) {
+                            double ft = 1.0 - (rawT / 0.26);
+                            SetFormLayeredAlpha((byte)Math.Round(255.0 * ft));
+                        } else {
+                            formHidden = true;
+                            ShowWindow(Handle, 0); // SW_HIDE
+                            ClearFormLayeredAlpha();
+                        }
                     }
-                }
 
-                int curX = LerpInt(fromBar.X, toDisc.X, e);
-                int curY = LerpInt(fromBar.Y, toDisc.Y, e);
-                int curW = LerpInt(fromBar.Width, toDisc.Width, e);
-                int curH = LerpInt(fromBar.Height, toDisc.Height, e);
-                float curR = (float)(8.0 + (24.0 - 8.0) * e);
-
-                _orbForm.PaintMorphFrame(curX, curY, curW, curH, curR, (float)(1.0 - e), 255, TopMost);
-
-                if (rawT >= 1.0) {
-                    CancelMorphAnimation();
+                    int curX = LerpInt(fromBar.X, toDisc.X, e);
+                    int curY = LerpInt(fromBar.Y, toDisc.Y, e);
+                    int curW = LerpInt(fromBar.Width, toDisc.Width, e);
+                    int curH = LerpInt(fromBar.Height, toDisc.Height, e);
+                    float curR = (float)(8.0 + (24.0 - 8.0) * e);
+                    _orbForm.PaintMorphFrame(curX, curY, curW, curH, curR, (float)(1.0 - e), 255, TopMost);
+                    return true;
+                },
+                delegate() {
+                    ClearFormLayeredAlpha();
                     if (IsHandleCreated) ShowWindow(Handle, 0);
                     if (_orbForm != null && !_orbForm.IsDisposed) {
                         _orbForm.IsMorphing = false;
@@ -2020,8 +2226,7 @@ namespace ContextCacheHost {
                     EmitHostState();
                     EmitPersistentState(false);
                 }
-            };
-            _morphTimer.Start();
+            );
         }
 
         private void StartOrbToConsoleFade(Rectangle toConsole) {
@@ -2036,39 +2241,38 @@ namespace ContextCacheHost {
             SyncBounds();
             EmitHostState();
 
-            var sw = Stopwatch.StartNew();
-            const double durationMs = 170.0;
+            const double durationMs = 185.0;
             int padPx = _orbForm.ShadowPadPx();
             int discX = _orbForm.Left + padPx;
             int discY = _orbForm.Top + padPx;
             int orbPx = OrbPx();
 
-            _morphTimer = new Timer { Interval = 10 };
-            _morphTimer.Tick += delegate {
-                if (IsDisposed || _windowMode != WindowMode.Console) {
-                    CancelMorphAnimation();
-                    return;
-                }
-                double rawT = Math.Min(1.0, sw.Elapsed.TotalMilliseconds / durationMs);
-                double e = EaseOutCubic(rawT);
-                byte formAlpha = (byte)Math.Round(255.0 * e);
-                byte orbAlpha = (byte)Math.Round(255.0 * (1.0 - e));
-
-                if (_orbForm != null && !_orbForm.IsDisposed && orbAlpha > 2) {
-                    _orbForm.PaintMorphFrame(discX, discY, orbPx, orbPx, 24f, 0f, orbAlpha, TopMost);
-                }
-                SetFormLayeredAlpha(formAlpha);
-
-                if (rawT >= 1.0) {
-                    CancelMorphAnimation();
-                    if (_orbForm != null && !_orbForm.IsDisposed) _orbForm.HideOrb();
+            StartVsyncAnimation(
+                durationMs,
+                26.0,
+                delegate(double rawT, double e) {
+                    if (_windowMode != WindowMode.Console) return false;
+                    byte formAlpha = (byte)Math.Round(255.0 * e);
+                    byte orbAlpha = (byte)Math.Round(255.0 * (1.0 - e));
+                    if (_orbForm != null && !_orbForm.IsDisposed && orbAlpha > 2) {
+                        _orbForm.PaintMorphFrame(discX, discY, orbPx, orbPx, 24f, 0f, orbAlpha, TopMost);
+                    }
+                    SetFormLayeredAlpha(formAlpha);
+                    return true;
+                },
+                delegate() {
+                    ClearFormLayeredAlpha();
+                    if (_orbForm != null && !_orbForm.IsDisposed) {
+                        _orbForm.IsMorphing = false;
+                        _orbForm.HideOrb();
+                    }
+                    if (_windowMode != WindowMode.Console || IsDisposed || !IsHandleCreated) return;
                     ShowWindow(Handle, 5);
                     SyncBounds();
                     EmitHostState();
                     EmitPersistentState(false);
                 }
-            };
-            _morphTimer.Start();
+            );
         }
 
         private void EnterOrbMode() {
@@ -2177,6 +2381,7 @@ namespace ContextCacheHost {
                 _miniBarLogicalHeight = Math.Max(36, Math.Min(120, logicalHeight));
             }
             bool leavingOrb = (_windowMode == WindowMode.Orb);
+            bool leavingConsole = (_windowMode == WindowMode.Console);
             bool animateFromOrb = leavingOrb && _orbForm != null && !_orbForm.IsDisposed && _orbForm.Visible && _webview != null && IsHandleCreated;
             Rectangle fromDisc = Rectangle.Empty;
             if (animateFromOrb) {
@@ -2184,6 +2389,8 @@ namespace ContextCacheHost {
                 fromDisc = new Rectangle(_orbForm.Left + padPx, _orbForm.Top + padPx, OrbPx(), OrbPx());
             }
 
+            Rectangle fromConsole = Rectangle.Empty;
+            bool animateFromConsole = false;
             Point clamped;
             int targetW;
             int targetH;
@@ -2195,7 +2402,7 @@ namespace ContextCacheHost {
                         _hasOrbLocation = true;
                         if (!animateFromOrb) _orbForm.HideOrb();
                     }
-                } else if (_windowMode == WindowMode.Console && WindowState == FormWindowState.Normal) {
+                } else if (leavingConsole && WindowState == FormWindowState.Normal) {
                     if (Width >= MinSharedWidthPx()) {
                         _sharedWidth = Width;
                         _sharedLogicalWidth = ClampLogicalWidth(Width);
@@ -2210,6 +2417,9 @@ namespace ContextCacheHost {
 
                 if (WindowState == FormWindowState.Maximized) {
                     WindowState = FormWindowState.Normal;
+                }
+                if (leavingConsole) {
+                    fromConsole = new Rectangle(Left, Top, Width, Height);
                 }
 
                 _windowMode = WindowMode.MiniBar;
@@ -2242,9 +2452,11 @@ namespace ContextCacheHost {
                         baseX = _orbAnchorRight ? (discX + orbPx - targetW) : discX;
                         baseY = discY + (orbPx - targetH) / 2;
                     }
-                } else if (_hasSavedMiniBarLocation) {
-                    baseX = _savedMiniBarLocation.X;
-                    baseY = _savedMiniBarLocation.Y;
+                } else if (leavingConsole) {
+                    // Collapse strictly in-place back to the current Console edge (bottom if expanded upward & untouched, otherwise top)
+                    baseX = fromConsole.Left;
+                    bool keepBottomAnchor = _consoleExpandedUpward && Math.Abs(fromConsole.Bottom - _consoleExpandAnchorBottom) <= 48;
+                    baseY = keepBottomAnchor ? (fromConsole.Bottom - targetH) : fromConsole.Top;
                 } else {
                     baseX = Left;
                     baseY = Top;
@@ -2253,7 +2465,8 @@ namespace ContextCacheHost {
                 clamped = ClampToWorkingArea(baseX, baseY, targetW, targetH);
                 _savedMiniBarLocation = clamped;
                 _hasSavedMiniBarLocation = true;
-                if (!animateFromOrb) {
+                animateFromConsole = leavingConsole && _webview != null && IsHandleCreated && fromConsole.Height > targetH + 4 && AreClientAnimationsEnabled();
+                if (!animateFromOrb && !animateFromConsole) {
                     uint flags = leavingOrb ? SWP_SHOWWINDOW : (SWP_NOZORDER | SWP_NOACTIVATE);
                     IntPtr zAfter = leavingOrb ? (TopMost ? new IntPtr(-1) : new IntPtr(-2)) : IntPtr.Zero;
                     SetWindowPos(Handle, zAfter, clamped.X, clamped.Y, targetW, targetH, flags);
@@ -2269,6 +2482,10 @@ namespace ContextCacheHost {
                 StartOrbToMiniBarMorph(fromDisc, new Rectangle(clamped.X, clamped.Y, targetW, targetH));
                 return;
             }
+            if (animateFromConsole) {
+                StartConsoleToMiniBarAnim(fromConsole, new Rectangle(clamped.X, clamped.Y, targetW, targetH));
+                return;
+            }
             SyncBounds();
             EmitHostState();
             EmitPersistentState(false);
@@ -2278,7 +2495,10 @@ namespace ContextCacheHost {
             CancelMorphAnimation();
             if (_orbForm != null && !_orbForm.IsDisposed) _orbForm.CancelPendingClick();
             bool leavingOrb = (_windowMode == WindowMode.Orb);
+            bool leavingMiniBar = (_windowMode == WindowMode.MiniBar);
             bool animateFromOrb = leavingOrb && _orbForm != null && !_orbForm.IsDisposed && _orbForm.Visible && _webview != null && IsHandleCreated;
+            Rectangle fromBar = leavingMiniBar ? new Rectangle(Left, Top, Width, Height) : Rectangle.Empty;
+            bool animateFromMiniBar = false;
             Point clamped;
             int targetW;
             int targetH;
@@ -2290,7 +2510,7 @@ namespace ContextCacheHost {
                         _hasOrbLocation = true;
                         if (!animateFromOrb) _orbForm.HideOrb();
                     }
-                } else if (_windowMode == WindowMode.MiniBar) {
+                } else if (leavingMiniBar) {
                     if (Width >= MinSharedWidthPx()) {
                         _sharedWidth = Width;
                         _sharedLogicalWidth = ClampLogicalWidth(Width);
@@ -2318,10 +2538,27 @@ namespace ContextCacheHost {
 
                 int baseX;
                 int baseY;
-                if (_hasSavedConsoleLocation) {
+                if (leavingMiniBar) {
+                    // Always anchor in-place from current MiniBar coordinates: expand down by default, up if docked near bottom
+                    baseX = fromBar.Left;
+                    int spaceBelow = wa.Bottom - fromBar.Top;
+                    int spaceAbove = fromBar.Bottom - wa.Top;
+                    if (spaceBelow >= targetH) {
+                        _consoleExpandedUpward = false;
+                        baseY = fromBar.Top;
+                    } else if (spaceAbove >= targetH || spaceAbove > spaceBelow) {
+                        _consoleExpandedUpward = true;
+                        baseY = Math.Max(wa.Top, fromBar.Bottom - targetH);
+                    } else {
+                        _consoleExpandedUpward = false;
+                        baseY = wa.Top;
+                    }
+                } else if (_hasSavedConsoleLocation) {
+                    _consoleExpandedUpward = false;
                     baseX = _savedConsoleLocation.X;
                     baseY = _savedConsoleLocation.Y;
                 } else if (leavingOrb) {
+                    _consoleExpandedUpward = false;
                     int padPx = (_orbForm != null && !_orbForm.IsDisposed)
                         ? _orbForm.ShadowPadPx()
                         : Math.Max(4, (int)Math.Round(OrbOverlayForm.ORB_SHADOW_PAD_LOGICAL * _dpiScale));
@@ -2331,6 +2568,7 @@ namespace ContextCacheHost {
                     baseX = _orbAnchorRight ? (discX + orbPx - targetW) : discX;
                     baseY = discY;
                 } else {
+                    _consoleExpandedUpward = false;
                     baseX = Left;
                     baseY = Top;
                 }
@@ -2338,7 +2576,9 @@ namespace ContextCacheHost {
                 clamped = ClampToWorkingArea(baseX, baseY, targetW, targetH);
                 _savedConsoleLocation = clamped;
                 _hasSavedConsoleLocation = true;
-                if (!animateFromOrb) {
+                _consoleExpandAnchorBottom = clamped.Y + targetH;
+                animateFromMiniBar = leavingMiniBar && _webview != null && IsHandleCreated && targetH > fromBar.Height + 4 && AreClientAnimationsEnabled();
+                if (!animateFromOrb && !animateFromMiniBar) {
                     uint flags = leavingOrb ? SWP_SHOWWINDOW : (SWP_NOZORDER | SWP_NOACTIVATE);
                     IntPtr zAfter = leavingOrb ? (TopMost ? new IntPtr(-1) : new IntPtr(-2)) : IntPtr.Zero;
                     SetWindowPos(Handle, zAfter, clamped.X, clamped.Y, targetW, targetH, flags);
@@ -2352,6 +2592,10 @@ namespace ContextCacheHost {
 
             if (animateFromOrb) {
                 StartOrbToConsoleFade(new Rectangle(clamped.X, clamped.Y, targetW, targetH));
+                return;
+            }
+            if (animateFromMiniBar) {
+                StartMiniBarToConsoleAnim(fromBar, new Rectangle(clamped.X, clamped.Y, targetW, targetH), _consoleExpandedUpward);
                 return;
             }
             SyncBounds();
@@ -2626,6 +2870,90 @@ namespace ContextCacheHost {
         }
 
         private bool _readyEmitted = false;
+        private volatile bool _stopControlReader = false;
+
+        private bool IsValidLoopbackReloadUrl(string rawUrl) {
+            if (string.IsNullOrWhiteSpace(rawUrl)) return false;
+            if (rawUrl.IndexOfAny(new char[] { '\r', '\n', '\0', '\t', ' ' }) >= 0) return false;
+            Uri uri;
+            if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out uri)) return false;
+            if (!string.Equals(uri.Scheme, "http", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!string.Equals(uri.Host, "127.0.0.1", StringComparison.Ordinal)) return false;
+            if (!string.IsNullOrEmpty(uri.UserInfo)) return false;
+            if (uri.Port <= 0 || uri.Port > 65535) return false;
+            if (!string.Equals(uri.AbsolutePath, "/", StringComparison.Ordinal)) return false;
+            if (string.IsNullOrEmpty(uri.Query) || uri.Query.IndexOf("token=", StringComparison.Ordinal) < 0) return false;
+            return true;
+        }
+
+        private void StartControlPipeReader() {
+            if (!Console.IsInputRedirected) return;
+            System.Threading.Thread t = new System.Threading.Thread(() => {
+                try {
+                    string line;
+                    while (!_stopControlReader && (line = Console.In.ReadLine()) != null) {
+                        string cmd = line.Trim();
+                        if (cmd.Length == 0) continue;
+                        if (cmd.StartsWith("RELOAD_URL:", StringComparison.Ordinal)) {
+                            string newUrl = cmd.Substring(11);
+                            if (IsValidLoopbackReloadUrl(newUrl) && !IsDisposed) {
+                                try {
+                                    BeginInvoke(new Action(() => {
+                                        try {
+                                            if (!IsDisposed && _webview != null) {
+                                                _url = newUrl;
+                                                int navHr = _webview.Navigate(newUrl);
+                                                try {
+                                                    if (navHr == 0) {
+                                                        Console.Out.WriteLine("RELOADED:nav_started");
+                                                    } else {
+                                                        Console.Out.WriteLine("RELOADED:nav_failed:hr=0x" + navHr.ToString("X8"));
+                                                    }
+                                                    Console.Out.Flush();
+                                                } catch {}
+                                            }
+                                        } catch {}
+                                    }));
+                                } catch {}
+                            }
+                        } else if (cmd.StartsWith("HOST_STATUS:", StringComparison.Ordinal)) {
+                            string statusJson = cmd.Substring(12).Trim();
+                            if (statusJson.StartsWith("{", StringComparison.Ordinal) && statusJson.EndsWith("}", StringComparison.Ordinal) && !IsDisposed) {
+                                try {
+                                    BeginInvoke(new Action(() => {
+                                        try {
+                                            if (!IsDisposed && _webview != null) {
+                                                PostJsonToWebView("{\"type\":\"host:status\",\"payload\":" + statusJson + "}");
+                                            }
+                                        } catch {}
+                                    }));
+                                } catch {}
+                            }
+                        } else if (string.Equals(cmd, "QUERY_STATE", StringComparison.Ordinal)) {
+                            if (!IsDisposed) {
+                                try {
+                                    BeginInvoke(new Action(() => {
+                                        try { if (!IsDisposed) EmitPersistentState(false); } catch {}
+                                    }));
+                                } catch {}
+                            }
+                        } else if (string.Equals(cmd, "CLOSE", StringComparison.Ordinal)) {
+                            if (!IsDisposed) {
+                                try {
+                                    BeginInvoke(new Action(() => {
+                                        try { if (!IsDisposed) Close(); } catch {}
+                                    }));
+                                } catch {}
+                            }
+                            break;
+                        }
+                    }
+                } catch {}
+            });
+            t.IsBackground = true;
+            t.Name = "HubControlPipeReader";
+            t.Start();
+        }
 
         protected override void OnShown(EventArgs e) {
             base.OnShown(e);
@@ -2636,6 +2964,7 @@ namespace ContextCacheHost {
             SyncBounds();
             if (!_readyEmitted) {
                 _readyEmitted = true;
+                StartControlPipeReader();
                 try {
                     Console.Out.WriteLine("READY:" + Handle.ToInt64());
                     Console.Out.Flush();
@@ -2705,6 +3034,7 @@ namespace ContextCacheHost {
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e) {
+            _stopControlReader = true;
             CancelMorphAnimation();
             if (_closeFallbackTimer != null) {
                 try { _closeFallbackTimer.Stop(); _closeFallbackTimer.Dispose(); } catch {}
@@ -2979,6 +3309,8 @@ namespace ContextCacheHost {
             if (_webview != null) {
                 long token;
                 _webview.add_WebMessageReceived(this, out token);
+                long navToken;
+                _webview.add_NavigationCompleted(this, out navToken);
                 _webview.Navigate(_url);
             }
             EnsureVisibleAndPinned();
@@ -3070,9 +3402,48 @@ namespace ContextCacheHost {
                 ApplyTheme(false);
             } else if (msg == "state:sync") {
                 EmitHostState();
+            } else if (msg == "cmd:shutdown_hub") {
+                try {
+                    Console.Out.WriteLine("CMD:SHUTDOWN_HUB");
+                    Console.Out.Flush();
+                } catch {}
+            } else if (msg == "cmd:retry_recovery") {
+                try {
+                    Console.Out.WriteLine("CMD:RETRY_RECOVERY");
+                    Console.Out.Flush();
+                } catch {}
+            } else if (msg.StartsWith("ui:data_applied:")) {
+                try {
+                    Console.Out.WriteLine("UI_DATA_APPLIED:" + msg.Substring(16));
+                    Console.Out.Flush();
+                } catch {}
             } else if (msg == "close") {
                 Close();
             }
+            return 0;
+        }
+
+        public int Invoke(ICoreWebView2 sender, ICoreWebView2NavigationCompletedEventArgs args) {
+            if (IsDisposed) return 0;
+            try {
+                int isSuccess = 0;
+                int webErr = 0;
+                ulong navId = 0;
+                if (args != null) {
+                    args.get_IsSuccess(out isSuccess);
+                    args.get_WebErrorStatus(out webErr);
+                    args.get_NavigationId(out navId);
+                }
+                string json = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{{\"ok\":{0},\"webErrorStatus\":{1},\"navigationId\":{2}}}",
+                    isSuccess != 0 ? "true" : "false",
+                    webErr,
+                    navId
+                );
+                Console.Out.WriteLine("NAV_COMPLETED:" + json);
+                Console.Out.Flush();
+            } catch {}
             return 0;
         }
     }

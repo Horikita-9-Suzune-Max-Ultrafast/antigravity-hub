@@ -27,11 +27,13 @@ import { createMonitorContextModule } from './modules/monitor-context.mjs';
 import { createMonitorCallsModule } from './modules/monitor-calls.mjs';
 import { createMonitorStatsModule } from './modules/monitor-stats.mjs';
 import { createMonitorVaultModule } from './modules/monitor-vault.mjs';
+import { createMcpAppBridgeTransport } from './monitor/transport.mjs';
+import { createMonitorController } from './monitor/controller.mjs';
+import { enhanceMcpVaultPanel } from './monitor/vault-mcp-bridge.mjs';
 import { createReviewModule } from './modules/review-module.mjs';
 import { createGovernanceModule } from './modules/governance-module.mjs';
 import { createPromptsModule } from './modules/prompts-module.mjs';
 import { createAppearanceModule } from './modules/appearance-module.mjs';
-import { createI18nModule } from './modules/i18n-module.mjs';
 import { createClientModsModule } from './modules/client-mods-module.mjs';
 import { createSettingsModule } from './modules/settings-module.mjs';
 import { createModelParamsModalModule } from './modules/model-params-modal.mjs';
@@ -56,9 +58,9 @@ const tr = (key, vars = null) => tUi(currentUiLang, key, vars);
 
 let mcpApp = null;
 let pollTimer = null;
-let launcherPollTimer = null;
-let autoLaunchAttempted = false;
 let autoPopoutTimer = null;
+let monitorCtrl = null;
+let monitorTransport = null;
 
 const rpc = createRpcClient({ getMcpApp: () => mcpApp, popoutToken: POPOUT_TOKEN });
 const callAppTool = (name, args = {}, options = {}) => rpc.callAppTool(name, args, options);
@@ -121,7 +123,6 @@ function renderAllSelects(fromPoll = false) {
   renderSelect('popoutSizeSelectHost', { id: 'popoutSize', value: state.config?.popout?.size || '460x720', options: getPopoutSizes(tr), fullWidth: true, skipIfOpen: fromPoll });
   reviewModule.renderSelects?.();
   promptsModule.renderSelects?.();
-  i18nModule.renderSelects?.();
   appearanceModule.renderSelects?.();
   clampOpenSelectMenus();
 }
@@ -192,17 +193,11 @@ const appearanceModule = createAppearanceModule({
   positionIndicator, renderCustomSelect: renderSelect, onOpenSettings: () => openSettingsPage(),
   onGoI18nPatch: () => switchModule('clientMods', 'runtime'), popoutToken: POPOUT_TOKEN,
 });
-const i18nModule = createI18nModule({
-  callAppTool, esc, showToast, openModal: modalCtrl.openModal, closeModal: modalCtrl.closeModal,
-  positionIndicator, renderCustomSelect: renderSelect,
-  isClientModsEnabled: () => isModuleEnabled(state.config, 'clientMods'),
-  onStatusChange: (data) => clientModsModule.handleI18nStatusChange(data, () => settingsModule.renderSettings()),
-  onOpenSettings: () => openSettingsPage(),
-});
 const clientModsModule = createClientModsModule({
-  state, tr, callAppTool, persistConfigPatch, i18nModule, appearanceModule,
+  state, tr, esc, callAppTool, persistConfigPatch, appearanceModule,
   positionIndicator, showToast, openModal: modalCtrl.openModal, closeModal: modalCtrl.closeModal,
   onOpenRuntime: () => switchModule('clientMods', 'runtime'),
+  onSettingsSync: () => settingsModule.renderSettings(),
   onModulesChanged: () => { syncModuleVisibility(); settingsModule.renderSettings(); },
 });
 const settingsModule = createSettingsModule({
@@ -279,6 +274,11 @@ function syncNavState() {
   document.getElementById('module-settings')?.classList.toggle('hidden', !state.settingsOpen);
   document.querySelectorAll('#consoleRail [data-module], #consoleTopBar [data-module]').forEach((btn) => { btn.dataset.active = String(btn.dataset.module === activeKey); });
   for (const id of ['railSettingsBtn', 'topBarSettingsBtn']) { const btn = document.getElementById(id); if (btn) btn.dataset.active = String(state.settingsOpen); }
+  // R2-2: Strict controller activate/deactivate on module transitions (zero idle timers/rAF when away)
+  if (!IS_POPOUT && monitorCtrl) {
+    if (!state.settingsOpen && state.activeModule === 'monitor') monitorCtrl.activate();
+    else monitorCtrl.deactivate();
+  }
 }
 
 function openSettingsPage() {
@@ -325,6 +325,10 @@ function switchTab(tab) {
   const valid = ['context', 'calls', 'stats', 'vault'];
   const next = valid.includes(tab) ? tab : 'context';
   state.activeTab = next;
+  if (!IS_POPOUT && monitorCtrl) {
+    monitorCtrl.switchTab(next);
+    return;
+  }
   for (const t of valid) {
     document.getElementById(`panel-${t}`)?.classList.toggle('hidden', t !== next);
   }
@@ -342,6 +346,9 @@ function applyUiLanguage(lang) {
   currentUiLang = next;
   if (state.config) state.config.uiLanguage = next;
   applyStaticTranslations(document, next);
+  if (!IS_POPOUT && monitorCtrl) {
+    monitorCtrl.setLang(next === 'en' ? 'en-US' : 'zh-CN');
+  }
   monitorContext.resetCache();
   monitorCalls.resetCache();
   monitorStats.resetCache();
@@ -361,79 +368,28 @@ function applyUiLanguage(lang) {
 }
 
 // =========================================================================
-// Global Launcher, Popout Sync & Polling
+// R2: Desktop Open/Focus (Legacy globalLauncherView hijack removed per Rev.1 §1.1/§8.3)
 // =========================================================================
-function updateLauncherUi() {
-  const status = state.popoutStatus || {};
-  const open = isPopoutOpen(status);
-  const setTxt = (id, txt) => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = txt;
-  };
-  setTxt('launcherTitle', open ? tr('launcher.titleRunning') : tr('launcher.titleStopped'));
-  setTxt('launcherOpenPopoutBtn', tr('launcher.btnFocus'));
-  setTxt('launcherPortBadge', open ? tr('launcher.statusRunning') : tr('launcher.statusStopped'));
-  const subEl = document.getElementById('launcherSubMeta');
-  if (subEl) {
-    subEl.textContent = open && status.port ? tr('launcher.subRunning', { port: status.port }) : tr('launcher.subStopped');
-  }
-  document.getElementById('launcherClosePopoutBtn')?.classList.toggle('hidden', !open);
-  const dot = document.getElementById('launcherStatusDot');
-  if (dot) dot.classList.toggle('hidden', !open);
-}
-
-function stopLauncherStatusPoller() {
-  if (launcherPollTimer) {
-    clearInterval(launcherPollTimer);
-    launcherPollTimer = null;
-  }
-}
-
-let launcherPollInFlight = false;
 let pollEpoch = 0;
-
-function enterGlobalLauncherMode(status = null) {
-  state.launcherMode = true;
-  if (status) state.popoutStatus = status;
-  document.getElementById('appShell')?.classList.add('hidden');
-  document.getElementById('globalLauncherView')?.classList.remove('hidden');
-  updateLauncherUi();
-  stopLauncherStatusPoller();
-  launcherPollTimer = setInterval(() => {
-    if (!state.launcherMode || launcherPollInFlight || document.visibilityState !== 'visible') return;
-    launcherPollInFlight = true;
-    void (async () => {
-      try {
-        const res = await callAppTool('app_config_manage', { action: 'get' });
-        if (res?.popoutStatus) {
-          state.popoutStatus = res.popoutStatus;
-          if (state.popoutStatus.userClosed || isPopoutClosed(state.popoutStatus)) {
-            exitGlobalLauncherMode();
-            return;
-          }
-          updateLauncherUi();
-        }
-      } catch {
-        /* ignore transient launcher poll errors */
-      } finally {
-        launcherPollInFlight = false;
-      }
-    })();
-  }, 2500);
-}
 
 function exitGlobalLauncherMode() {
   state.launcherMode = false;
-  stopLauncherStatusPoller();
-  document.getElementById('globalLauncherView')?.classList.add('hidden');
   document.getElementById('appShell')?.classList.remove('hidden');
   resizeScheduler.schedule();
-  void pollAll(true);
-  restartPollTimer();
+  if (!IS_POPOUT && monitorCtrl) void monitorCtrl.refresh({ force: true });
 }
 
 async function openPopoutWindow({ manual = false } = {}) {
   try {
+    if (!IS_POPOUT && monitorTransport) {
+      const res = await monitorTransport.openDesktop({ mode: state.config?.popout?.windowMode || 'console' });
+      if (res?.ok && manual) {
+        showToast(res.focused ? tr('toast.popoutFocused', { port: '' }) : tr('toast.popoutOpened'), 'success');
+      } else if (!res?.ok && manual) {
+        showToast(tr('toast.popoutFailed', { error: res?.code || res?.error || 'unavailable' }), 'error');
+      }
+      return;
+    }
     const { width, height } = parseSizeDimensions(state.config?.popout?.size || '460x720');
     const res = await callAppTool('app_config_manage', {
       action: 'open_popout',
@@ -444,13 +400,10 @@ async function openPopoutWindow({ manual = false } = {}) {
       windowMode: state.config?.popout?.windowMode || 'console',
     });
     if (res?.popoutStatus) state.popoutStatus = res.popoutStatus;
-    if (res?.opened || isPopoutOpen(res?.popoutStatus)) {
-      if (!IS_POPOUT) enterGlobalLauncherMode(res.popoutStatus);
-      if (manual) {
-        const port = res?.popoutStatus?.port || state.popoutStatus?.port || '';
-        const msgKey = res?.alreadyOpen ? 'toast.popoutFocused' : 'toast.popoutLaunched';
-        showToast(port ? tr(msgKey, { port }) : tr('toast.popoutOpened'), 'success');
-      }
+    if ((res?.opened || isPopoutOpen(res?.popoutStatus)) && manual) {
+      const port = res?.popoutStatus?.port || state.popoutStatus?.port || '';
+      const msgKey = res?.alreadyOpen ? 'toast.popoutFocused' : 'toast.popoutLaunched';
+      showToast(port ? tr(msgKey, { port }) : tr('toast.popoutOpened'), 'success');
     } else if (manual) {
       showToast(tr('toast.popoutFailed', { error: res?.error || 'unavailable' }), 'error');
     }
@@ -460,6 +413,13 @@ async function openPopoutWindow({ manual = false } = {}) {
 }
 
 async function pollAll(force = false) {
+  if (!IS_POPOUT && monitorCtrl) {
+    if (!force && document.visibilityState !== 'visible') return;
+    if (state.activeModule === 'monitor' && !state.settingsOpen) {
+      await monitorCtrl.refresh({ force });
+    }
+    return;
+  }
   if (state.launcherMode || state.sizeMoveActive) return;
   if (!force && document.visibilityState !== 'visible' && !(IS_NATIVE_POPOUT && state.windowMode === 'orb')) return;
   const epoch = ++pollEpoch;
@@ -530,22 +490,14 @@ async function hydrateInitialConfig() {
     if (IS_NATIVE_POPOUT) {
       nativeChrome.setWindowMode(state.config?.popout?.windowMode || 'console', { fromHost: true });
       postHostWindowMsg(state.windowPinned ? 'pin:1' : 'pin:0');
-    } else if (!IS_POPOUT) {
-      const pop = state.popoutStatus || {};
-      if (isPopoutOpen(pop)) return enterGlobalLauncherMode(pop);
-      if (state.config?.popout?.autoLaunchFromSidebar && !pop.userClosed && !autoLaunchAttempted) {
-        autoLaunchAttempted = true;
-        clearTimeout(autoPopoutTimer);
-        autoPopoutTimer = setTimeout(() => void openPopoutWindow({ manual: false }), 150);
-      }
     }
+    // R2: Never hijack sidebar into globalLauncherView when desktop window is open.
     const defMod = state.config?.console?.defaultModule;
     if (defMod && VALID_CONSOLE_MODULES.includes(defMod) && isModuleEnabled(state.config, defMod) && defMod !== state.activeModule) {
       switchModule(defMod);
     }
-    if (isModuleEnabled(state.config, 'clientMods') && state.patchSummary?.outdated && !state.i18nBannerDismissed && state.config?.i18n?.updateReminderEnabled !== false) {
-      document.getElementById('i18nUpdateBanner')?.classList.remove('hidden');
-    }
+    // I18N_ISOLATED: Keep localization update banner permanently hidden (zero disturbance).
+    document.getElementById('i18nUpdateBanner')?.classList.add('hidden');
   } catch {
     applyUiLanguage(DEFAULT_UI_LANG);
   }
@@ -555,25 +507,24 @@ async function bootstrap() {
   ensureIconSprite();
   applyStaticTranslations(document, currentUiLang);
   nativeChrome.setupNativeFramelessChrome();
-  monitorContext.bindEvents();
-  monitorCalls.bindEvents();
-  monitorStats.bindEvents();
-  monitorVault.bindEvents();
+  if (IS_POPOUT || !document.getElementById('hubMonitorRoot')) {
+    monitorContext.bindEvents(); monitorCalls.bindEvents(); monitorStats.bindEvents(); monitorVault.bindEvents();
+  }
   reviewModule.init();
   governanceModule.init();
   promptsModule.init();
   appearanceModule.init();
-  i18nModule.init();
   clientModsModule.init();
   settingsModule.bindEvents();
   modelParamsModal.bindEvents();
   bindGlobalUiEvents({
     state, prevDisplay, tr, getUiLang, isNativePopout: IS_NATIVE_POPOUT, rpc, callAppTool, persistConfigPatch, modalCtrl,
-    monitorContext, monitorCalls, monitorStats, monitorVault, reviewModule, governanceModule, promptsModule, appearanceModule, i18nModule,
+    monitorContext, monitorCalls, monitorStats, monitorVault, reviewModule, governanceModule, promptsModule, appearanceModule,
     settingsModule, nativeChrome, resizeScheduler, renderCallsSelects, renderVaultSelects, renderAllSelects,
     closeSelectMenus, closeKvPopovers, toggleKvPopover, switchModule, switchTab, openSettingsPage, closeSettingsPage,
     openPopoutWindow, exitGlobalLauncherMode, pollAll, restartPollTimer,
   });
+  document.getElementById('railDesktopBtn')?.addEventListener('click', () => void openPopoutWindow({ manual: true }));
   syncModuleVisibility();
   resizeScheduler.observe(document.getElementById('appShell'));
   resizeScheduler.observe(document.getElementById('mainSegNav'));
@@ -587,7 +538,7 @@ async function bootstrap() {
   } else {
     mcpApp = new App({ name: 'antigravity-hub', version: APP_VERSION });
     mcpApp.onhostcontextchanged = (ctx) => {
-      if (ctx?.theme) applyDocumentTheme(ctx.theme);
+      if (ctx?.theme) monitorCtrl ? monitorCtrl.handleHostThemeChange(ctx.theme) : applyDocumentTheme(ctx.theme);
       if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
       if (ctx?.styles?.css?.fonts) applyHostFonts(ctx.styles.css.fonts);
     };
@@ -598,7 +549,6 @@ async function bootstrap() {
         state.contextData = sc.context;
         if (sc.context.conversationId) state.activeConversationId = sc.context.conversationId;
         if (sc.context.projectDir) state.activeProjectDir = sc.context.projectDir;
-        monitorContext.renderContext(false);
       }
       if (sc.config) {
         state.config = sc.config;
@@ -625,10 +575,51 @@ async function bootstrap() {
     } catch {
       /* Standalone preview fallback */
     }
+
+    // R2-2: Mount shared monitor controller inside #hubMonitorRoot (zero global ID hijack)
+    const monitorRoot = document.getElementById('hubMonitorRoot');
+    if (monitorRoot) {
+      monitorTransport = createMcpAppBridgeTransport({
+        getMcpApp: () => mcpApp,
+        entryKind: urlParams.get('entryKind') || 'panel',
+      });
+      monitorCtrl = createMonitorController({
+        rootEl: monitorRoot,
+        transport: monitorTransport,
+        hostAdapter: {
+          initialLanguage: currentUiLang === 'en' ? 'en-US' : 'zh-CN',
+          initialHostTheme: mcpApp?.getHostContext?.()?.theme || getDocumentTheme(),
+          getScrollContainer: () => document.getElementById('consoleWorkspace'),
+          onResolvedTheme: (effTheme, prefTheme) => {
+            applyDocumentTheme(effTheme);
+            if (prefTheme === 'light' || prefTheme === 'dark') document.documentElement.dataset.themeOverride = 'true';
+            else delete document.documentElement.dataset.themeOverride;
+            monitorRoot.dataset.theme = effTheme;
+          },
+          onOpenSettings: () => openSettingsPage(),
+          showToast: (msg, tone) => showToast(msg, tone),
+          onAfterRender: ({ cur }) => {
+            if (cur?.conversationId) state.activeConversationId = cur.conversationId;
+          },
+          enhanceVaultPanel: (ctx) => enhanceMcpVaultPanel({
+            ...ctx,
+            transport: monitorTransport,
+            openSaveModal: () => modalCtrl.openModal('vaultSaveModal'),
+            openCapsuleModal: () => void monitorVault.openCapsuleModal(),
+            onAfterMutate: () => monitorCtrl?.refreshVault(),
+            showToast: (msg, tone) => showToast(msg, tone),
+          }),
+        },
+      });
+      window.__HUB_R2_MONITOR_CTRL__ = monitorCtrl;
+      window.addEventListener('beforeunload', () => { monitorCtrl?.dispose(); }, { once: true });
+    }
   }
 
   await hydrateInitialConfig();
-  if (!state.launcherMode) {
+  if (!IS_POPOUT && monitorCtrl) {
+    if (!state.settingsOpen && state.activeModule === 'monitor') monitorCtrl.activate();
+  } else if (!state.launcherMode) {
     await pollAll(true);
     restartPollTimer();
     monitorContext.startKvCountdownTimer();

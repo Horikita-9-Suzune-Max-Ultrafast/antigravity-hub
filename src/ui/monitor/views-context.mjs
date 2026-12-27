@@ -111,21 +111,28 @@ export function renderContextView({
     const ul = $('ctxStepsList');
     if (ul) {
       ul.classList.toggle('steps-list-capped', !showAll && items.length > MAX_VISIBLE);
-      ul.innerHTML = visibleItems
-        .map((st) => `<li class="step-row" data-status="${esc(st.status)}">${renderStepStatusIcon(st.status)}<span>${esc(st.title)}</span></li>`)
-        .join('');
+      const listSig = visibleItems.map((st) => `${st.status}:${st.title}`).join('\u001f');
+      if (ul.dataset.sig !== listSig) {
+        ul.dataset.sig = listSig;
+        ul.innerHTML = visibleItems
+          .map((st) => `<li class="step-row" data-status="${esc(st.status)}">${renderStepStatusIcon(st.status)}<span>${esc(st.title)}</span></li>`)
+          .join('');
+      }
     }
     const showAllBtn = $('ctxStepsShowAllBtn');
     if (showAllBtn) {
       if (items.length > MAX_VISIBLE) {
         showAllBtn.classList.remove('hidden');
-        showAllBtn.textContent = showAll
+        showAllBtn.dataset.expanded = String(showAll);
+        showAllBtn.setAttribute('aria-expanded', String(showAll));
+        const btnLabel = showAll
           ? en
             ? 'Show fewer steps'
             : '收起部分步骤'
           : en
             ? `Show all ${items.length} steps`
             : `展开全部 ${items.length} 步`;
+        showAllBtn.innerHTML = `<span>${esc(btnLabel)}</span><svg class="steps-expand-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>`;
       } else {
         showAllBtn.classList.add('hidden');
       }
@@ -279,7 +286,7 @@ export function renderContextView({
         ? `Latest: ${latestStr} tok/s | Avg: ${cur.avgTps != null ? Number(cur.avgTps).toFixed(1) : '—'} tok/s | ${timingInfo.tooltip}`
         : `最近请求: ${latestStr} tok/s | 会话均速: ${cur.avgTps != null ? Number(cur.avgTps).toFixed(1) : '—'} tok/s | ${timingInfo.tooltip}`;
     } else {
-      kpiTpsSubHost.innerHTML = `<span class="tech-tip-wrap"><button type="button" id="kpiTimingFallbackBtn" class="tech-status-inline" title="${esc(timingInfo.tooltip)}" aria-describedby="kpiTimingTooltip">${esc(timingInfo.label)}</button><span id="kpiTimingTooltip" class="tech-tip-popover mono-num" role="tooltip">${esc(timingInfo.tooltip)}</span></span>`;
+      kpiTpsSubHost.innerHTML = `<span class="tech-tip-wrap" data-align="right"><button type="button" id="kpiTimingFallbackBtn" class="tech-status-inline" title="${esc(timingInfo.tooltip)}" aria-describedby="kpiTimingTooltip">${esc(timingInfo.label)}</button><span id="kpiTimingTooltip" class="tech-tip-popover mono-num" role="tooltip">${esc(timingInfo.tooltip)}</span></span>`;
     }
   }
 
@@ -292,6 +299,9 @@ export function renderContextView({
     cur.totalCostUsd,
     cur.pricingStatus,
     {
+      useCurrency: true,
+      currency: state.statsCurrency,
+      cnyPerUsd: state.prefs?.cnyPerUsd,
       pricedSubtotalUsd: cur.pricedSubtotalUsd,
       pricedRequestCount: cur.pricedRequestCount,
       requestCount: cur.requestCount,

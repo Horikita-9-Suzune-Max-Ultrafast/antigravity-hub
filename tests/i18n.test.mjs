@@ -11,7 +11,14 @@ import {
   inspectAsarMarkers,
 } from '../src/core/i18n/detector.mjs';
 import { executePatchJob } from '../src/core/i18n/patch-worker.mjs';
-import { triggerApplyPatch, triggerRestorePatch, updateI18nConfig } from '../src/core/i18n/index.mjs';
+import {
+  I18N_ISOLATED,
+  handleI18nAction,
+  triggerApplyPatch,
+  triggerRestorePatch,
+  updateI18nConfig,
+  compileRuntimeBundle,
+} from '../src/core/i18n/index.mjs';
 import { DEFAULT_CONFIG, loadConfig, sanitizeConfig } from '../src/core/config.mjs';
 import { buildAsarFromMap, hasAsarFile, readAsarFile } from '../src/core/i18n/asar.mjs';
 import { createI18nModule } from '../src/ui/modules/i18n-module.mjs';
@@ -548,43 +555,89 @@ test('i18n UI module shows appVersion + Electron tooltip, 旧版备份 badge, an
   }
 });
 
-test('i18n defaults to disabled, blocks apply_patch until enabled, and keeps restore_patch available', async () => {
+test('i18n pure isolation: cannot be enabled, runtime bundle hard-locks zero translation, and legacy patched app.asar remains restorable', async () => {
+  assert.equal(I18N_ISOLATED, true);
   assert.equal(DEFAULT_CONFIG.i18n.enabled, false);
+  assert.equal(DEFAULT_CONFIG.i18n.menuLocalizationEnabled, false);
+  assert.equal(DEFAULT_CONFIG.i18n.updateReminderEnabled, false);
+  assert.equal(DEFAULT_CONFIG.i18n.collectUntranslated, false);
   assert.equal(DEFAULT_CONFIG.i18n.riskAcknowledgedAt, null);
-  assert.equal(sanitizeConfig({ i18n: { enabled: 'truthy', riskAcknowledgedAt: 'not-a-date' } }).i18n.riskAcknowledgedAt, null);
 
-  const root = makeTmpDir('cc-i18n-risk-gate-');
+  const sanitized = sanitizeConfig({
+    i18n: {
+      enabled: true,
+      menuLocalizationEnabled: true,
+      updateReminderEnabled: true,
+      collectUntranslated: true,
+      riskAcknowledgedAt: 'not-a-date',
+    },
+  });
+  assert.equal(sanitized.i18n.enabled, false);
+  assert.equal(sanitized.i18n.menuLocalizationEnabled, false);
+  assert.equal(sanitized.i18n.updateReminderEnabled, false);
+  assert.equal(sanitized.i18n.collectUntranslated, false);
+  assert.equal(sanitized.i18n.riskAcknowledgedAt, null);
+
+  const root = makeTmpDir('cc-i18n-isolated-');
   try {
-    const { dataDir, installDir } = createFakeInstall(root, {
+    const { dataDir, installDir, resourcesDir, asarPath } = createFakeInstall(root, {
       appVersion: '2.35.1',
       electronVersion: '34.2.0',
     });
     const opts = { dataDir, installDir };
 
-    // Default config must have i18n.enabled = false
+    // Default config & updateI18nConfig cannot enable localization
+    assert.equal(loadConfig(opts).i18n.enabled, false);
+    const updRes = updateI18nConfig({ enabled: true, riskAcknowledgedAt: new Date().toISOString() }, opts);
+    assert.equal(updRes.ok, false);
+    assert.equal(updRes.isolated, true);
+    assert.equal(updRes.code, 'I18N_ISOLATED');
     assert.equal(loadConfig(opts).i18n.enabled, false);
 
-    // apply_patch must reject while disabled
+    // compileRuntimeBundle hard-locks translation OFF and empties dictionaries
+    const compiled = compileRuntimeBundle(opts);
+    assert.equal(compiled.bundle.isolated, true);
+    assert.equal(compiled.bundle.config.translationEnabled, false);
+    assert.equal(compiled.bundle.config.menuLocalizationEnabled, false);
+    assert.equal(compiled.bundle.config.collectUntranslated, false);
+    assert.deepEqual(compiled.bundle.ui, {});
+    assert.deepEqual(compiled.bundle.menu, {});
+    assert.deepEqual(compiled.bundle.patterns, []);
+
+    // triggerApplyPatch rejects direct localization apply calls
     await assert.rejects(
       () => triggerApplyPatch({ skipProcessControl: true, relaunch: false }, opts),
-      /默认已关闭.*风控/
+      /I18N_ISOLATED/
     );
 
-    // Enable after acknowledging risk -> apply_patch succeeds
-    const ackTs = new Date().toISOString();
-    updateI18nConfig({ enabled: true, riskAcknowledgedAt: ackTs }, opts);
-    assert.equal(loadConfig(opts).i18n.enabled, true);
-    assert.equal(loadConfig(opts).i18n.riskAcknowledgedAt, ackTs);
+    // handleI18nAction blocks all mutating/localization actions with I18N_ISOLATED
+    for (const blockedAction of ['update_config', 'apply_patch', 'list_dict', 'upsert_entry', 'sync_community', 'refresh_bundle']) {
+      const blocked = await handleI18nAction({ action: blockedAction }, opts);
+      assert.equal(blocked.ok, false);
+      assert.equal(blocked.isolated, true);
+      assert.equal(blocked.code, 'I18N_ISOLATED');
+    }
 
-    const applyRes = await triggerApplyPatch({ skipProcessControl: true, relaunch: false }, opts);
-    assert.equal(applyRes.ok, true);
-    assert.equal(getI18nStatus(opts).status, 'patched_by_console');
+    // Simulate a legacy already-patched app.asar -> status & restore_patch MUST remain functional
+    const legacyPatch = await executePatchJob({
+      action: 'apply',
+      installDir,
+      resourcesDir,
+      asarPath,
+      dataDir,
+      skipProcessControl: true,
+      relaunch: false,
+    });
+    assert.equal(legacyPatch.ok, true);
 
-    // Disable again -> restore_patch must STILL succeed as safety escape hatch
-    updateI18nConfig({ enabled: false }, opts);
-    assert.equal(loadConfig(opts).i18n.enabled, false);
+    const statusRes = await handleI18nAction({ action: 'status' }, opts);
+    assert.equal(statusRes.status, 'patched_by_console');
+    assert.equal(statusRes.isolated, true);
 
-    const restoreRes = await triggerRestorePatch({ skipProcessControl: true, relaunch: false }, opts);
+    const restoreRes = await handleI18nAction(
+      { action: 'restore_patch', skipProcessControl: true, relaunch: false },
+      opts
+    );
     assert.equal(restoreRes.ok, true);
     assert.equal(getI18nStatus(opts).status, 'unpatched');
   } finally {

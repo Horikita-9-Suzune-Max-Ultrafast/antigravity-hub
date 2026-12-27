@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getPluginDeployDir } from '../src/core/paths.mjs';
-import { buildUi, buildStepsUi, buildPromptsUi } from '../src/ui/build-ui.mjs';
+import { buildAllUi } from '../src/ui/build-ui.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,15 +38,9 @@ export async function deployPlugin(options = {}) {
   const targetDir = path.resolve(options.targetDir || getPluginDeployDir(options));
   const pkg = JSON.parse(fs.readFileSync(path.join(SOURCE_ROOT, 'package.json'), 'utf8'));
 
-  // 1. Build self-contained single-file MCP App UIs
-  const uiRes = await buildUi({
-    outPath: path.join(SOURCE_ROOT, 'dist', 'dashboard.html'),
-  });
-  const stepsUiRes = await buildStepsUi({
-    outPath: path.join(SOURCE_ROOT, 'dist', 'steps.html'),
-  });
-  const promptsUiRes = await buildPromptsUi({
-    outPath: path.join(SOURCE_ROOT, 'dist', 'prompts.html'),
+  // 1. Build self-contained single-file MCP App UIs via unified deterministic entrypoint
+  const { dashboard: uiRes, steps: stepsUiRes, prompts: promptsUiRes, monitor: monUiRes } = await buildAllUi({
+    outDir: path.join(SOURCE_ROOT, 'dist'),
   });
 
   // 2. Ensure target directory exists and never contains node_modules
@@ -56,12 +50,26 @@ export async function deployPlugin(options = {}) {
     fs.rmSync(staleNodeModules, { recursive: true, force: true });
   }
 
-  // Clean managed subdirectories for idempotent sync (never delete unknown user files outside our bundle)
-  for (const managed of ['src', 'bin', 'dist', 'rules', 'skills', 'assets']) {
-    const p = path.join(targetDir, managed);
-    if (fs.existsSync(p)) {
-      fs.rmSync(p, { recursive: true, force: true });
+  // Clean managed subdirectories for idempotent sync (never delete unknown user files outside our bundle).
+  // On Windows, the host IDE may watch rules/skills directories and hold a directory handle (EPERM on rmdir);
+  // fall back to best-effort file pruning + in-place overwrite so live upgrades never abort halfway.
+  const pruneManagedDir = (dirPath) => {
+    if (!fs.existsSync(dirPath)) return;
+    try {
+      fs.rmSync(dirPath, { recursive: true, force: true });
+    } catch (err) {
+      if (err?.code !== 'EPERM' && err?.code !== 'EBUSY' && err?.code !== 'ENOTEMPTY') throw err;
+      for (const ent of fs.readdirSync(dirPath, { withFileTypes: true })) {
+        const child = path.join(dirPath, ent.name);
+        try {
+          if (ent.isDirectory()) pruneManagedDir(child);
+          else fs.unlinkSync(child);
+        } catch {}
+      }
     }
+  };
+  for (const managed of ['src', 'bin', 'dist', 'rules', 'skills', 'assets']) {
+    pruneManagedDir(path.join(targetDir, managed));
   }
 
   const manifestFiles = {};
@@ -95,18 +103,30 @@ export async function deployPlugin(options = {}) {
     targetDir
   );
   copyTreeFiltered(
+    path.join(SOURCE_ROOT, 'src', 'standalone'),
+    path.join(targetDir, 'src', 'standalone'),
+    manifestFiles,
+    targetDir
+  );
+  copyTreeFiltered(
     path.join(SOURCE_ROOT, 'bin'),
     path.join(targetDir, 'bin'),
     manifestFiles,
     targetDir
   );
 
-  // 5. Copy compiled single-file dashboard.html & steps.html
+  // 5. Copy compiled single-file dashboard.html, monitor.html, steps.html & prompts.html
   const destUiDir = path.join(targetDir, 'dist');
   fs.mkdirSync(destUiDir, { recursive: true });
   const destUiPath = path.join(destUiDir, 'dashboard.html');
   fs.copyFileSync(uiRes.outPath, destUiPath);
   manifestFiles['dist/dashboard.html'] = sha256File(destUiPath);
+  const srcMonitorPath = monUiRes?.outPath || path.join(SOURCE_ROOT, 'dist', 'monitor.html');
+  if (fs.existsSync(srcMonitorPath)) {
+    const destMonitorPath = path.join(destUiDir, 'monitor.html');
+    fs.copyFileSync(srcMonitorPath, destMonitorPath);
+    manifestFiles['dist/monitor.html'] = sha256File(destMonitorPath);
+  }
   const destStepsUiPath = path.join(destUiDir, 'steps.html');
   fs.copyFileSync(stepsUiRes.outPath, destStepsUiPath);
   manifestFiles['dist/steps.html'] = sha256File(destStepsUiPath);

@@ -1061,6 +1061,59 @@ export function createSettingsModule({
         }
       })();
     });
+
+    // R2-3 Safe Hooks 3-mode switcher (custom hooks protection & backup notice)
+    document.getElementById('settingsHooksModeSeg')?.addEventListener('click', (ev) => {
+      const btn = ev.target instanceof Element ? ev.target.closest('[data-hooks-mode]') : null;
+      if (!btn) return;
+      const mode = btn.dataset.hooksMode;
+      void (async () => {
+        try {
+          let res = await callAppTool('app_config_manage', { action: 'set_hooks_mode', mode, confirm: true });
+          if (res?.code === 'CUSTOM_HOOKS_DETECTED') {
+            const okOverwrite = typeof window !== 'undefined' && typeof window.confirm === 'function'
+              ? window.confirm(`检测到自定义 hooks.json（已备份至 ${res.backupPath || 'backups/'}），确认覆盖为 ${mode} 吗？`)
+              : false;
+            if (!okOverwrite) return;
+            res = await callAppTool('app_config_manage', { action: 'set_hooks_mode', mode, confirm: true, overwriteCustom: true });
+          }
+          if (res?.ok) {
+            const badge = document.getElementById('settingsHooksModeBadge');
+            if (badge) badge.textContent = res.mode;
+            document.querySelectorAll('#settingsHooksModeSeg [data-hooks-mode]').forEach((b) => {
+              b.dataset.active = String(b.dataset.hooksMode === res.mode);
+            });
+            const notice = document.getElementById('settingsHooksNotice');
+            if (notice) {
+              notice.textContent = res.reloadHint || '已写入本插件 hooks.json，请重载插件后生效。';
+              notice.classList.remove('hidden');
+            }
+            showToast(`Hooks 模式已切换为 ${res.mode}（需重载插件生效）`, 'success');
+          }
+        } catch (err) {
+          showToast(err?.message || String(err), 'error');
+        }
+      })();
+    });
+
+    // R2-3 Manual hub-daemon shutdown with explicit confirmation
+    document.getElementById('settingsShutdownDaemonBtn')?.addEventListener('click', () => {
+      const confirmed = typeof window !== 'undefined' && typeof window.confirm === 'function'
+        ? window.confirm('确认停止统一监控核心（hub-daemon）吗？停止后将写入 shutdown-intent.json，不会自动重启。')
+        : false;
+      if (!confirmed) return;
+      void (async () => {
+        try {
+          const res = await callAppTool('app_monitor_rpc', {
+            action: 'shutdown_daemon',
+            payload: { confirm: true, reason: 'user_shutdown' },
+          });
+          showToast(res?.ok !== false ? '监控核心正在优雅停止' : (res?.code || '停止失败'), res?.ok !== false ? 'success' : 'error');
+        } catch (err) {
+          showToast(err?.message || String(err), 'error');
+        }
+      })();
+    });
   }
 
   return {

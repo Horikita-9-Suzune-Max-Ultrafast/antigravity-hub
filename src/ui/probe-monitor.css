@@ -1,0 +1,70 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --border: #dfe3ea;
+  --text: #1b2230;
+  --muted: #5a6475;
+  --accent: #2563eb;
+  --ok: #15803d;
+  --err: #b91c1c;
+}
+[data-theme="dark"] {
+  --bg: #11151d;
+  --surface: #181f2c;
+  --border: #2a3446;
+  --text: #e6ebf2;
+  --muted: #93a1b5;
+  --accent: #60a5fa;
+  --ok: #4ade80;
+  --err: #f87171;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 12px;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 12px;
+  background: var(--bg);
+  color: var(--text);
+}
+.probe-shell { display: flex; flex-direction: column; gap: 10px; max-width: 960px; margin: 0 auto; }
+.probe-hdr {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+}
+.probe-hdr h1 { margin: 0; font-size: 14px; }
+.probe-sub { margin: 2px 0 0; color: var(--muted); font-size: 11px; }
+.probe-badge {
+  padding: 3px 8px; border-radius: 999px; font-size: 10px; font-weight: 700;
+  border: 1px solid var(--border); color: var(--muted);
+}
+.probe-badge.ok { color: var(--ok); border-color: var(--ok); }
+.probe-badge.err { color: var(--err); border-color: var(--err); }
+.probe-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px;
+}
+.probe-card {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 8px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+}
+.probe-card .lbl { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.probe-card strong { font-size: 12px; word-break: break-all; }
+.mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.probe-controls, .probe-pin-row {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+}
+button, select {
+  padding: 5px 10px; font-size: 11px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+select { min-width: 220px; flex: 1; }
+.probe-log-wrap {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+}
+.probe-log-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; color: var(--muted); font-size: 11px; }
+.probe-log {
+  margin: 0; max-height: 200px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; line-height: 1.4;
+}

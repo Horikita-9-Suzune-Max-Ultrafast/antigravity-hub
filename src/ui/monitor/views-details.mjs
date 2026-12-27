@@ -422,7 +422,7 @@ export function renderDetailsView({ $, state, cur, analysis, t, renderCustomSele
   host.innerHTML = `
     <div class="agy-group overflow-hidden panel-enter">
       <div class="overflow-x-auto">
-        <table class="calls-table">
+        <table class="calls-table calls-table-r2">
           <thead>
             <tr>
               <th>${esc(t('calls.colStep'))}</th>
@@ -443,15 +443,17 @@ export function renderDetailsView({ $, state, cur, analysis, t, renderCustomSele
                 const costDisp = getCostDisplay(c.estimatedCostUsd, c.pricingStatus, {}, state.lang, t);
                 const tpsTxt = c.effectiveTps != null ? `${Number(c.effectiveTps).toFixed(1)}` : '—';
                 const durTxt = c.durationMs != null ? `${(Number(c.durationMs) / 1000).toFixed(1)}s` : '—';
+                const deltaLbl = en ? 'Delta' : '增长';
+                const inLbl = en ? 'In' : '未缓存';
                 return `
                   <tr class="call-row ${hl}" data-call-uid="${esc(c.callUid)}" data-step-idx="${esc(c.stepIndex)}" data-expanded="${expanded}">
-                    <td class="mono-num font-medium whitespace-nowrap">#${esc(c.stepIndex)}</td>
-                    <td class="calls-model-cell truncate" style="max-width:130px;" title="${esc(c.model || '')}">${esc(c.model || '—')}</td>
-                    <td class="text-right mono-num whitespace-nowrap">${esc(fmtDelta(c.deltaContextTokens))}</td>
-                    <td class="text-right mono-num whitespace-nowrap">${esc(fmtK(c.inputTokens))}</td>
-                    <td class="text-right mono-num whitespace-nowrap text-muted">${esc(tpsTxt)} / ${esc(durTxt)}</td>
-                    <td class="text-right mono-num whitespace-nowrap ${cacheDisp.toneClass}">${esc(cacheDisp.text)}${cacheDisp.badge ? ` <span class="agy-pill" data-tone="${cacheDisp.pillTone}">${esc(cacheDisp.badge)}</span>` : ''}</td>
-                    <td class="text-right mono-num whitespace-nowrap ${costDisp.muted ? 'text-muted' : 'text-fg'}">${esc(costDisp.short)}</td>
+                    <td class="calls-col-step mono-num font-medium whitespace-nowrap">#${esc(c.stepIndex)}</td>
+                    <td class="calls-col-model calls-model-cell truncate" title="${esc(c.model || '')}">${esc(c.model || '—')}</td>
+                    <td class="calls-col-delta text-right mono-num whitespace-nowrap"><span class="calls-col-label">${esc(deltaLbl)}</span>${esc(fmtDelta(c.deltaContextTokens))}</td>
+                    <td class="calls-col-uncached text-right mono-num whitespace-nowrap"><span class="calls-col-label">${esc(inLbl)}</span>${esc(fmtK(c.inputTokens))}</td>
+                    <td class="calls-col-tps text-right mono-num whitespace-nowrap text-muted">${esc(tpsTxt)} / ${esc(durTxt)}</td>
+                    <td class="calls-col-cache text-right mono-num whitespace-nowrap ${cacheDisp.toneClass}">${esc(cacheDisp.text)}${cacheDisp.badge ? ` <span class="agy-pill" data-tone="${cacheDisp.pillTone}">${esc(cacheDisp.badge)}</span>` : ''}</td>
+                    <td class="calls-col-cost text-right mono-num whitespace-nowrap ${costDisp.muted ? 'text-muted' : 'text-fg'}">${esc(costDisp.short)}</td>
                   </tr>
                   ${expanded ? `<tr class="call-anatomy-row"><td colspan="7" style="padding:0;">${buildStepAnatomyHtml(c, state.lang, t, { showJumpToGrowth: true })}</td></tr>` : ''}`;
               })

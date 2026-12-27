@@ -81,8 +81,11 @@ export function renderCustomSelect(
 }
 
 export function renderPollSelect(fromPoll, { state, tr, getUiLang }) {
-  const host = document.getElementById('pollIntervalHost');
-  if (!host) return;
+  const hosts = [
+    document.getElementById('pollIntervalHost'),
+    document.getElementById('settingsPollHost'),
+  ].filter(Boolean);
+  if (hosts.length === 0) return;
   const isOpen = state.openSelectId === 'pollInterval';
   if (fromPoll && isOpen) return;
   const pollOptions = getPollOptions(tr);
@@ -91,13 +94,11 @@ export function renderPollSelect(fromPoll, { state, tr, getUiLang }) {
   const isLive = Number(val) > 0;
   const lang = getUiLang();
   const sig = `${lang}|${val}|${isOpen ? 1 : 0}|${isLive ? 1 : 0}`;
-  if (host.dataset.selectSig === sig) return;
-  host.dataset.selectSig = sig;
 
   const checkSvg = renderIcon('check', { size: 14, className: 'shrink-0' });
   const chevronSvg = renderIcon('chevron-down', { size: 12, className: 'agy-select-chevron' });
 
-  host.innerHTML = `
+  const html = `
     <button type="button" class="agy-select-trigger pill-trigger" aria-expanded="${isOpen}" data-select-toggle="pollInterval" title="${esc(tr('monitor.header.pollTitle'))}">
       ${
         isLive
@@ -118,6 +119,12 @@ export function renderPollSelect(fromPoll, { state, tr, getUiLang }) {
         )
         .join('')}
     </div>`;
+
+  for (const host of hosts) {
+    if (host.dataset.selectSig === sig) continue;
+    host.dataset.selectSig = sig;
+    host.innerHTML = html;
+  }
 }
 
 export function renderFollowToggle({ state, tr, getUiLang }) {

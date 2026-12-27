@@ -6,9 +6,8 @@ import { loadConfig, saveConfig } from '../src/core/config.mjs';
 import { MODULE_REGISTRY, OPTIONAL_MODULE_IDS, isModuleEnabled } from '../src/core/module-registry.mjs';
 import { runDoctor, repairLocalState, exportBackup } from '../src/core/doctor.mjs';
 import {
+  buildI18nIsolatedResponse,
   getI18nStatus,
-  refreshRuntimeBundle,
-  triggerApplyPatch,
   triggerRestorePatch,
 } from '../src/core/i18n/index.mjs';
 import {
@@ -205,24 +204,13 @@ async function main() {
     case 'i18n': {
       const sub = rest[0] || 'status';
       if (sub === 'status') {
-        const st = getI18nStatus(opts);
+        const st = { ...getI18nStatus(opts), isolated: true };
         const lines = [
-          `Status: ${st.status} | Version: ${st.appVersion || 'unknown'}`,
+          `Status: ${st.status} | Version: ${st.appVersion || 'unknown'} | Localization: ISOLATED (Official Chinese)`,
           `Install Dir: ${st.installDir || '(not found)'}`,
           `Clean Backup: ${st.hasCleanBackup ? 'YES' : 'NO'} (${(st.backups || []).map((b) => b.name).join(', ') || 'none'})`,
-          `Active Dict Entries: ${st.dictStats?.totalActive ?? 0}`,
         ];
         print(st, lines.join('\n'));
-        break;
-      }
-      if (sub === 'refresh') {
-        const res = refreshRuntimeBundle(opts);
-        print(res, `Compiled runtime bundle: ${res.bundlePath} (${res.stats.totalActive} active entries)`);
-        break;
-      }
-      if (sub === 'apply') {
-        const res = await triggerApplyPatch({ sync: Boolean(flags.sync), skipProcessControl: Boolean(flags['skip-process']) }, opts);
-        print(res, res.message || `Applied localization patch (${res.status || 'ok'})`);
         break;
       }
       if (sub === 'restore') {
@@ -230,7 +218,13 @@ async function main() {
         print(res, res.message || `Restored original app.asar (${res.status || 'ok'})`);
         break;
       }
-      console.error('Usage: ctx i18n <status|refresh|apply|restore> [--json]');
+      if (sub === 'apply' || sub === 'refresh') {
+        const res = buildI18nIsolatedResponse(sub);
+        print(res, `[${res.code}] ${res.message}`);
+        process.exitCode = 1;
+        break;
+      }
+      console.error('Usage: ctx i18n <status|restore> [--json]');
       process.exit(1);
     }
     case 'gov': {

@@ -65,43 +65,64 @@ function renderNodeCard(n, selectedConvId, { isOrphan, missingParentId, reason, 
   const hopTxt = `Hop ${n.hop ?? 0}/${maxH}`;
   const endTxt = n.endTokens != null ? fmtK(n.endTokens) : '—';
   const peakTxt = n.peakTokens != null ? fmtK(n.peakTokens) : '—';
-  const relLabel = isOrphan
-    ? reason === 'relation_unknown'
-      ? en
-        ? 'Parent unknown'
-        : '父子关系未知'
-      : en
-        ? `Missing parent (${String(missingParentId).slice(0, 8)})`
-        : `缺少父节点 (${String(missingParentId).slice(0, 8)})`
-    : n.parentConversationId
-      ? n.releasedTokens != null
-        ? n.releasedTokens < 0
-          ? `${en ? 'Net +' : '净增加 '}${fmtK(Math.abs(n.releasedTokens))}`
-          : `${en ? 'Rel ' : '释放 '}${fmtK(n.releasedTokens)}`
+  const reqTxt = n.requestCount != null ? `${n.requestCount}` : '—';
+
+  let relTone = 'neutral';
+  let relLabel = en ? 'Root' : '根会话';
+  let relTitle = relLabel;
+  if (isOrphan) {
+    relTone = 'warning';
+    relLabel = reason === 'relation_unknown' ? (en ? 'Parent unknown' : '关系未知') : (en ? 'Missing parent' : '缺少父节点');
+    relTitle =
+      reason === 'relation_unknown'
+        ? relLabel
         : en
-          ? 'Rel —'
-          : '释放 —'
-      : en
-        ? 'Root session'
-        : '根会话';
+          ? `Missing parent (${String(missingParentId || '')})`
+          : `缺少父节点 (${String(missingParentId || '')})`;
+  } else if (n.parentConversationId) {
+    if (n.releasedTokens != null) {
+      if (n.releasedTokens < 0) {
+        relTone = 'warning';
+        relLabel = `${en ? 'Net +' : '净增 '}${fmtK(Math.abs(n.releasedTokens))}`;
+      } else {
+        relTone = 'success';
+        relLabel = `${en ? 'Freed ' : '释放 '}${fmtK(n.releasedTokens)}`;
+      }
+      relTitle = relLabel;
+    } else {
+      relLabel = en ? 'Child' : '接力子节点';
+      relTitle = relLabel;
+    }
+  } else {
+    relTone = 'primary';
+  }
 
   const endLbl = en ? 'End' : '终点';
   const peakLbl = en ? 'Peak' : '峰值';
+  const stepsLbl = en ? 'Req' : '步数';
   const shortTitle = n.title || n.conversationId.slice(0, 12);
+  const cacheStr = fmtRatioPct(n.weightedCacheRate);
+  const cacheCls = n.weightedCacheRate != null && n.weightedCacheRate >= 0.85 ? 'text-success' : '';
 
   return `
     <div class="relay-node-col">
       <button type="button" class="relay-node" data-relay-conv-id="${esc(n.conversationId)}" data-active="${isSel}" data-orphan="${Boolean(isOrphan)}" aria-pressed="${isSel}">
-        <span class="flex items-center justify-between gap-1">
-          <span class="inline-flex items-center gap-1 text-xs font-semibold mono-num ${isSel ? 'text-primary' : 'text-fg'}">
-            ${n.isActiveBranch === true ? `<span class="relay-active-branch-dot" title="${esc(en ? 'Active branch' : '活跃分支')}"></span>` : ''}
-            <span>${esc(hopTxt)}</span>
+        <span class="relay-node-top">
+          <span class="relay-node-badges">
+            <span class="relay-hop-badge mono-num">
+              ${n.isActiveBranch === true ? `<span class="relay-active-branch-dot" title="${esc(en ? 'Active branch' : '活跃分支')}"></span>` : ''}
+              <span>${esc(hopTxt)}</span>
+            </span>
+            <span class="relay-role-pill mono-num" data-tone="${relTone}" title="${esc(relTitle)}">${esc(relLabel)}</span>
           </span>
-          <span class="text-xs mono-num text-muted">${esc(fmtRatioPct(n.weightedCacheRate))}</span>
+          <span class="relay-cache-pill mono-num ${cacheCls}" title="${esc(en ? 'Weighted cache hit rate' : '加权缓存命中率')}">${esc(cacheStr)}</span>
         </span>
-        <span class="text-xs font-medium text-fg truncate" title="${esc(shortTitle)}">${esc(shortTitle)}</span>
-        <span class="text-xs mono-num text-muted whitespace-nowrap">${endLbl} ${esc(endTxt)} | ${peakLbl} ${esc(peakTxt)}</span>
-        <span class="text-xs mono-num ${isOrphan ? 'text-warning' : 'text-muted'}">${esc(relLabel)}</span>
+        <span class="relay-node-title" title="${esc(shortTitle)}">${esc(shortTitle)}</span>
+        <span class="relay-node-metrics mono-num">
+          <span class="relay-metric"><span>${esc(endLbl)}</span><strong>${esc(endTxt)}</strong></span>
+          <span class="relay-metric"><span>${esc(peakLbl)}</span><strong>${esc(peakTxt)}</strong></span>
+          <span class="relay-metric"><span>${esc(stepsLbl)}</span><strong>${esc(reqTxt)}</strong></span>
+        </span>
       </button>
     </div>`;
 }
@@ -200,17 +221,30 @@ export function renderRelayDeltaBoxHtml(sel, topo, lang) {
       : '—';
 
   const title = sel.title || sel.conversationId.slice(0, 12);
-  const peakRow = `${en ? 'End' : '终点'} ${fmtK(sel.endTokens)} | ${en ? 'Peak' : '峰值'} ${fmtK(sel.peakTokens)} | ${sel.requestCount ?? 0} ${en ? 'req' : '步'}`;
+  const relTone = isUnlinked ? 'warning' : sel.releasedTokens != null && sel.releasedTokens > 0 ? 'success' : 'primary';
 
   return `
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <span class="font-semibold text-fg">${esc(title)} <span class="mono-num text-muted">(${esc(sel.conversationId.slice(0, 12))})</span></span>
-      <span class="agy-pill mono-num" data-tone="${isUnlinked ? 'warning' : 'primary'}">${esc(relDisp)}</span>
+      <span class="font-semibold text-fg truncate">${esc(title)} <span class="mono-num text-muted">(${esc(sel.conversationId.slice(0, 12))})</span></span>
+      <span class="agy-pill mono-num" data-tone="${relTone}">${esc(relDisp)}</span>
     </div>
-    <div class="mono-num text-muted">
-      ${esc(parent ? (en ? 'Parent snapshot/end' : '父交接终点/快照') : en ? 'Parent' : '父节点')}: <strong class="text-fg">${esc(parent ? parentEndDisp : '—')}</strong>
-      → ${esc(en ? 'Child start' : '子起点')}: <strong class="text-fg">${esc(childStartDisp)}</strong>
-      | ${esc(peakRow)}
+    <div class="relay-delta-grid mono-num">
+      <div class="relay-delta-cell">
+        <span class="text-muted">${esc(parent ? (en ? 'Parent handoff' : '父交接终点/快照') : en ? 'Parent' : '父节点')}</span>
+        <strong class="text-fg">${esc(parent ? parentEndDisp : '—')}</strong>
+      </div>
+      <div class="relay-delta-cell">
+        <span class="text-muted">${esc(en ? 'Child start' : '子会话起点')}</span>
+        <strong class="text-fg">${esc(childStartDisp)}</strong>
+      </div>
+      <div class="relay-delta-cell">
+        <span class="text-muted">${esc(en ? 'End / Peak' : '终点 / 峰值')}</span>
+        <strong class="text-fg">${esc(fmtK(sel.endTokens))} / ${esc(fmtK(sel.peakTokens))}</strong>
+      </div>
+      <div class="relay-delta-cell">
+        <span class="text-muted">${esc(en ? 'Requests' : '请求步数')}</span>
+        <strong class="text-fg">${esc(String(sel.requestCount ?? 0))} ${esc(en ? 'req' : '步')}</strong>
+      </div>
     </div>
-    <div class="text-muted">${esc(basisNote)}</div>`;
+    <div class="text-muted pt-1">${esc(basisNote)}</div>`;
 }

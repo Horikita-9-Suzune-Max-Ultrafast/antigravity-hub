@@ -29,10 +29,18 @@ export function createMonitorRpc({ token = '' } = {}) {
     });
     const data = await resp.json().catch(() => null);
     if (!resp.ok) {
-      throw new Error(data?.structuredContent?.error || data?.content?.[0]?.text || `HTTP ${resp.status}`);
+      const sc = data?.structuredContent;
+      const err = new Error(sc?.error || data?.error || data?.content?.[0]?.text || `HTTP ${resp.status}`);
+      err.code = sc?.code || data?.code || null;
+      err.statusCode = resp.status;
+      throw err;
     }
     if (data?.isError) {
-      throw new Error(data?.structuredContent?.error || data?.content?.[0]?.text || 'RPC error');
+      const sc = data?.structuredContent;
+      const err = new Error(sc?.error || data?.error || data?.content?.[0]?.text || 'RPC error');
+      err.code = sc?.code || data?.code || null;
+      err.statusCode = sc?.statusCode || null;
+      throw err;
     }
     return data?.structuredContent ?? data;
   }

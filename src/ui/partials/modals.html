@@ -108,11 +108,11 @@
     </form>
   </div>
 
-  <!-- 模态框 4：汉化 / 还原补丁确认 -->
+  <!-- 模态框 4：运行时补丁 / 还原原版确认 -->
   <div id="i18nPatchConfirmModal" class="modal-backdrop" data-open="false">
     <div class="modal-card p-5 space-y-4">
       <div class="flex items-center justify-between gap-2">
-        <span id="i18nPatchConfirmTitle" class="text-base font-semibold">确认应用界面汉化</span>
+        <span id="i18nPatchConfirmTitle" class="text-base font-semibold">确认还原 Antigravity 原版</span>
         <button type="button" data-close-modal="i18nPatchConfirmModal" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
       </div>
       <div id="i18nPatchConfirmBody" class="space-y-2.5 text-xs text-muted leading-relaxed">
@@ -134,17 +134,17 @@
   <div id="i18nRiskModal" class="modal-backdrop" data-open="false">
     <div class="modal-card p-5 space-y-4">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-base font-semibold text-fg" data-i18n="clientMods.riskModal.title">风险提示：开启客户端增强（界面汉化 / 本地壁纸）</span>
+        <span class="text-base font-semibold text-fg" data-i18n="clientMods.riskModal.title">风险提示：开启客户端增强（本地壁纸）</span>
         <button type="button" data-close-modal="i18nRiskModal" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
       </div>
       <div class="space-y-3 text-xs text-muted leading-relaxed">
         <div class="agy-subtle agy-err-border p-3.5 space-y-2">
           <div class="font-semibold" style="color: var(--error);" data-i18n="clientMods.riskModal.lead">此模块默认关闭，启用前请务必了解以下风险：</div>
           <ul class="m-0 pl-4 space-y-1.5">
-            <li>共用核心注入：界面汉化与本地壁纸共用 resources/app.asar 注入运行时，会破坏官方完整性与数字签名校验。</li>
-            <li>账号风控风险：修改客户端文件可能触发官方反篡改检测，存在限流、异常登出甚至账号受限风险（仅开壁纸同样面临同等风险）。</li>
+            <li>修改客户端文件：本地壁纸引擎需向 resources/app.asar 注入渲染运行时，会破坏官方完整性与数字签名校验。</li>
+            <li>账号风控风险：修改客户端文件可能触发官方反篡改检测，存在限流、异常登出甚至账号受限风险。</li>
             <li>更新与稳定性：官方自动更新时可能出现校验失败、补丁失效或启动异常。</li>
-            <li>纯安全替代：Antigravity Hub 控制台已原生支持中英文，保持关闭不影响监控、审查、治理与记忆库全部核心功能。</li>
+            <li>纯安全替代：保持关闭不影响监控、审查、治理、提示词预设与记忆库全部核心功能。</li>
           </ul>
         </div>
         <label class="flex items-start gap-2 cursor-pointer select-none text-fg">
@@ -157,75 +157,6 @@
         <button id="i18nRiskConfirmBtn" type="button" class="agy-btn agy-btn-danger" disabled data-i18n="clientMods.riskModal.confirm">确认承担风险并开启</button>
       </div>
     </div>
-  </div>
-
-  <!-- 模态框 5：新增 / 编辑词典词条 -->
-  <div id="i18nEntryModal" class="modal-backdrop" data-open="false">
-    <form id="i18nEntryForm" class="modal-card p-5 space-y-4">
-      <div class="flex items-center justify-between gap-2">
-        <span id="i18nEntryModalTitle" class="text-base font-semibold">新增 / 覆盖词条</span>
-        <button type="button" data-close-modal="i18nEntryModal" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
-      </div>
-      <div class="space-y-3 text-xs">
-        <div class="space-y-1.5">
-          <div class="text-muted font-medium">作用范围</div>
-          <div class="agy-select-wrap w-full" id="i18nEntryScopeHost"></div>
-        </div>
-        <label class="space-y-1.5 block">
-          <span class="text-muted font-medium block">英文原文（精确匹配）</span>
-          <input id="i18nEntryEnInput" required placeholder="例如：New Conversation" class="agy-input w-full mono-num" />
-        </label>
-        <label class="space-y-1.5 block">
-          <span class="text-muted font-medium block">中文译文</span>
-          <input id="i18nEntryZhInput" required placeholder="例如：新建对话" class="agy-input w-full" />
-        </label>
-        <div class="flex items-center justify-between gap-3 pt-1">
-          <span class="text-muted">禁用此词条（保留原文不翻译）</span>
-          <button id="i18nEntryDisabledSwitch" type="button" class="agy-switch" data-on="false"><span class="agy-switch-thumb"></span></button>
-        </div>
-      </div>
-      <div class="flex justify-end gap-2 pt-1">
-        <button type="button" data-close-modal="i18nEntryModal" class="agy-btn agy-btn-secondary">取消</button>
-        <button type="submit" class="agy-btn agy-btn-primary">保存并热更新</button>
-      </div>
-    </form>
-  </div>
-
-  <!-- 模态框 6：导入词典 JSON -->
-  <div id="i18nImportModal" class="modal-backdrop" data-open="false">
-    <form id="i18nImportForm" class="modal-card wide p-5 space-y-4">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-base font-semibold">导入词典 JSON</span>
-        <button type="button" data-close-modal="i18nImportModal" class="agy-btn agy-btn-secondary agy-icon-btn"><svg width="14" height="14" class="agy-ico" aria-hidden="true"><use href="#ico-close"/></svg></button>
-      </div>
-      <p class="text-xs text-muted m-0 leading-relaxed">
-        自动兼容扁平映射 <span class="mono-num">{ "English": "中文" }</span>、分组格式 <span class="mono-num">{ ui, menu, patterns }</span> 及社区嵌套词典格式。
-      </p>
-      <div class="space-y-3 text-xs">
-        <div class="grid-2">
-          <div class="space-y-1.5">
-            <div class="text-muted font-medium">导入目标层</div>
-            <div class="agy-select-wrap w-full" id="i18nImportTargetHost"></div>
-          </div>
-          <div class="space-y-1.5">
-            <div class="text-muted font-medium">合并方式</div>
-            <div class="agy-select-wrap w-full" id="i18nImportModeHost"></div>
-          </div>
-        </div>
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-muted font-medium">JSON 内容</span>
-          <label class="agy-link-btn cursor-pointer">
-            <span>从本地文件读取...</span>
-            <input id="i18nImportFileInput" type="file" accept=".json,application/json" class="hidden" />
-          </label>
-        </div>
-        <textarea id="i18nImportTextarea" required rows="7" placeholder='{&#10;  "New Conversation": "新建对话"&#10;}' class="agy-textarea w-full mono-num scroll-thin"></textarea>
-      </div>
-      <div class="flex justify-end gap-2 pt-1">
-        <button type="button" data-close-modal="i18nImportModal" class="agy-btn agy-btn-secondary">取消</button>
-        <button type="submit" class="agy-btn agy-btn-primary">导入并刷新词典</button>
-      </div>
-    </form>
   </div>
 
   <!-- 模态框 7：生态治理 Diff 确认 -->

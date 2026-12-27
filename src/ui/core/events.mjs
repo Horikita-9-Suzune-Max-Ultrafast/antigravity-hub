@@ -115,13 +115,14 @@ export function bindGlobalUiEvents({
       return;
     }
     renderAllSelects();
-    if (await reviewModule.handleSelectPick?.(id, val)) return;
+    if (await reviewModule?.handleSelectPick?.(id, val)) return;
     if (await promptsModule?.handleSelectPick?.(id, val)) return;
-    if (await i18nModule.handleSelectPick?.(id, val)) return;
-    if (await appearanceModule.handleSelectPick?.(id, val)) return;
+    if (await i18nModule?.handleSelectPick?.(id, val)) return;
+    if (await appearanceModule?.handleSelectPick?.(id, val)) return;
   }
 
   document.addEventListener('click', (e) => {
+    if (e.target?.closest?.('#hubMonitorRoot')) return;
     const toggleBtn = e.target.closest('[data-select-toggle]');
     if (toggleBtn) {
       e.stopPropagation();
@@ -220,6 +221,7 @@ export function bindGlobalUiEvents({
   document.getElementById('topBarPopoutBtn')?.addEventListener('click', () => void openPopoutWindow({ manual: true }));
   document.getElementById('exitSettingsBtn')?.addEventListener('click', () => closeSettingsPage());
   document.querySelectorAll('#mainSegNav .seg-tab').forEach((btn) => {
+    if (btn.closest('#hubMonitorRoot')) return;
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
 
@@ -231,7 +233,10 @@ export function bindGlobalUiEvents({
       void pollAll(true);
     }
   });
-  document.getElementById('refreshBtn')?.addEventListener('click', () => void pollAll(true));
+  const refreshBtnEl = document.getElementById('refreshBtn');
+  if (refreshBtnEl && !refreshBtnEl.closest('#hubMonitorRoot')) {
+    refreshBtnEl.addEventListener('click', () => void pollAll(true));
+  }
   document.getElementById('quickPopoutBtn')?.addEventListener('click', () => void openPopoutWindow({ manual: true }));
   document.getElementById('launcherOpenPopoutBtn')?.addEventListener('click', () => void openPopoutWindow({ manual: true }));
   document.getElementById('launcherUseEmbeddedBtn')?.addEventListener('click', () => exitGlobalLauncherMode());

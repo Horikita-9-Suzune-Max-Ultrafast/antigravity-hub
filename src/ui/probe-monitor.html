@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Antigravity Hub R2 Gate A Probe</title>
+  <style>/* INLINE_STYLES */</style>
+</head>
+<body>
+  <main class="probe-shell" id="probeRoot">
+    <header class="probe-hdr">
+      <div>
+        <h1>Hub R2 Gate A Probe</h1>
+        <p class="probe-sub" id="probeStatus">Initializing MCP Bridge...</p>
+      </div>
+      <span class="probe-badge" id="bridgeBadge">INIT</span>
+    </header>
+
+    <section class="probe-grid">
+      <div class="probe-card">
+        <span class="lbl">Conversation ID</span>
+        <strong class="mono" id="valConvId">-</strong>
+      </div>
+      <div class="probe-card">
+        <span class="lbl">Context</span>
+        <strong id="valContext">-</strong>
+      </div>
+      <div class="probe-card">
+        <span class="lbl">Cache Rate</span>
+        <strong id="valCache">-</strong>
+      </div>
+      <div class="probe-card">
+        <span class="lbl">observedRev / appliedRev</span>
+        <strong class="mono" id="valRevs">- / -</strong>
+      </div>
+      <div class="probe-card">
+        <span class="lbl">RPC OK / Err</span>
+        <strong class="mono" id="valRpcCount">0 / 0</strong>
+      </div>
+      <div class="probe-card">
+        <span class="lbl">Latency (last / avg)</span>
+        <strong class="mono" id="valLatency">- / - ms</strong>
+      </div>
+      <div class="probe-card">
+        <span class="lbl">Panel / Entry / Vis</span>
+        <strong class="mono" id="valPanel">-</strong>
+      </div>
+      <div class="probe-card">
+        <span class="lbl">Daemon / Desktop</span>
+        <strong class="mono" id="valDaemon">-</strong>
+      </div>
+      <div class="probe-card">
+        <span class="lbl">P1 Auto Experiment</span>
+        <strong class="mono" id="valP1">idle</strong>
+      </div>
+    </section>
+
+    <section class="probe-controls">
+      <button type="button" id="btnSnapshot">Snapshot</button>
+      <button type="button" id="btnHeartbeat">Heartbeat</button>
+      <button type="button" id="btnP1">Run P1 (60s/5s)</button>
+      <button type="button" id="btnOpenDesktop">Open / Focus Desktop</button>
+      <button type="button" id="btnDesktopStatus">Desktop Status</button>
+      <button type="button" id="btnRemount">Remount Panel</button>
+      <button type="button" id="btnRelease">Release Lease</button>
+      <button type="button" id="btnExportDiag">Export Diagnostics</button>
+    </section>
+
+    <section class="probe-pin-row">
+      <select id="pinSelect" aria-label="Pin session">
+        <option value="">-- follow active (view) --</option>
+      </select>
+      <button type="button" id="btnPin">Pin Selected</button>
+      <button type="button" id="btnFollowView">Reset Follow</button>
+    </section>
+
+    <section class="probe-log-wrap">
+      <div class="probe-log-hdr">
+        <span>Probe Event Log</span>
+        <button type="button" id="btnClearLog">Clear</button>
+      </div>
+      <pre class="probe-log" id="probeLog"></pre>
+    </section>
+  </main>
+  <script>/* INLINE_SCRIPT */</script>
+</body>
+</html>

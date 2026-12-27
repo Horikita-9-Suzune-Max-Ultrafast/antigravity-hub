@@ -17,8 +17,19 @@ import {
   getTimingDisplay,
   icon,
   normalizeMiniBarModules,
+  setCnyPerUsd,
+  setTokenNumberFormat,
 } from './monitor/format.mjs';
+import { applyPrefsPatch, flattenPrefsForUi, syncFieldRevs } from './monitor/prefs-sync.mjs';
 import { createMonitorRpc } from './monitor/rpc.mjs';
+import {
+  clampOpenSelectMenus,
+  positionSegIndicator as positionSegIndicatorEl,
+  renderCustomSelectHtml as renderCustomSelectBase,
+  renderMonitorHeader,
+  setContextSegHighlight as setContextSegHighlightBase,
+} from './monitor/shared-ui.mjs';
+import { renderCostBreakdownModal } from './monitor/cost-modal.mjs';
 import { renderContextView } from './monitor/views-context.mjs';
 import { renderDetailsView } from './monitor/views-details.mjs';
 import { renderStatsView } from './monitor/views-stats.mjs';
@@ -42,6 +53,7 @@ const state = {
     idlePollIntervalMs: 20000,
     theme: 'light',
     language: 'zh-CN',
+    tokenNumberFormat: 'en',
     miniBarModules: ['context', 'cache', 'elapsed', 'tps', 'model'],
     miniBarWidth: 744,
     contextWarningPct: 75,
@@ -64,6 +76,7 @@ const state = {
   lastRev: '',
   lastError: null,
   lastSavedBoundsKey: '',
+  lastUiAppliedSignal: '',
   lastOrbSig: '',
   lastOrbTip: '',
   activeConvId: null,
@@ -106,6 +119,7 @@ const state = {
   openSelectId: null,
   openPopoverId: null,
   openModalId: null,
+  costModalScope: 'filtered',
   lastFocusBeforeModal: null,
   contextMenuOpen: false,
 };
@@ -157,21 +171,41 @@ async function copyText(text) {
   }
 }
 
-function renderCustomSelectHtml({ id, value, options, compact, fullWidth, alignRight }) {
-  const isOpen = state.openSelectId === id;
-  const opts = options.length ? options : [{ value: '', label: '—' }];
-  const current = opts.find((o) => String(o.value) === String(value)) || opts[0];
-  return `<button type="button" class="agy-select-trigger ${compact ? 'compact-trigger' : ''} ${fullWidth ? 'w-full' : ''}" aria-expanded="${isOpen}" data-select-toggle="${esc(id)}"><span class="truncate">${esc(current.label)}</span>${icon('chevron-down', compact ? 12 : 14, 'agy-select-chevron')}</button><div class="agy-select-menu ${alignRight ? 'align-right' : ''} ${fullWidth ? 'w-full' : ''}" data-open="${isOpen}">${opts
-    .map(
-      (o) =>
-        `<button type="button" class="agy-select-opt" data-selected="${String(o.value) === String(current.value)}" data-select-pick="${esc(id)}" data-select-val="${esc(o.value)}"><span class="truncate">${esc(o.label)}</span>${String(o.value) === String(current.value) ? icon('check', 13) : ''}</button>`
-    )
-    .join('')}</div>`;
+function renderCustomSelectHtml(opts) {
+  return renderCustomSelectBase(state, opts);
 }
 
 // ==================== Static i18n & Theme ====================
+const darkMediaQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(prefers-color-scheme: dark)')
+  : null;
+
+function resolveEffectiveTheme() {
+  const pref = state.prefs.theme;
+  if (pref === 'dark' || pref === 'light') return pref;
+  if (darkMediaQuery && darkMediaQuery.matches) return 'dark';
+  return 'light';
+}
+
+if (darkMediaQuery) {
+  const onSchemeChange = () => {
+    if (state.prefs.theme === 'auto') applyThemeAndLang();
+  };
+  if (typeof darkMediaQuery.addEventListener === 'function') {
+    darkMediaQuery.addEventListener('change', onSchemeChange);
+  }
+}
+
 function applyThemeAndLang() {
-  document.documentElement.dataset.theme = state.prefs.theme === 'dark' ? 'dark' : 'light';
+  const effTheme = resolveEffectiveTheme();
+  setTokenNumberFormat(state.prefs.tokenNumberFormat || 'en');
+  setCnyPerUsd(state.prefs.cnyPerUsd || 7.2);
+  document.documentElement.dataset.theme = effTheme;
+  if (state.prefs.theme === 'light' || state.prefs.theme === 'dark') {
+    document.documentElement.dataset.themeOverride = 'true';
+  } else {
+    delete document.documentElement.dataset.themeOverride;
+  }
   document.documentElement.lang = state.lang;
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const k = el.getAttribute('data-i18n');
@@ -182,25 +216,17 @@ function applyThemeAndLang() {
   const vs = $('vaultSearchInput');
   if (vs) vs.placeholder = t('vault.searchPlaceholder');
   const thSvg = $('headerThemeSvg');
-  if (thSvg) thSvg.innerHTML = `<use href="#${state.prefs.theme === 'dark' ? 'ico-sun' : 'ico-moon'}"/>`;
+  if (thSvg) thSvg.innerHTML = `<use href="#${effTheme === 'dark' ? 'ico-sun' : 'ico-moon'}"/>`;
+  const numFmtBtn = $('statsNumFmtBtn');
+  if (numFmtBtn) {
+    numFmtBtn.textContent = state.prefs.tokenNumberFormat === 'zh' ? t('stats.numFmtZh') : t('stats.numFmtEn');
+    numFmtBtn.title = t('stats.numFmtTitle');
+  }
 }
 
 // ==================== Segmented Indicator (On-Demand Only, Zero Idle Loop) ====================
 function positionSegIndicator(navId, indId) {
-  const nav = $(navId);
-  const ind = $(indId);
-  if (!nav || !ind) return;
-  const activeBtn = nav.querySelector('.seg-tab[data-active="true"]');
-  if (!activeBtn) {
-    ind.style.opacity = '0';
-    return;
-  }
-  const navRect = nav.getBoundingClientRect();
-  const btnRect = activeBtn.getBoundingClientRect();
-  if (navRect.width <= 0 || btnRect.width <= 0) return;
-  ind.style.opacity = '1';
-  ind.style.width = `${btnRect.width.toFixed(1)}px`;
-  ind.style.transform = `translate3d(${(btnRect.left - navRect.left).toFixed(1)}px, 0, 0)`;
+  positionSegIndicatorEl($(navId), $(indId));
 }
 
 function positionAllIndicators() {
@@ -476,129 +502,14 @@ function renderChrome(cur, handoff) {
 
 // ==================== Header Renderer ====================
 function renderHeader(snap) {
-  const cur = snap?.current || null;
-  const follow = snap?.follow || { mode: state.prefs.followMode, reason: null, missingPinned: false };
-  const list = Array.isArray(snap?.sessionList) ? snap.sessionList : [];
-  const en = state.lang === 'en-US';
-
-  const errBar = $('errorNoticeBar');
-  if (errBar) {
-    const msg = state.lastError || snap?.lastSyncError || '';
-    if (msg) {
-      errBar.textContent = msg;
-      errBar.classList.remove('hidden');
-    } else {
-      errBar.classList.add('hidden');
-    }
-  }
-
-  const host = $('sessionSelectHost');
-  if (host) {
-    const isOpen = state.openSelectId === 'sessionSelect';
-    const effectiveMode = follow.mode === 'recent' || follow.mode === 'pin' || follow.mode === 'view' ? follow.mode : state.prefs.followMode;
-    const chipLabel = t(`follow.chip.${effectiveMode}`);
-    const curTitle = cur?.title || (en ? 'No session' : '暂无会话');
-
-    host.innerHTML = `<button type="button" class="agy-select-trigger w-full" aria-expanded="${isOpen}" data-select-toggle="sessionSelect"><span class="session-trigger-inner"><span class="session-mode-chip" data-mode="${esc(effectiveMode)}"><span class="session-mode-dot"></span><span>${esc(chipLabel)}</span></span><span class="truncate text-fg">${esc(curTitle)}</span></span>${icon('chevron-down', 14, 'agy-select-chevron')}</button><div class="agy-select-menu w-full" data-open="${isOpen}"><div class="session-menu-caption">${esc(en ? 'Follow Strategy' : '会话跟随策略')}</div><button type="button" class="agy-select-opt" data-selected="${state.prefs.followMode === 'view'}" data-select-pick="sessionSelect" data-select-val="__mode_view__"><span class="flex items-center gap-2"><span class="session-mode-chip" data-mode="view"><span class="session-mode-dot"></span>${esc(t('follow.chip.view'))}</span><span class="text-muted">${esc(en ? 'Follow active tab' : '严格跟随当前查看')}</span></span>${state.prefs.followMode === 'view' ? icon('check', 13) : ''}</button><button type="button" class="agy-select-opt" data-selected="${state.prefs.followMode === 'recent'}" data-select-pick="sessionSelect" data-select-val="__mode_recent__"><span class="flex items-center gap-2"><span class="session-mode-chip" data-mode="recent"><span class="session-mode-dot"></span>${esc(t('follow.chip.recent'))}</span><span class="text-muted">${esc(en ? 'Follow latest call' : '追踪最近产生请求')}</span></span>${state.prefs.followMode === 'recent' ? icon('check', 13) : ''}</button><div class="session-menu-divider"></div><div class="session-menu-caption">${esc(en ? 'Pin Specific Session (Top 30 Snapshot)' : '固定到指定会话（顶栏轻量快照）')}</div>${list
-      .map((s) => {
-        const isCur = s.conversationId === cur?.conversationId;
-        const isPinned = state.prefs.followMode === 'pin' && state.prefs.pinnedConversationId === s.conversationId;
-        return `<button type="button" class="agy-select-opt" data-selected="${isCur}" data-select-pick="sessionSelect" data-select-val="${esc(s.conversationId)}"><span class="flex items-center gap-1.5 min-w-0">${s.isActive === true ? '<span class="session-live-dot"></span>' : ''}<span class="truncate">${esc(s.title || s.conversationId)}</span></span><span class="flex items-center gap-1.5 shrink-0 mono-num text-muted">${isPinned ? `<span class="agy-pill" data-tone="warning">${esc(t('follow.pin'))}</span>` : ''}<span>${s.requestCount != null ? s.requestCount : '—'} ${en ? 'req' : '步'}</span>${isCur ? icon('check', 13) : ''}</span></button>`;
-      })
-      .join('')}<div class="session-menu-divider"></div><button type="button" class="agy-select-opt" data-select-pick="sessionSelect" data-select-val="__open_all_history__"><span class="text-primary font-medium">${esc(en ? 'Search all discovered sessions in Stats →' : '在「统计」中搜索全部已发现历史会话 →')}</span></button></div>`;
-  }
-
-  document.querySelectorAll('#followModeSeg [data-mode]').forEach((b) => {
-    b.dataset.active = String(b.dataset.mode === state.prefs.followMode);
+  renderMonitorHeader({
+    $,
+    rootEl: document,
+    state,
+    snap,
+    t,
+    canSyncPinAll: false,
   });
-
-  const notice = $('followNoticeBar');
-  if (notice) {
-    if (follow.missingPinned) {
-      notice.dataset.tone = 'warning';
-      notice.innerHTML = `<span>${esc(t('follow.missingPinned'))}</span><button type="button" class="agy-btn agy-btn-secondary agy-btn-sm" id="unpinFollowBtn">${esc(t('follow.unpin'))}</button>`;
-      notice.classList.remove('hidden');
-    } else if (state.prefs.followMode === 'view' && follow.reason === 'fallback_recent') {
-      notice.dataset.tone = 'warning';
-      notice.innerHTML = `<span>${esc(t('follow.degraded'))}</span>`;
-      notice.classList.remove('hidden');
-    } else if (state.prefs.followMode === 'pin') {
-      notice.dataset.tone = 'warning';
-      notice.innerHTML = `<span class="inline-flex items-center gap-1.5">${icon('lock', 12)}<span>${esc(t('follow.pinnedHint'))}</span></span><button type="button" class="agy-btn agy-btn-secondary agy-btn-sm" id="unpinFollowBtn">${esc(t('follow.unpin'))}</button>`;
-      notice.classList.remove('hidden');
-    } else {
-      notice.classList.add('hidden');
-    }
-  }
-
-  // Git badge (no projectDir!)
-  const gitPill = $('gitBadgePill');
-  const gitBranch = $('gitBranchLabel');
-  const gitHead = $('gitHeadLabel');
-  const gitDirty = $('gitDirtyDot');
-  const git = cur?.git || null;
-  const isRepo = Boolean(git && git.isGitRepo === true);
-  if (gitPill) gitPill.dataset.nogit = String(!isRepo);
-  if (gitBranch) {
-    if (isRepo) gitBranch.textContent = git.branch || (en ? 'detached' : '分支未知');
-    else if (git && git.isGitRepo === false) gitBranch.textContent = t('meta.noGit');
-    else gitBranch.textContent = t('meta.gitUnknown');
-  }
-  if (gitHead) {
-    gitHead.textContent = isRepo && git.headShort ? git.headShort : '';
-    gitHead.classList.toggle('hidden', !(isRepo && git.headShort));
-  }
-  if (gitDirty) gitDirty.classList.toggle('hidden', !(isRepo && git.dirty === true));
-
-  // Neutral elapsed pill
-  const elGroup = $('elapsedPillGroup');
-  const elText = $('elapsedPillText');
-  if (elGroup) elGroup.dataset.neutral = String(cur?.elapsedMs == null || cur.elapsedMs >= 300000);
-  if (elText) {
-    elText.textContent =
-      cur?.elapsedMs != null ? `${t('meta.elapsedPrefix')} ${fmtElapsedMs(cur.elapsedMs)}` : t('meta.elapsedNone');
-  }
-
-  // Alerts (strictly distinguish null vs [])
-  const alertsNull = !cur || cur.alerts === null || cur.alerts === undefined;
-  const alerts = Array.isArray(cur?.alerts) ? cur.alerts : [];
-  const alertLbl = $('alertCountLabel');
-  if (alertLbl) {
-    alertLbl.textContent = alertsNull ? t('meta.alertsNotEvaluated') : t('meta.alertsCount', { count: alerts.length });
-  }
-  const alertDot = $('alertDot');
-  if (alertDot) {
-    alertDot.style.background = alertsNull
-      ? 'var(--slate-8)'
-      : alerts.some((a) => a.severity === 'critical')
-        ? 'var(--error)'
-        : alerts.length > 0
-          ? 'var(--warning)'
-          : 'var(--success)';
-  }
-  const alertBtn = $('alertBtn');
-  if (alertBtn) alertBtn.setAttribute('aria-expanded', String(state.alertsOpen));
-  const alertsAcc = $('alertsAcc');
-  if (alertsAcc) alertsAcc.dataset.open = String(state.alertsOpen);
-  const alertsList = $('alertsList');
-  if (alertsList) {
-    if (alertsNull) {
-      alertsList.innerHTML = `<div class="py-2 text-xs text-muted">${esc(t('meta.alertsNullBody'))}</div>`;
-    } else if (alerts.length === 0) {
-      alertsList.innerHTML = `<div class="py-2 text-xs text-muted">${esc(t('meta.alertsEmpty'))}</div>`;
-    } else {
-      alertsList.innerHTML = alerts
-        .map((a) => {
-          const dotCol = a.severity === 'critical' ? 'var(--error)' : a.severity === 'info' ? 'var(--primary)' : 'var(--warning)';
-          const hasTarget = a.targetCallUid != null || a.targetStepIndex != null;
-          return `<button type="button" class="w-full py-2 px-1 text-left flex items-start justify-between gap-2 ${hasTarget ? 'cursor-pointer' : ''}" style="border:0;background:transparent;color:inherit;" data-alert-uid="${esc(a.targetCallUid || '')}" data-alert-step="${a.targetStepIndex != null ? a.targetStepIndex : ''}" data-alert-conv="${esc(a.conversationId || '')}"><span class="flex items-start gap-2 min-w-0"><span class="dot-sm mt-1.5" style="background:${dotCol};"></span><span class="space-y-0.5 min-w-0"><span class="block text-xs font-medium text-fg">${esc(a.title)}</span><span class="block text-xs text-muted">${esc(a.detail || '')}</span></span></span>${hasTarget ? icon('chevron-right', 13, 'text-muted shrink-0') : ''}</button>`;
-        })
-        .join('');
-    }
-  }
-
-  const tc = $('tabCallsCount');
-  if (tc) tc.textContent = String(cur?.requestCount || 0);
 }
 
 // ==================== Master Render ====================
@@ -640,10 +551,23 @@ function renderAll() {
       maintDiagJson: state.maintDiagJson,
       t,
     });
+  } else if (state.openModalId === 'costBreakdownModal') {
+    const isSess = state.costModalScope === 'session';
+    renderCostBreakdownModal({
+      $,
+      state,
+      breakdown: isSess ? state.analysis?.costBreakdown : state.history?.summaryBento?.costBreakdown,
+      summary: isSess ? cur : state.history?.summaryBento,
+      cur,
+      t,
+    });
   }
 
   positionAllIndicators();
   scheduleScrollbarSync(false);
+  if (state.openSelectId) {
+    requestAnimationFrame(() => clampOpenSelectMenus($('hubWindowFrame') || document.body, state));
+  }
 }
 
 // ==================== Data Fetching ====================
@@ -660,10 +584,14 @@ async function refreshSnapshot({ force = false } = {}) {
     state.snapshot = snap;
     state.lastRev = snap?.rev || '';
     if (snap?.prefs) {
-      state.prefs = { ...state.prefs, ...snap.prefs, popout: { ...state.prefs.popout, ...(snap.prefs.popout || {}) } };
+      syncFieldRevs(state, snap.prefs);
+      state.prefs = flattenPrefsForUi(state.prefs, snap.prefs, { isMcpHost: false });
       state.lang = normalizeLang(state.prefs.language);
-      if (snap.prefs.popout && typeof snap.prefs.popout.alwaysOnTop === 'boolean') {
-        state.windowPinned = snap.prefs.popout.alwaysOnTop;
+      if (state.prefs.statsCurrency === 'CNY' || state.prefs.statsCurrency === 'USD') {
+        state.statsCurrency = state.prefs.statsCurrency;
+      }
+      if (state.prefs.popout && typeof state.prefs.popout.alwaysOnTop === 'boolean') {
+        state.windowPinned = state.prefs.popout.alwaysOnTop;
       }
     }
     const nextConvId = snap?.current?.conversationId || null;
@@ -671,6 +599,23 @@ async function refreshSnapshot({ force = false } = {}) {
     state.activeConvId = nextConvId;
 
     renderAll();
+
+    if (IS_NATIVE) {
+      const appliedKey = `${state.lastRev}|${nextConvId || ''}|${snap?.current?.usedTokens ?? ''}|${params.get('reconnected') === '1' ? '1' : '0'}`;
+      if (appliedKey !== state.lastUiAppliedSignal) {
+        state.lastUiAppliedSignal = appliedKey;
+        postHostWindowMsg(
+          `ui:data_applied:${JSON.stringify({
+            rev: state.lastRev || '',
+            dataRev: snap?.dataRev ?? null,
+            viewRev: snap?.viewRev ?? null,
+            convId: nextConvId,
+            usedTokens: snap?.current?.usedTokens ?? null,
+            reconnected: params.get('reconnected') === '1',
+          })}`
+        );
+      }
+    }
 
     if (nextConvId && (convChanged || state.activeTab === 'calls' || !state.analysis)) {
       await refreshAnalysis(nextConvId, { force });
@@ -742,18 +687,29 @@ async function refreshMaintStatus() {
   }
 }
 
+async function applyPrefsCasPatch(patch) {
+  return applyPrefsPatch({
+    state,
+    patch,
+    managePrefs: (args) => rpc.managePrefs(args),
+    fetchLatestPrefs: () => rpc.getSnapshot({ force: true }),
+    isMcpHost: false,
+    normalizeLangFn: normalizeLang,
+  });
+}
+
 async function updatePrefs(patch) {
   try {
-    const res = await rpc.managePrefs({ action: 'update', patch });
-    if (res?.prefs) {
-      state.prefs = { ...state.prefs, ...res.prefs, popout: { ...state.prefs.popout, ...(res.prefs.popout || {}) } };
-      state.lang = normalizeLang(state.prefs.language);
-      state.lastRev = '';
-    }
+    await applyPrefsCasPatch(patch);
     await refreshSnapshot({ force: true });
     if (state.activeTab === 'stats') await refreshHistory({ append: false });
+    return true;
   } catch (err) {
     showToast(t('toast.error', { msg: err?.message || String(err) }));
+    if (err?.code === 'PREFS_CONFLICT' || err?.code === 'PREFS_REVISION_REQUIRED' || String(err?.message || '').includes('PREFS_CONFLICT') || String(err?.message || '').includes('baseFieldRevs')) {
+      void refreshSnapshot({ force: true }).catch(() => {});
+    }
+    return false;
   }
 }
 
@@ -774,7 +730,7 @@ function setWindowMode(nextMode, { fromHost = false } = {}) {
     postHostWindowMsg(mode === 'minibar' ? 'mode:minibar:40' : `mode:${mode}`);
   }
   if (!fromHost) {
-    void rpc.managePrefs({ action: 'update', patch: { popout: { windowMode: mode } } }).catch(() => {});
+    void applyPrefsCasPatch({ popout: { windowMode: mode } }).catch(() => {});
   }
 }
 
@@ -822,7 +778,7 @@ function handleHostMessage(raw) {
     const key = JSON.stringify(patch);
     if (key !== state.lastSavedBoundsKey) {
       state.lastSavedBoundsKey = key;
-      void rpc.managePrefs({ action: 'update', patch }).catch(() => {});
+      void applyPrefsCasPatch(patch).catch(() => {});
     }
     fitTitleBar();
     positionAllIndicators();
@@ -833,10 +789,86 @@ function handleHostMessage(raw) {
     positionAllIndicators();
     return;
   }
+  if (msg.type === 'host:anim') {
+    const shell = $('appBodyShell');
+    if (shell) {
+      if (msg.phase === 'expand_start') {
+        shell.dataset.anim = msg.direction === 'up' ? 'expand-up' : 'expand';
+        requestAnimationFrame(() => {
+          if (shell.dataset.anim === 'expand' || shell.dataset.anim === 'expand-up') {
+            shell.dataset.anim = 'settled';
+          }
+        });
+      } else if (msg.phase === 'collapse_start') {
+        shell.dataset.anim = 'collapse';
+      } else if (msg.phase === 'end') {
+        delete shell.dataset.anim;
+      }
+    }
+    return;
+  }
+  if (msg.type === 'host:status' && msg.payload && typeof msg.payload === 'object') {
+    renderHostStatusBanner(msg.payload);
+    return;
+  }
   if (msg.type === 'host:action' && msg.action === 'request_close') {
     rpc.sendClosingBeacon(CLIENT_ID);
     postHostWindowMsg('close');
     window.close();
+  }
+}
+
+// C-12: Minimal non-intrusive host recovery status banner (no R2-2 redesign)
+function renderHostStatusBanner(payload) {
+  const st = String(payload?.state || '').toUpperCase();
+  let banner = document.getElementById('hostRecoveryBanner');
+  if (!st || st === 'RUNNING') {
+    if (banner) banner.remove();
+    return;
+  }
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'hostRecoveryBanner';
+    banner.setAttribute('role', 'status');
+    banner.style.cssText = [
+      'position:fixed',
+      'left:10px',
+      'right:10px',
+      'bottom:10px',
+      'z-index:9999',
+      'display:flex',
+      'align-items:center',
+      'gap:8px',
+      'flex-wrap:wrap',
+      'padding:8px 10px',
+      'border-radius:8px',
+      'font-size:12px',
+      'line-height:1.4',
+      'background:rgba(28,31,38,0.96)',
+      'color:#f3f4f6',
+      'border:1px solid rgba(255,255,255,0.16)',
+      'box-shadow:0 8px 24px rgba(0,0,0,0.35)',
+    ].join(';');
+    document.body.appendChild(banner);
+  }
+  const msgText = String(payload?.message || payload?.code || st).slice(0, 180);
+  const canRetry = Boolean(payload?.canRetry);
+  banner.innerHTML = `<span style="flex:1;min-width:140px">${esc(msgText)}</span>${
+    canRetry
+      ? '<button type="button" id="hostRetryRecoveryBtn" style="padding:4px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.28);background:#2563eb;color:#fff;font-size:12px;cursor:pointer">重试连接</button>'
+      : ''
+  }<button type="button" id="hostCloseWindowBtn" style="padding:4px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.24);background:transparent;color:#f3f4f6;font-size:12px;cursor:pointer">关闭窗口</button>`;
+  const retryBtn = document.getElementById('hostRetryRecoveryBtn');
+  if (retryBtn) {
+    retryBtn.onclick = () => {
+      postHostWindowMsg('cmd:retry_recovery');
+    };
+  }
+  const closeBtn = document.getElementById('hostCloseWindowBtn');
+  if (closeBtn) {
+    closeBtn.onclick = () => {
+      requestCloseWindow();
+    };
   }
 }
 
@@ -871,7 +903,38 @@ function openSettingsModal() {
   const el = $('settingsModal');
   if (el) el.dataset.open = 'true';
   renderAll();
+  el?.querySelector('[data-close-modal]')?.focus?.();
   void refreshMaintStatus();
+}
+
+async function openCostBreakdownModal(scope = 'filtered') {
+  state.lastFocusBeforeModal = document.activeElement;
+  state.costModalScope = scope === 'session' ? 'session' : 'filtered';
+  state.openModalId = 'costBreakdownModal';
+  state.openSelectId = null;
+  const el = $('costBreakdownModal');
+  if (el) el.dataset.open = 'true';
+  renderAll();
+  el?.querySelector('[data-close-modal]')?.focus?.();
+  if (state.costModalScope === 'filtered' && !state.history) {
+    await refreshHistory({ append: false });
+  } else if (state.costModalScope === 'session' && state.activeConvId && state.analysisConvId !== state.activeConvId) {
+    await refreshAnalysis(state.activeConvId, { force: false });
+  }
+}
+
+async function toggleStatsCurrency() {
+  const prev = state.statsCurrency === 'CNY' ? 'CNY' : 'USD';
+  const next = prev === 'CNY' ? 'USD' : 'CNY';
+  state.statsCurrency = next;
+  state.prefs.statsCurrency = next;
+  renderAll();
+  const ok = await updatePrefs({ statsCurrency: next });
+  if (!ok) {
+    state.statsCurrency = prev;
+    state.prefs.statsCurrency = prev;
+    renderAll();
+  }
 }
 
 function closeModals() {
@@ -1058,12 +1121,17 @@ function bindEvents() {
     if (state.activeTab === 'vault') await refreshVault();
     showToast(t('toast.refreshed'));
   });
-  $('headerThemeBtn')?.addEventListener('click', () => {
-    const next = state.prefs.theme === 'dark' ? 'light' : 'dark';
+  $('headerThemeBtn')?.addEventListener('click', async () => {
+    const prev = state.prefs.theme;
+    const next = resolveEffectiveTheme() === 'dark' ? 'light' : 'dark';
     state.prefs.theme = next;
     applyThemeAndLang();
     if (IS_NATIVE) postHostWindowMsg(`theme:${next}`);
-    void updatePrefs({ theme: next });
+    const ok = await updatePrefs({ theme: next });
+    if (!ok) {
+      state.prefs.theme = prev;
+      applyThemeAndLang();
+    }
   });
   $('openSettingsBtn')?.addEventListener('click', openSettingsModal);
   $('ctxLimitEditBtn')?.addEventListener('click', openSettingsModal);
@@ -1112,8 +1180,20 @@ function bindEvents() {
     renderAll();
   });
   $('statsCurrencyBtn')?.addEventListener('click', () => {
-    state.statsCurrency = state.statsCurrency === 'CNY' ? 'USD' : 'CNY';
+    void toggleStatsCurrency();
+  });
+  $('statsNumFmtBtn')?.addEventListener('click', async () => {
+    const prev = state.prefs.tokenNumberFormat === 'zh' ? 'zh' : 'en';
+    const next = prev === 'zh' ? 'en' : 'zh';
+    state.prefs.tokenNumberFormat = next;
+    setTokenNumberFormat(next);
     renderAll();
+    const ok = await updatePrefs({ tokenNumberFormat: next });
+    if (!ok) {
+      state.prefs.tokenNumberFormat = prev;
+      setTokenNumberFormat(prev);
+      renderAll();
+    }
   });
   $('statsHistoryLoadMoreBtn')?.addEventListener('click', () => void refreshHistory({ append: true }));
 
@@ -1150,7 +1230,7 @@ function bindEvents() {
   $('maintStatusBtn')?.addEventListener('click', () => void refreshMaintStatus());
   $('maintRebuildBtn')?.addEventListener('click', async () => {
     try {
-      await rpc.maintenance({ action: 'rebuild_cache' });
+      await rpc.maintenance({ action: 'rebuild_cache', confirm: true });
       showToast(t('toast.rebuilt'));
       await refreshMaintStatus();
       await refreshSnapshot({ force: true });
@@ -1186,6 +1266,33 @@ function bindEvents() {
     const closeBtn = target.closest('[data-close-modal]');
     if (closeBtn || (state.openModalId && target.classList.contains('modal-backdrop'))) {
       closeModals();
+      return;
+    }
+
+    // Cost breakdown modal open, currency toggle, and top session jump
+    if (target.closest('[data-action="open-cost-breakdown"]')) {
+      void openCostBreakdownModal('filtered');
+      return;
+    }
+    if (target.closest('[data-action="open-session-cost-breakdown"]')) {
+      void openCostBreakdownModal('session');
+      return;
+    }
+    if (target.closest('[data-action="toggle-cost-currency"]')) {
+      void toggleStatsCurrency();
+      return;
+    }
+    const costJump = target.closest('[data-cost-jump-conv]');
+    if (costJump) {
+      const cid = costJump.dataset.costJumpConv;
+      closeModals();
+      if (cid) {
+        const ok = await updatePrefs({ followMode: 'pin', pinnedConversationId: cid });
+        if (ok) {
+          switchTab('context');
+          await refreshAnalysis(cid, { force: true });
+        }
+      }
       return;
     }
 
@@ -1250,14 +1357,37 @@ function bindEvents() {
       return;
     }
 
-    // Settings theme / lang / width / reorder
+    // Settings theme / lang / numFmt / width / reorder
     const themeBtn = target.closest('[data-set-theme]');
     if (themeBtn) {
-      const next = themeBtn.dataset.setTheme === 'dark' ? 'dark' : 'light';
+      const prev = state.prefs.theme;
+      const raw = themeBtn.dataset.setTheme;
+      const next = raw === 'dark' || raw === 'light' || raw === 'auto' ? raw : 'light';
       state.prefs.theme = next;
       applyThemeAndLang();
-      if (IS_NATIVE) postHostWindowMsg(`theme:${next}`);
-      await updatePrefs({ theme: next });
+      if (IS_NATIVE) postHostWindowMsg(`theme:${resolveEffectiveTheme()}`);
+      const ok = await updatePrefs({ theme: next });
+      if (!ok) {
+        state.prefs.theme = prev;
+        applyThemeAndLang();
+      }
+      return;
+    }
+    const numFmtBtn = target.closest('[data-set-num-fmt], [data-action="toggle-num-fmt"]');
+    if (numFmtBtn) {
+      const prev = state.prefs.tokenNumberFormat === 'zh' ? 'zh' : 'en';
+      const next = numFmtBtn.dataset.setNumFmt
+        ? (numFmtBtn.dataset.setNumFmt === 'zh' ? 'zh' : 'en')
+        : (prev === 'zh' ? 'en' : 'zh');
+      state.prefs.tokenNumberFormat = next;
+      setTokenNumberFormat(next);
+      renderAll();
+      const ok = await updatePrefs({ tokenNumberFormat: next });
+      if (!ok) {
+        state.prefs.tokenNumberFormat = prev;
+        setTokenNumberFormat(prev);
+        renderAll();
+      }
       return;
     }
     const langBtn = target.closest('[data-set-lang]');
@@ -1299,7 +1429,12 @@ function bindEvents() {
     if (selToggle) {
       const id = selToggle.dataset.selectToggle;
       state.openSelectId = state.openSelectId === id ? null : id;
-      renderAll();
+      if (id === 'sessionSelect') {
+        renderHeader(state.snapshot);
+        if (state.openSelectId) requestAnimationFrame(() => clampOpenSelectMenus($('hubWindowFrame') || document.body, state));
+      } else {
+        renderAll();
+      }
       return;
     }
     const selPick = target.closest('[data-select-pick]');
@@ -1353,8 +1488,14 @@ function bindEvents() {
     }
     const pinHistBtn = target.closest('[data-hist-pin]');
     if (pinHistBtn) {
-      await updatePrefs({ followMode: 'pin', pinnedConversationId: pinHistBtn.dataset.histPin });
-      switchTab('context');
+      const cid = pinHistBtn.dataset.histPin;
+      if (cid) {
+        const ok = await updatePrefs({ followMode: 'pin', pinnedConversationId: cid });
+        if (ok) {
+          switchTab('context');
+          await refreshAnalysis(cid, { force: true });
+        }
+      }
       return;
     }
 
@@ -1400,13 +1541,44 @@ function bindEvents() {
       return;
     }
 
-    // Expand / collapse call row in timeline / growth / uncached
+    // Expand / collapse call row in timeline / growth / uncached (preserve scroll anchor, avoid full-page flash)
     const row = target.closest('[data-call-uid]');
     if (row && !target.closest('button')) {
       const uid = row.dataset.callUid;
+      const vp = $('workspaceViewport');
+      const prevScrollTop = vp ? vp.scrollTop : null;
+      const prevTopOffset = row.getBoundingClientRect().top;
       state.expandedCallUid = state.expandedCallUid === uid ? null : uid;
       state.highlightStepIndex = null;
-      renderAll();
+      renderDetailsView({ $, state, cur: state.snapshot?.current || null, analysis: state.analysis, t, renderCustomSelectHtml });
+      if (vp && prevScrollTop != null) {
+        vp.scrollTop = prevScrollTop;
+        const safeUid = String(uid).replace(/"/g, '\\"');
+        const nextRow = document.querySelector(`[data-call-uid="${safeUid}"]`);
+        if (nextRow) {
+          const delta = nextRow.getBoundingClientRect().top - prevTopOffset;
+          if (Math.abs(delta) > 1) vp.scrollTop = Math.max(0, vp.scrollTop + delta);
+        }
+      }
+      scheduleScrollbarSync(false);
+    }
+  });
+
+  // Context bar <-> breakdown bidirectional hover highlight
+  const setContextSegHighlight = (segId) => setContextSegHighlightBase($, segId);
+  document.addEventListener('mouseover', (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    const segEl = target?.closest('#ctxSegBar .ctx-seg[data-seg-id], #ctxBreakdownList .ctx-row[data-seg-id]');
+    if (segEl) setContextSegHighlight(segEl.dataset.segId);
+  });
+  document.addEventListener('mouseout', (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    const related = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+    if (
+      target?.closest('#ctxSegBar .ctx-seg[data-seg-id], #ctxBreakdownList .ctx-row[data-seg-id]') &&
+      !related?.closest('#ctxSegBar .ctx-seg[data-seg-id], #ctxBreakdownList .ctx-row[data-seg-id]')
+    ) {
+      setContextSegHighlight(null);
     }
   });
 
