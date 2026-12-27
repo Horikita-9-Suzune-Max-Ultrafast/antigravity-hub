@@ -73,8 +73,10 @@ test('Official 2026-12 pricing table, model limits, BUILTIN_PRICING_HASH & legac
     ['gemini-3.7-flash', { input: 1.5, cacheRead: 0.15, output: 7.5 }, 1000000],
     ['gemini-3.6-flash', { input: 1.5, cacheRead: 0.15, output: 7.5 }, 1000000],
     ['gemini-3.1-pro', { input: 2.0, cacheRead: 0.2, output: 12.0 }, 1000000],
-    ['claude-opus-5.5', { input: 4.0, cacheRead: 0.4, output: 20.0 }, 200000],
-    ['claude-5.5-opus', { input: 4.0, cacheRead: 0.4, output: 20.0 }, 200000],
+    ['claude-opus-5-5', { input: 4.0, cacheRead: 0.4, output: 20.0 }, 512000],
+    ['claude-opus-5.5', { input: 4.0, cacheRead: 0.4, output: 20.0 }, 512000],
+    ['claude-5.5-opus', { input: 4.0, cacheRead: 0.4, output: 20.0 }, 512000],
+    ['claude-sonnet-5-5', { input: 2.0, cacheRead: 0.2, output: 10.0 }, 200000],
     ['claude-sonnet-5.5', { input: 2.0, cacheRead: 0.2, output: 10.0 }, 200000],
     ['claude-5.5-sonnet', { input: 2.0, cacheRead: 0.2, output: 10.0 }, 200000],
   ];

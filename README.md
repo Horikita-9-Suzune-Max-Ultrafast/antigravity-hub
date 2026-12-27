@@ -8,7 +8,7 @@
 
 **专为 Google Antigravity 打造的模块化原生控制中心（MCP App & 统一 `hub-daemon` 监控核心）：3 大纯安全核心模块（上下文监控与记忆库 / 本地代码审查 / 生态治理）+ 可插拔模块管理 + 可选本地壁纸（客户端汉化已纯隔离，默认关闭）**
 
-[![Version: v2.1.0](https://img.shields.io/badge/Version-v2.1.0-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v2.1.0)
+[![Version: v2.1.1](https://img.shields.io/badge/Version-v2.1.1-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v2.1.1)
 [![GitHub Downloads](https://img.shields.io/github/downloads/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/total?color=2563eb&label=Downloads)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases)
 [![Antigravity 2.39.0 Update Verified](https://img.shields.io/badge/Antigravity%202.39.0-Update%20Verified-10b981.svg)](#实测验证官方更新防破坏实录)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
@@ -30,7 +30,7 @@
 
 - [模块架构一览（3 核心 + 1 可选增强）](#模块架构一览)
 - [实测验证：官方更新防破坏实录](#实测验证官方更新防破坏实录)
-- [v2.0.0 与历史版本亮点](#v200-与历史版本亮点)
+- [v2.1.1 与历史版本亮点](#v211-与历史版本亮点)
 - [零门槛快速上手（3 步解压即用）](#快速开始)
 - [核心功能详解](#核心特性)
 - [架构与安全设计](#架构与设计原则)
@@ -43,7 +43,7 @@
 
 ## 模块架构一览
 
-**Antigravity Hub v2.1.0** 采用统一的 `hub-daemon` 监控核心与 `Module Registry` 可插拔模块架构——默认仅展示零篡改安全核心模块（宽屏 `56px` 左侧图标栏 / 窄屏顶部切换条），在 **「设置 → 模块管理」** 中可免重启自由显隐可选模块（关闭仅隐藏并停止扫描，绝不删数据），支持 **简体中文 / English 免刷新实时切换**；同时新增**「跨会话自动接力（实验性）」**可选内置模块（默认关闭、未启用时自动隐藏接力刻度与接力链卡片，开启后支持软/硬/紧急三档阈值引导写检查点并自动拉起续接会话）。
+**Antigravity Hub v2.1.1** 采用统一的 `hub-daemon` 监控核心与 `Module Registry` 可插拔模块架构——默认仅展示零篡改安全核心模块（宽屏 `56px` 左侧图标栏 / 窄屏顶部切换条），在 **「设置 → 模块管理」** 中可免重启自由显隐可选模块（关闭仅隐藏并停止扫描，绝不删数据），支持 **简体中文 / English 免刷新实时切换**；同时新增**「跨会话自动接力（实验性）」**可选内置模块（默认关闭、未启用时自动隐藏接力刻度与接力链卡片，开启后支持软/硬/紧急三档阈值引导写检查点并自动拉起续接会话）。
 
 | 模块 | 层级与默认状态 | 解决什么痛点 | 核心能力 |
 | :--- | :--- | :--- | :--- |
@@ -73,9 +73,18 @@
 
 ---
 
-## v2.0.0 与历史版本亮点
+## v2.1.1 与历史版本亮点
 
-如果你是从旧版本升级或刚了解本项目，以下为 `v2.0.0` 重大升级及历史亮点：
+如果你是从旧版本升级或刚了解本项目，以下为 `v2.1.1` / `v2.1.0` 最新升级及历史亮点：
+
+- **v2.1.1 跨会话自动接力全链路加固、模型上限对齐与防刷屏幂等修复**：
+  - **接力并发锁与故障恢复加固**：为接力状态写盘与启动守卫引入 SQLite 排他锁（`.lock.mutex`）根治多进程 stale-lock 竞争；`saveRelayState` 采用增量字段合并并锁定 `optedOut / noWrites / noNew / planning / singleAgentOnly` 限制防降级；严格校验受信任工具回执（`antigravity-hub-relay-v1` + `relayNonce` + 非占位 `childConversationId`），并加固响应体超时与失败防盲重。
+  - **模型上限对齐与熔断防刷屏去重**：将 `claude-opus-5-5` / `claude-opus-5` / `claude-opus-5.5` 默认上下文上限统一调整为 `512K` 并补齐连字符模型 ID 价目表键，消除切模型后的误判超限；为 `PreInvocation` 强熔断与接力后旧会话阻断增加 `stepIndex:userStepIndex` 与轨迹尾部双保险去重，彻底杜绝异常重启恢复时的红字死循环刷屏。
+  - **配置接口强校验与打包规范化**：设置页与 `app_config_manage` 对布尔开关与外部 Hook 冲突（`409 EXTERNAL_RELAY_HOOK_DETECTED`）实施严格校验；修复 Windows PowerShell 打包脚本单引号转义并规范随包 `hooks.json` 的 LF 换行确保开关往返字节级一致。
+
+- **v2.1.0 实验性内置跨会话自动接力 & 智能 UI 自动隐藏**：
+  - **可选内置跨会话自动接力（默认关闭，零开销）**：新增 `src/core/relay/*` 与 `src/adapters/antigravity/relay-{hook,launcher}.mjs`，在插件 `hooks.json` 中正交组合并自动检测全局 `~/.gemini/config/hooks.json` 外部接力脚本防双重触发；支持软/硬/紧急三档阈值、切模型 2 轮检查点宽限、最大跳数与中英文交接提示词。
+  - **未启用时智能 UI 降噪**：当内置与外部接力均未启用且无活跃接力数据时，自动隐藏上下文进度条上的 `72/84/91%` 刻度与统计页接力链卡片；设置页新增带明确实验风险提示的自动接力配置卡。
 
 - **v2.0.0 统一 `hub-daemon` 监控核心、工作台质感重构与汉化纯隔离**：
   - **统一 `hub-daemon` 监控底座与桌面独立宿主（R2 架构）**：侧边栏 MCP App 与独立 Win32 原生悬浮窗共用统一单写者 `hub-daemon`（Token Fail-Closed ACL、逐字段 CAS 并发合并、SQLite v2 派生缓存与零字节重新计价），彻底消除多视图竞争与重复扫描；支持桌面独立监控模式（`antigravity-hub` / `npm run monitor`）。
@@ -147,16 +156,16 @@
 
 ### 方式一：下载 Release 免构建插件包（推荐，3 步解压即用，零 `npm install`）
 
-1. 前往 [Releases 页面](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest) 下载 `context-cache-v2.0.0-plugin.zip`（全明文 `.mjs` 源码 + 预编译单文件 UI，零 `node_modules`）。
+1. 前往 [Releases 页面](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest) 下载 `context-cache-v2.1.1-plugin.zip`（全明文 `.mjs` 源码 + 预编译单文件 UI，零 `node_modules`）。
 2. 解压至 Antigravity 本地插件目录，确保目录结构为 `~/.gemini/config/plugins/context-cache/plugin.json`：
    - **Windows PowerShell**：
      ```powershell
-     Expand-Archive -Path .\context-cache-v2.0.0-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
+     Expand-Archive -Path .\context-cache-v2.1.1-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
      ```
    - **macOS / Linux**：
      ```bash
      mkdir -p ~/.gemini/config/plugins
-     unzip -o context-cache-v2.0.0-plugin.zip -d ~/.gemini/config/plugins
+     unzip -o context-cache-v2.1.1-plugin.zip -d ~/.gemini/config/plugins
      ```
 3. Antigravity 会自动发现并加载插件（无需重启）：
    - **左侧边栏**：点击 **`Antigravity Hub`** 打开全页控制台（带左侧窄图标导航栏）；
@@ -173,7 +182,7 @@ cd antigravity-hub
 # 2. 安装开发期 UI 打包依赖（仅 devDependencies，绝不进入部署产物）
 npm install
 
-# 3. 运行全套 23 个自动化测试文件（97 项用例，完全隔离临时目录，零真实数据污染）
+# 3. 运行全套 64 个自动化测试文件（329 项用例，完全隔离临时目录，零真实数据污染）
 npm test
 
 # 4. 构建单文件 MCP App UI 并幂等部署至 ~/.gemini/config/plugins/context-cache
@@ -302,7 +311,7 @@ node --no-warnings bin/ctx.mjs i18n restore
 
 ### 平滑升级到最新版
 - **插件内一键更新（v1.5.4+ 推荐）**：进入 **「插件设置 → 维护与操作」** 点击 **「检查更新」**，发现新版后点击 **「一键更新（SHA-256 校验）」** 即可完成强校验下载、原子目录切换与安全重启引导（如遇网络超时或文件占用自动回滚并可跳转 Release 手动下载）。
-- **Release 包手动覆盖**：也可直接下载新版 `context-cache-v2.0.0-plugin.zip` 并覆盖解压到 `~/.gemini/config/plugins`。你的记忆库、壁纸库、治理偏好与配置快照全部存放在 `%USERPROFILE%\.context-cache`，**升级零数据丢失**。
+- **Release 包手动覆盖**：也可直接下载新版 `context-cache-v2.1.1-plugin.zip` 并覆盖解压到 `~/.gemini/config/plugins`。你的记忆库、壁纸库、治理偏好与配置快照全部存放在 `%USERPROFILE%\.context-cache`，**升级零数据丢失**。
 - **源码用户**：在仓库目录执行 `git pull && npm run deploy`。
 
 ### 完整卸载与无损还原
@@ -351,12 +360,15 @@ node --no-warnings bin/ctx.mjs i18n restore
 
 ```text
 context-cache/
-├── bin/ctx.mjs                          # 宿主无关 CLI（记忆 / 监控 / 体检 / 治理 / 壁纸 / 汉化）
+├── bin/
+│   ├── ctx.mjs                          # 宿主无关 CLI（记忆 / 监控 / 体检 / 治理 / 壁纸 / 汉化）
+│   └── hub-monitor.mjs                  # 统一 hub-daemon 独立桌面监控入口
 ├── src/
 │   ├── core/                            # Node.js 24 零依赖核心引擎
 │   │   ├── module-registry.mjs          # 前后端共享模块注册表真源（3 安全核心 + 1 可选增强 + 旧别名映射）
 │   │   ├── paths.mjs                    # 跨平台路径与外置数据目录解析
 │   │   ├── config.mjs                   # 配置（v3 自动迁移）、模块开关、模型窗口、价目表与悬浮条偏好
+│   │   ├── hooks-mode.mjs               # 插件 hooks.json 组合管理（监控钩子 + 实验性自动接力正交开关）
 │   │   ├── redact.mjs                   # 敏感凭据脱敏过滤器
 │   │   ├── git-context.mjs              # 目标仓库只读 Git 探测（分支/变更文件/近期提交）
 │   │   ├── storage.mjs                  # Markdown / JSONL 真相源原子读写
@@ -372,14 +384,18 @@ context-cache/
 │   │   ├── client-restart.mjs           # 脱离进程安全重启 Antigravity（不触碰 app.asar）
 │   │   ├── self-update.mjs              # GitHub Release 检查更新、SHA-256 强校验与原子目录切换
 │   │   ├── doctor.mjs                   # 体检、漂移报告、备份导出与自愈
+│   │   ├── relay/                       # 实验性跨会话自动接力引擎（engine / launcher / policy，SQLite 互斥锁与防刷屏去重）
 │   │   ├── review/                      # 本地代码审查引擎（Git Diff 解析 / L1 静态规则 / 原生门禁 / L2 Subagent 闭环）
 │   │   ├── governance/                  # 生态治理（全景扫描/4 支柱评分/多信号分类器/场景预设/离线体检修复闭环/护栏快照）
 │   │   ├── appearance/                  # 本地壁纸引擎（外置库/只读扫描/轮播池/旧配置静默回退/热加载）
-│   │   └── i18n/                        # 零依赖 Antigravity 汉化引擎（流式 ASAR/词典/脱离重启）
+│   │   └── i18n/                        # 历史流式 ASAR 探测与一键还原引擎（v2.0.0 汉化写入已纯隔离禁开）
+│   ├── standalone/                      # 统一 hub-daemon 监控核心、桌面宿主、接力链读取器与 SQLite v2 缓存
 │   ├── adapters/antigravity/            # 极薄 Fail-Open Hook 适配层
 │   │   ├── normalize.mjs                # 多版本字段归一化与脱敏漂移录制
 │   │   ├── circuit-breaker.mjs          # 3 次异常熔断 5 分钟
-│   │   └── hook.mjs                     # 统一 Hook 入口（5s 硬超时）
+│   │   ├── hook.mjs                     # 统一监控 Hook 入口（5s 硬超时）
+│   │   ├── relay-hook.mjs               # 实验性跨会话自动接力 Hook 入口
+│   │   └── relay-launcher.mjs           # 实验性跨会话自动接力启动器入口
 │   ├── mcp/server.mjs                   # 零依赖 MCP Stdio Server（5 Model + 9 App-Only + Steps 面板）
 │   └── ui/                              # 单文件自包含模块化控制台前端
 │       ├── index.html                   # 轻量控制台外壳（通过 INCLUDE 拼装 6 个模块 partials）
@@ -388,10 +404,10 @@ context-cache/
 │       ├── app.mjs                      # 主监控交互、模块显隐调度与悬浮窗联动
 │       ├── i18n-ui.mjs                  # 零依赖中英双语前端词典
 │       ├── build-ui.mjs                 # esbuild + partials 拼装与无损词典压缩单文件构建脚本
-│       └── modules/                     # monitor-* / review / governance / client-mods / appearance / i18n / settings
+│       └── modules/                     # monitor-* / review / governance / client-mods / appearance / settings
 ├── plugin/                              # Antigravity 插件清单、Hooks、Rules、Skills 与图标
-├── scripts/                             # deploy.mjs、pack-release.mjs 与 doctor.mjs
-├── tests/                               # 23 个自动化测试文件（97 项端到端 / 单元 / 韧性用例）
+├── scripts/                             # deploy.mjs、install-hub.mjs、pack-release.mjs、pack-hub-release.mjs 与 doctor.mjs
+├── tests/                               # 64 个自动化测试文件（329 项端到端 / 单元 / 并发与韧性用例）
 ├── LICENSE                              # MIT License
 ├── README.md                            # 简体中文文档
 ├── README.en.md                         # English documentation

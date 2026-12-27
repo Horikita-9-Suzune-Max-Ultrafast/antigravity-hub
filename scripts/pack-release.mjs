@@ -76,12 +76,13 @@ export async function packRelease(options = {}) {
     if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
 
     if (process.platform === 'win32') {
+      const escPs = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`;
       execFileSync(
         'pwsh',
         [
           '-NoProfile',
           '-Command',
-          `Compress-Archive -Path "${stagePluginDir}" -DestinationPath "${zipPath}" -Force`,
+          `Compress-Archive -Path ${escPs(stagePluginDir)} -DestinationPath ${escPs(zipPath)} -Force`,
         ],
         { windowsHide: true, stdio: 'pipe' }
       );

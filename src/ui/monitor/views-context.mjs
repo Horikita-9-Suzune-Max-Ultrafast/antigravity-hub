@@ -182,9 +182,9 @@ export function renderContextView({
   if (timingTip) timingTip.textContent = timingInfo.tooltip;
 
   // Threshold ticks (auto-hidden when neither built-in nor external auto-relay is active)
-  const showRelayTicks = Boolean(
-    handoff?.relayActive || handoff?.configFound || handoff?.chain || handoff?.hop != null
-  );
+  const isRelayActive =
+    handoff?.relayActive !== undefined ? Boolean(handoff.relayActive) : Boolean(handoff?.configFound);
+  const showRelayTicks = Boolean(isRelayActive || handoff?.chain || handoff?.hop != null);
   const setTick = (tickId, lblId, val) => {
     const tickEl = $(tickId);
     const lblEl = $(lblId);

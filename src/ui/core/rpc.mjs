@@ -21,6 +21,20 @@ function isReadOnlyDedupeCall(name, args) {
   return false;
 }
 
+function makeToolError(res, fallbackMsg = 'Tool call failed') {
+  const sc = res?.structuredContent && typeof res.structuredContent === 'object' ? res.structuredContent : null;
+  const err = new Error(sc?.error || res?.content?.[0]?.text || fallbackMsg);
+  err.isToolError = true;
+  if (sc) {
+    err.structuredContent = sc;
+    if (sc.code !== undefined) err.code = sc.code;
+    if (sc.statusCode !== undefined) err.statusCode = sc.statusCode;
+    if (sc.backupPath !== undefined) err.backupPath = sc.backupPath;
+    if (sc.externalConflict !== undefined) err.externalConflict = sc.externalConflict;
+  }
+  return err;
+}
+
 export function createRpcClient({
   getMcpApp,
   popoutToken = null,
@@ -29,7 +43,7 @@ export function createRpcClient({
   const revCache = new Map(); // cacheKey -> { rev, data }
   const inFlight = new Map(); // reqKey -> Promise
 
-  async function invokeRaw(name, args) {
+  async function invokeRaw(name, args, { returnStructuredError = false } = {}) {
     if (popoutToken) {
       if (!fetchImpl) throw new Error('fetch is not available in popout mode');
       const resp = await fetchImpl(`/api/tool?token=${encodeURIComponent(popoutToken)}`, {
@@ -37,15 +51,25 @@ export function createRpcClient({
         headers: { 'Content-Type': 'application/json', 'x-cc-token': popoutToken },
         body: JSON.stringify({ name, arguments: args }),
       });
-      const res = await resp.json();
-      if (res?.isError) throw new Error(res.content?.[0]?.text || 'Tool call failed');
+      const res = await resp.json().catch(() => null);
+      if (!resp.ok || res?.isError) {
+        if (returnStructuredError && res?.structuredContent && typeof res.structuredContent === 'object') {
+          return res.structuredContent;
+        }
+        throw makeToolError(res, !resp.ok ? `HTTP ${resp.status}` : 'Tool call failed');
+      }
       return res?.structuredContent ?? res;
     }
 
     const mcpApp = typeof getMcpApp === 'function' ? getMcpApp() : getMcpApp;
     if (!mcpApp) throw new Error('MCP App not connected');
     const res = await mcpApp.callServerTool({ name, arguments: args });
-    if (res?.isError) throw new Error(res.content?.[0]?.text || 'Tool call failed');
+    if (res?.isError) {
+      if (returnStructuredError && res?.structuredContent && typeof res.structuredContent === 'object') {
+        return res.structuredContent;
+      }
+      throw makeToolError(res);
+    }
     return res?.structuredContent ?? res;
   }
 
@@ -78,7 +102,9 @@ export function createRpcClient({
     }
 
     const promise = (async () => {
-      const result = await invokeRaw(name, payloadArgs);
+      const result = await invokeRaw(name, payloadArgs, {
+        returnStructuredError: Boolean(options.returnStructuredError),
+      });
       if (useRev && result && typeof result === 'object') {
         if (result.unchanged && cachedEntry) {
           return {

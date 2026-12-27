@@ -8,11 +8,12 @@
  *   writing a valid checkpoint before any hard circuit-breaker termination.
  */
 import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { getConfigRoot, getDataPaths } from '../paths.mjs';
-import { policyFor, userText, inject } from './policy.mjs';
+import { effectivePolicyFor, inject } from './policy.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,10 +25,37 @@ const CHECKPOINT_REL_PATH = path.join('scratch', 'context-handoff-checkpoint.md'
 const TAIL_BYTES_PRIMARY = 512 * 1024;
 const TAIL_BYTES_FALLBACK = 2 * 1024 * 1024;
 const MAX_CHAIN_ENTRIES = 120;
+const MIN_GRACE_INVOCATIONS = 2;
+const CORRUPT_LOCK_GRACE_MS = 2_000;
 const RELAY_TAG_RE = /\[CONTEXT_RELAY\s+chain=([a-zA-Z0-9_-]+)\s+hop=(\d+)\/(\d+)\]/;
+const VALID_CONV_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{5,127}$/;
+const PLACEHOLDER_CONV_IDS = new Set([
+  'unknown',
+  'undefined',
+  'placeholder',
+  'example',
+  'child-id',
+  'new-id',
+  'session-id',
+  'conversation-id',
+]);
+const TRUSTED_TOOL_RESULT_TYPES = new Set([
+  'TOOL_RESULT',
+  'COMMAND_OUTPUT',
+  'TOOL_OUTPUT',
+  'FUNCTION_RESPONSE',
+  'RUN_COMMAND_RESULT',
+]);
+
+const SLEEP_ARRAY = new Int32Array(new SharedArrayBuffer(4));
+function sleepSync(ms) {
+  const dur = Math.max(1, Math.round(Number(ms) || 1));
+  Atomics.wait(SLEEP_ARRAY, 0, 0, dur);
+}
 
 export const DEFAULT_RELAY_CONFIG = Object.freeze({
   enabled: false,
+  allowExternalHookOverride: false,
   softThresholdPct: 72,
   hardThresholdPct: 84,
   emergencyTerminatePct: 91,
@@ -48,6 +76,9 @@ export const DEFAULT_RELAY_CONFIG = Object.freeze({
     'gemini-3': 512000,
     'gemini-2.5': 512000,
     gemini: 512000,
+    'claude-opus-5-5': 512000,
+    'claude-opus-5': 512000,
+    'claude-opus-5.5': 512000,
     'claude-opus': 200000,
     'claude-sonnet': 200000,
     claude: 200000,
@@ -61,6 +92,26 @@ function clampNumber(val, min, max, fallback) {
   const n = Number(val);
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+export function strictBool(val, fallback = false) {
+  if (val === true) return true;
+  if (val === false) return false;
+  return fallback === true;
+}
+
+export function quotePowerShellArg(value) {
+  const clean = String(value ?? '').replace(/[\r\n\0]/g, '');
+  return `'${clean.replace(/'/g, "''")}'`;
+}
+
+export function isValidChildConversationId(id, parentConversationId = '') {
+  if (typeof id !== 'string') return false;
+  const trimmed = id.trim();
+  if (!trimmed || !VALID_CONV_ID_RE.test(trimmed)) return false;
+  if (PLACEHOLDER_CONV_IDS.has(trimmed.toLowerCase())) return false;
+  if (parentConversationId && trimmed === String(parentConversationId).trim()) return false;
+  return true;
 }
 
 export function readJsonSafe(filePath) {
@@ -77,8 +128,17 @@ export function readJsonSafe(filePath) {
 export function writeJsonAtomic(filePath, data) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmp = `${filePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
-  fs.renameSync(tmp, filePath);
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
+    fs.renameSync(tmp, filePath);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+    } catch {
+      // ignore cleanup error
+    }
+    throw err;
+  }
 }
 
 export function resolveRelayPaths(options = {}) {
@@ -128,13 +188,14 @@ export function normalizeRelayConfig(parsed = {}, base = DEFAULT_RELAY_CONFIG) {
     ...(src.modelContextLimits && typeof src.modelContextLimits === 'object' ? src.modelContextLimits : {}),
   };
   return {
-    enabled: Boolean(src.enabled),
+    enabled: strictBool(src.enabled, base.enabled === true),
+    allowExternalHookOverride: strictBool(src.allowExternalHookOverride, base.allowExternalHookOverride === true),
     softThresholdPct: soft,
     hardThresholdPct: hard,
     emergencyTerminatePct: emergency,
-    graceInvocations: clampNumber(src.graceInvocations, 1, 10, base.graceInvocations),
+    graceInvocations: clampNumber(src.graceInvocations, MIN_GRACE_INVOCATIONS, 10, base.graceInvocations),
     maxHops: clampNumber(src.maxHops, 1, 20, base.maxHops),
-    excludeSubagents: src.excludeSubagents !== undefined ? Boolean(src.excludeSubagents) : base.excludeSubagents,
+    excludeSubagents: strictBool(src.excludeSubagents, base.excludeSubagents !== false),
     language: lang,
     modelThresholdOverrides: overrides,
     modelContextLimits: mergedLimits,
@@ -227,7 +288,7 @@ export function resolveModelContextLimit(modelName, modelLimits = DEFAULT_RELAY_
   return Number.isFinite(def) && def > 0 ? def : DEFAULT_RELAY_CONFIG.modelContextLimits.default;
 }
 
-function readTailUtf8(filePath, maxBytes) {
+export function readTailUtf8(filePath, maxBytes) {
   const stat = fs.statSync(filePath);
   if (stat.size <= maxBytes) return fs.readFileSync(filePath, 'utf8');
   const fd = fs.openSync(filePath, 'r');
@@ -243,7 +304,7 @@ function readTailUtf8(filePath, maxBytes) {
   }
 }
 
-function readHeadUtf8(filePath, maxBytes = 64 * 1024) {
+export function readHeadUtf8(filePath, maxBytes = 64 * 1024) {
   const stat = fs.statSync(filePath);
   const len = Math.min(stat.size, maxBytes);
   if (len <= 0) return '';
@@ -324,65 +385,84 @@ function getDefaultCheckpointPath(artifactDir) {
   return path.join(artifactDir, CHECKPOINT_REL_PATH);
 }
 
-export function lookupChainInfo(conversationId, transcriptPath, chainsPath, config) {
+function finiteNonNegInt(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+}
+
+function finitePosInt(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : null;
+}
+
+/**
+ * Conservative chain info recovery across chains.json, transcript head tag, and local state.
+ * If chains.json is missing/trimmed while state already recorded currentHop or hopLimitReached=true,
+ * never silently resets hop back to 0 -> 1.
+ */
+export function lookupChainInfo(conversationId, transcriptPath, chainsPath, config, state = null) {
   const chains = readJsonSafe(chainsPath);
   const byConv = chains?.byConversation && typeof chains.byConversation === 'object' ? chains.byConversation : {};
-  if (conversationId && byConv[conversationId]) {
-    const rec = byConv[conversationId];
-    return {
-      chainId: String(rec.chainId || conversationId.slice(0, 8)),
-      hop: Number(rec.hop ?? 0),
-      maxHops: Number(rec.maxHops ?? config.maxHops),
-      parentConversationId: rec.parentConversationId || null,
-    };
-  }
+  const rec = conversationId && byConv[conversationId] && typeof byConv[conversationId] === 'object' ? byConv[conversationId] : null;
   const tag = parseRelayTagFromTranscript(transcriptPath);
+  const st = state && typeof state === 'object' ? state : null;
+
+  const hopCandidates = [];
+  if (rec) {
+    const h = finiteNonNegInt(rec.hop);
+    if (h !== null) hopCandidates.push(h);
+  }
   if (tag) {
-    return { chainId: tag.chainId, hop: tag.hop, maxHops: tag.maxHops || config.maxHops, parentConversationId: null };
+    const h = finiteNonNegInt(tag.hop);
+    if (h !== null) hopCandidates.push(h);
   }
-  const fallbackId = conversationId ? String(conversationId).slice(0, 8) : crypto.randomBytes(4).toString('hex');
-  return { chainId: fallbackId, hop: 0, maxHops: config.maxHops, parentConversationId: null };
-}
+  if (st) {
+    const h = finiteNonNegInt(st.currentHop ?? st.hop);
+    if (h !== null) hopCandidates.push(h);
+  }
 
-export function recordChainLink(link, chainsPath) {
-  const chains = readJsonSafe(chainsPath) || { version: 1, byConversation: {} };
-  if (!chains.byConversation || typeof chains.byConversation !== 'object') {
-    chains.byConversation = {};
+  const maxHopsCandidates = [finitePosInt(config?.maxHops) ?? DEFAULT_RELAY_CONFIG.maxHops];
+  if (rec) {
+    const mh = finitePosInt(rec.maxHops);
+    if (mh !== null) maxHopsCandidates.push(mh);
   }
-  const now = Date.now();
-  if (link.parentConversationId && !chains.byConversation[link.parentConversationId]) {
-    chains.byConversation[link.parentConversationId] = {
-      chainId: link.chainId,
-      hop: Math.max(0, Number(link.hop || 1) - 1),
-      maxHops: link.maxHops,
-      parentConversationId: null,
-      createdAtMs: now,
-    };
+  if (tag) {
+    const mh = finitePosInt(tag.maxHops);
+    if (mh !== null) maxHopsCandidates.push(mh);
   }
-  chains.byConversation[link.childConversationId] = {
-    chainId: link.chainId,
-    hop: link.hop,
-    maxHops: link.maxHops,
-    parentConversationId: link.parentConversationId || null,
-    checkpointPath: link.checkpointPath || '',
-    model: link.model || '',
-    title: link.title || '',
-    ...(Number.isFinite(Number(link.beforeTokens)) ? { beforeTokens: Math.round(Number(link.beforeTokens)) } : {}),
-    createdAtMs: now,
+  if (st) {
+    const mh = finitePosInt(st.maxHops);
+    if (mh !== null) maxHopsCandidates.push(mh);
+  }
+
+  const effectiveMaxHops = Math.min(...maxHopsCandidates);
+  let hop = hopCandidates.length > 0 ? Math.max(...hopCandidates) : 0;
+  const hopLimitReached = st?.hopLimitReached === true || hop >= effectiveMaxHops;
+  if (st?.hopLimitReached === true && hop < effectiveMaxHops) {
+    // Conservative recovery: state explicitly recorded hopLimitReached=true even if chain ledger is missing
+    hop = effectiveMaxHops;
+  }
+
+  const chainId =
+    (rec?.chainId && String(rec.chainId)) ||
+    (tag?.chainId && String(tag.chainId)) ||
+    (st?.chainId && String(st.chainId)) ||
+    (conversationId ? String(conversationId).slice(0, 8) : crypto.randomBytes(4).toString('hex'));
+
+  return {
+    chainId,
+    hop,
+    maxHops: effectiveMaxHops,
+    hopLimitReached,
+    parentConversationId: rec?.parentConversationId || st?.parentConversationId || null,
+    singleAgentOnly: Boolean(rec?.singleAgentOnly || st?.singleAgentOnly),
+    planning: Boolean(rec?.planning || st?.planning),
   };
-  const keys = Object.keys(chains.byConversation);
-  if (keys.length > MAX_CHAIN_ENTRIES) {
-    keys
-      .sort((a, b) => (chains.byConversation[a]?.createdAtMs || 0) - (chains.byConversation[b]?.createdAtMs || 0))
-      .slice(0, keys.length - MAX_CHAIN_ENTRIES)
-      .forEach((k) => {
-        delete chains.byConversation[k];
-      });
-  }
-  writeJsonAtomic(chainsPath, chains);
 }
 
-function isPidAlive(pid) {
+export function isPidAlive(pid) {
   const n = Number(pid);
   if (!Number.isInteger(n) || n <= 0) return false;
   try {
@@ -393,61 +473,281 @@ function isPidAlive(pid) {
   }
 }
 
-export async function withLaunchGuard(statePath, kind, run) {
-  if (!statePath) return await run();
-  const lockPath = `${path.dirname(statePath)}${path.sep}.handoff-launch.lock`;
+function tryAcquireFileLockOnce(lockPath, ownerPayload) {
   fs.mkdirSync(path.dirname(lockPath), { recursive: true });
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const fd = fs.openSync(lockPath, 'wx');
-      fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, kind, at: Date.now() }), 'utf8');
-      fs.closeSync(fd);
-      break;
-    } catch (err) {
-      if (err?.code !== 'EEXIST') throw err;
-      const existing = readJsonSafe(lockPath);
-      if (existing && isPidAlive(existing.pid) && Date.now() - (existing.at || 0) < 30_000) {
-        throw new Error(`Another relay launcher (${existing.kind || 'unknown'}, pid=${existing.pid}) is currently in progress.`);
-      }
+  let fd = null;
+  try {
+    fd = fs.openSync(lockPath, 'wx');
+    fs.writeFileSync(fd, JSON.stringify(ownerPayload), 'utf8');
+    fs.closeSync(fd);
+    fd = null;
+    return { acquired: true, existing: null };
+  } catch (err) {
+    if (fd !== null) {
+      try { fs.closeSync(fd); } catch {}
       try { fs.unlinkSync(lockPath); } catch {}
-      if (attempt === 1) throw new Error('Failed to acquire relay launch guard lock.');
+    }
+    if (err?.code !== 'EEXIST') throw err;
+  }
+
+  // Lock already exists — inspect ownership & liveness without EVER evicting a live PID.
+  const existing = readJsonSafe(lockPath);
+  if (existing && isPidAlive(existing.pid)) {
+    return { acquired: false, existing };
+  }
+
+  // If lock file is empty/corrupt (could be mid-write by another process), wait briefly before treating as stale.
+  if (!existing) {
+    try {
+      const st = fs.statSync(lockPath);
+      if (Date.now() - st.mtimeMs < CORRUPT_LOCK_GRACE_MS) {
+        return { acquired: false, existing: { pid: null, kind: 'initializing', at: st.mtimeMs } };
+      }
+    } catch {
+      // Lock vanished between EEXIST and stat; caller can retry.
+      return { acquired: false, existing: null, vanished: true };
     }
   }
+
+  // The SQLite mutex serializes stale marker recovery with new owners.
+  const tombstone = `${lockPath}.stale.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
   try {
-    const latest = readJsonSafe(statePath);
-    if (latest?.relayLaunched && latest?.childConversationId) {
-      return {
-        ok: true,
-        alreadyLaunched: true,
-        childConversationId: latest.childConversationId,
-        title: latest.childTitle || 'Continued Session',
-        markdownLink: `[${latest.childTitle || 'Continued Session'}](conversation://${latest.childConversationId})`,
-      };
+    fs.renameSync(lockPath, tombstone);
+    try { fs.unlinkSync(tombstone); } catch {}
+  } catch {
+    // Another contender won recovery or lock disappeared.
+  }
+  return { acquired: false, existing: null, recoveredStale: true };
+}
+
+function releaseFileLockIfOwned(lockPath, ownerToken) {
+  try {
+    const cur = readJsonSafe(lockPath);
+    if (cur && cur.ownerToken === ownerToken && Number(cur.pid) === process.pid) {
+      fs.unlinkSync(lockPath);
     }
-    return await run();
-  } finally {
-    try { fs.unlinkSync(lockPath); } catch {}
+  } catch {
+    // ignore release errors
   }
 }
 
-function hasRelayLaunchInTranscript(transcriptPath, afterStepIndex = -1) {
-  if (!transcriptPath || !fs.existsSync(transcriptPath)) return false;
+// SQLite releases the exclusive lock on process death. Keep its file in place:
+// removing it would let another process lock a different file at the same path.
+const heldMutexes = new Set();
+function acquireRelayLock(lockPath, { kind = 'relay', waitMs = 5000, retryIntervalMs = 20 }) {
+  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+  const key = path.resolve(lockPath);
+  const mutex = process.platform === 'win32' ? key.toLowerCase() : key;
+  const busy = () => Object.assign(new Error('Another relay operation is currently in progress: ' + kind),
+    { code: 'RELAY_LOCK_HELD' });
+  if (heldMutexes.has(mutex)) throw busy();
+  heldMutexes.add(mutex);
+  let db;
+  const close = () => {
+    try { db?.close(); } finally { heldMutexes.delete(mutex); }
+  };
   try {
-    const tail = readTailUtf8(transcriptPath, 256 * 1024);
-    for (const line of tail.split(/\r?\n/)) {
-      if (!line || (!line.includes('relay-launcher.mjs') && !line.includes('launch-context-relay.mjs'))) continue;
-      if (!line.includes('conversation://') && !line.includes('"childConversationId"')) continue;
-      try {
-        const entry = JSON.parse(line);
-        if (Number(entry?.step_index ?? 0) >= Number(afterStepIndex ?? -1)) return true;
-      } catch {
-        return true;
+    const deadline = Date.now() + waitMs;
+    const ownerToken = crypto.randomBytes(12).toString('hex');
+    db = new DatabaseSync(lockPath + '.mutex', { timeout: waitMs });
+    for (;;) {
+      db.exec('BEGIN EXCLUSIVE');
+      // Inspect and recover legacy PID markers only while holding the kernel lock.
+      for (let i = 0; i < 5; i++) {
+        const now = Date.now();
+        const result = tryAcquireFileLockOnce(lockPath, { pid: process.pid, ownerToken, kind, at: now, heartbeatAt: now });
+        if (result.acquired) {
+          return () => {
+            try { releaseFileLockIfOwned(lockPath, ownerToken); } finally { close(); }
+          };
+        }
+        if (!result.recoveredStale && !result.vanished) break;
       }
+      db.exec('ROLLBACK');
+      if (Date.now() >= deadline) throw busy();
+      sleepSync(Math.min(retryIntervalMs, Math.max(1, deadline - Date.now())));
     }
-  } catch {
-    // ignore
+  } catch (err) {
+    close();
+    if (err.errcode === 5 || err.errcode === 6) throw busy();
+    throw err;
   }
-  return false;
+}
+
+export function withFileLockSync(lockPath, options = {}, run) {
+  const release = acquireRelayLock(lockPath, options);
+  try { return run(); } finally { release(); }
+}
+
+// Apply only changes relative to the caller's snapshot. Hooks and launcher
+// share this short lock, independent of the guard held across network I/O.
+export function saveRelayState(statePath, base, next, validate) {
+  return withFileLockSync(statePath + '.lock', { kind: 'state' }, () => {
+    const disk = fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, 'utf8')) : {};
+    if (!disk || typeof disk !== 'object' || Array.isArray(disk)) throw new Error('Invalid relay state');
+    const merged = { ...disk };
+    for (const key of Object.keys(next)) {
+      if (!(key in disk) || next[key] !== base[key]) merged[key] = next[key];
+    }
+    if (next.launchStatus === 'completed' && base.launchStatus !== 'completed') {
+      delete merged.pendingChainLink;
+      delete merged.launchError;
+    }
+    for (const key of ['optedOut', 'noWrites', 'noNew', 'planning', 'singleAgentOnly']) {
+      if (disk[key] || base[key] || next[key]) merged[key] = true;
+    }
+    if (merged.chainSyncPending && merged.pendingChainLink) {
+      const link = { ...merged.pendingChainLink };
+      if (merged.planning) link.planning = true;
+      if (merged.singleAgentOnly) link.singleAgentOnly = true;
+      merged.pendingChainLink = link;
+    }
+    validate?.(merged);
+    writeJsonAtomic(statePath, merged);
+    return merged;
+  });
+}
+
+export function recordChainLink(link, chainsPath) {
+  const lockPath = `${chainsPath}.lock`;
+  return withFileLockSync(lockPath, { kind: 'chains-write', waitMs: 5_000, retryIntervalMs: 15 }, () => {
+    const chains = readJsonSafe(chainsPath) || { version: 1, byConversation: {} };
+    if (!chains.byConversation || typeof chains.byConversation !== 'object') {
+      chains.byConversation = {};
+    }
+    const now = Date.now();
+    if (link.parentConversationId && !chains.byConversation[link.parentConversationId]) {
+      chains.byConversation[link.parentConversationId] = {
+        chainId: link.chainId,
+        hop: Math.max(0, Number(link.hop || 1) - 1),
+        maxHops: link.maxHops,
+        parentConversationId: null,
+        ...(link.singleAgentOnly ? { singleAgentOnly: true } : {}),
+        ...(link.planning ? { planning: true } : {}),
+        createdAtMs: now,
+      };
+    }
+    chains.byConversation[link.childConversationId] = {
+      chainId: link.chainId,
+      hop: link.hop,
+      maxHops: link.maxHops,
+      parentConversationId: link.parentConversationId || null,
+      checkpointPath: link.checkpointPath || '',
+      model: link.model || '',
+      title: link.title || '',
+      ...(link.singleAgentOnly ? { singleAgentOnly: true } : {}),
+      ...(link.planning ? { planning: true } : {}),
+      ...(Number.isFinite(Number(link.beforeTokens)) ? { beforeTokens: Math.round(Number(link.beforeTokens)) } : {}),
+      createdAtMs: now,
+    };
+    const keys = Object.keys(chains.byConversation);
+    if (keys.length > MAX_CHAIN_ENTRIES) {
+      keys
+        .sort((a, b) => (chains.byConversation[a]?.createdAtMs || 0) - (chains.byConversation[b]?.createdAtMs || 0))
+        .slice(0, keys.length - MAX_CHAIN_ENTRIES)
+        .forEach((k) => {
+          delete chains.byConversation[k];
+        });
+    }
+    writeJsonAtomic(chainsPath, chains);
+    return chains.byConversation[link.childConversationId];
+  });
+}
+
+export function findRecordedChildInChains(parentConversationId, chainsPath, minCreatedAtMs = 0) {
+  if (!parentConversationId || !chainsPath) return null;
+  const chains = readJsonSafe(chainsPath);
+  const byConv = chains?.byConversation;
+  if (!byConv || typeof byConv !== 'object') return null;
+  let best = null;
+  for (const [childId, rec] of Object.entries(byConv)) {
+    if (!rec || typeof rec !== 'object') continue;
+    if (rec.parentConversationId !== parentConversationId) continue;
+    if (!isValidChildConversationId(childId, parentConversationId)) continue;
+    const createdAt = Number(rec.createdAtMs || 0);
+    if (minCreatedAtMs > 0 && createdAt > 0 && createdAt < minCreatedAtMs) continue;
+    if (!best || createdAt >= best.createdAtMs) {
+      best = { childConversationId: childId, title: rec.title || 'Continued Session', createdAtMs: createdAt, record: rec };
+    }
+  }
+  return best;
+}
+
+export async function withLaunchGuard(statePath, kind, run) {
+  if (!statePath) throw Object.assign(new Error('STATE_PATH_REQUIRED: missing --state'), { code: 'STATE_PATH_REQUIRED' });
+  const lockPath = path.join(path.dirname(statePath), '.handoff-launch.lock');
+  const release = acquireRelayLock(lockPath, { kind, waitMs: 0 });
+  try { return await run(); } finally { release(); }
+}
+
+function extractTrustedChildFromToolEntry(entry, parentConversationId, state) {
+  const type = String(entry.type || '').toUpperCase();
+  if (!TRUSTED_TOOL_RESULT_TYPES.has(type)) return null;
+  const tool = entry.tool_name ?? entry.toolName ?? entry.tool?.name ?? entry.tool ?? entry.name;
+  if (tool ? tool !== 'run_command' : !['COMMAND_OUTPUT', 'RUN_COMMAND_RESULT'].includes(type)) return null;
+  if (!parentConversationId || !state.chainId || !state.relayNonce) return null;
+  for (let obj of [entry.content, entry.output, entry.stdout, entry.result]) {
+    if (typeof obj === 'string') {
+      try { obj = JSON.parse(obj.slice(obj.indexOf('{'), obj.lastIndexOf('}') + 1)); } catch { continue; }
+    }
+    if (obj?.ok === true && obj.dryRun !== true && obj.relayReceipt === 'antigravity-hub-relay-v1' &&
+        obj.parentConversationId === parentConversationId && obj.chainId === state.chainId &&
+        obj.relayNonce === state.relayNonce && isValidChildConversationId(obj.childConversationId, parentConversationId)) {
+      return obj.childConversationId.trim();
+    }
+  }
+  return null;
+}
+
+/**
+ * Verify relay launch strictly from trusted sources only:
+ * 1) Persisted state with valid non-placeholder childConversationId
+ * 2) Recorded child in chains.json for this parentConversationId
+ * 3) Command receipts bound to this soft trigger, parent and chain
+ * Never trusts PLANNER_RESPONSE, USER_INPUT, or SYSTEM_MESSAGE quoting soft-handoff text.
+ */
+export function detectTrustedRelayLaunch({
+  state,
+  conversationId,
+  chainsPath,
+  transcriptPath,
+  afterStepIndex = -1,
+}) {
+  if (state?.relayLaunched === true && isValidChildConversationId(state.childConversationId, conversationId)) {
+    return { launched: true, childConversationId: state.childConversationId.trim(), source: 'state' };
+  }
+
+  const minTs = state?.softTriggeredAtMs ? state.softTriggeredAtMs - 5_000 : 0;
+  const fromChain = findRecordedChildInChains(conversationId, chainsPath, minTs);
+  if (fromChain) {
+    return { launched: true, childConversationId: fromChain.childConversationId, source: 'chains' };
+  }
+
+  if (state?.softTriggered === true && Number.isInteger(state.softTriggeredStep) && transcriptPath && fs.existsSync(transcriptPath)) {
+    try {
+      const tail = readTailUtf8(transcriptPath, 256 * 1024);
+      const lines = tail.split(/\r?\n/);
+      for (let i = lines.length - 1; i >= 0; i -= 1) {
+        const line = lines[i];
+        if (!line || !line.includes('childConversationId')) continue;
+        let entry;
+        try {
+          entry = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (!Number.isInteger(entry?.step_index) || entry.step_index < Math.max(state.softTriggeredStep, afterStepIndex)) continue;
+        const childId = extractTrustedChildFromToolEntry(entry, conversationId, state);
+        if (childId) {
+          return { launched: true, childConversationId: childId, source: 'tool_result' };
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return { launched: false, childConversationId: null, source: null };
 }
 
 function responsesSincePause(transcriptPath) {
@@ -467,6 +767,53 @@ function responsesSincePause(transcriptPath) {
   } catch {
     return -1;
   }
+}
+
+function latestUserStepIndex(transcriptPath) {
+  if (!transcriptPath || !fs.existsSync(transcriptPath)) return -1;
+  try {
+    for (const line of readTailUtf8(transcriptPath, 256 * 1024).split(/\r?\n/).reverse()) {
+      if (!line || !line.includes('"USER_INPUT"')) continue;
+      try {
+        const entry = JSON.parse(line);
+        if (entry?.type === 'USER_INPUT') {
+          return typeof entry.step_index === 'number' ? entry.step_index : -1;
+        }
+      } catch {
+        // ignore malformed line
+      }
+    }
+  } catch {
+    // ignore read error
+  }
+  return -1;
+}
+
+function hasTerminalErrorSinceLastActivity(transcriptPath, markers) {
+  if (!transcriptPath || !fs.existsSync(transcriptPath)) return false;
+  try {
+    for (const line of readTailUtf8(transcriptPath, 256 * 1024).split(/\r?\n/).reverse()) {
+      const raw = line.trim();
+      if (!raw) continue;
+      let entry;
+      try {
+        entry = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      if (entry?.type === 'PLANNER_RESPONSE' || entry?.type === 'USER_INPUT') return false;
+      if (entry?.type === 'ERROR_MESSAGE') {
+        const text =
+          typeof entry.error === 'string'
+            ? entry.error
+            : entry.errorMessage?.userMessage || entry.content || '';
+        if (markers.some((m) => text.includes(m))) return true;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return false;
 }
 
 function formatTokensK(n) {
@@ -495,6 +842,13 @@ function checkpointStatus(cpPath, state, chatOnly, en) {
     : ' 未确认本轮有效检查点，请参考聊天中的最新进度后开启新会话继续。';
 }
 
+export function buildLauncherCommand({ launcherPath, statePath, checkpointPath, cwd = '', lang = 'zh-CN' }) {
+  const en = lang === 'en-US';
+  const cwdFlag = cwd ? ` --cwd ${quotePowerShellArg(cwd)}` : '';
+  const langFlag = en ? ' --lang en-US' : ' --lang zh-CN';
+  return `node --no-warnings ${quotePowerShellArg(launcherPath)} --state ${quotePowerShellArg(statePath)} --checkpoint ${quotePowerShellArg(checkpointPath)}${cwdFlag}${langFlag}`;
+}
+
 function buildSoftHandoffInstruction({
   contextTokens,
   limitTokens,
@@ -510,9 +864,7 @@ function buildSoftHandoffInstruction({
   lang,
 }) {
   const en = lang === 'en-US';
-  const cwdFlag = cwd ? ` --cwd "${cwd}"` : '';
-  const langFlag = en ? ' --lang en-US' : ' --lang zh-CN';
-  const cmd = `node --no-warnings "${launcherPath}" --state "${statePath}" --checkpoint "${checkpointPath}"${cwdFlag}${langFlag}`;
+  const cmd = buildLauncherCommand({ launcherPath, statePath, checkpointPath, cwd, lang });
   if (en) {
     return [
       '[CONTEXT_AUTO_HANDOFF]',
@@ -557,29 +909,50 @@ function buildHopLimitInstruction({ contextTokens, limitTokens, usagePct, checkp
   ].join('\n');
 }
 
+function buildPauseInstruction({ chat, checkpointPath, en }) {
+  return en
+    ? `[CONTEXT_HANDOFF_PAUSE] ${chat ? 'Summarize handoff in chat only (do not write files)' : `Save checkpoint only to ${checkpointPath}`}. Briefly list goal, verified progress, risks, and next action. Do not launch a new session, then stop.`
+    : `[CONTEXT_HANDOFF_PAUSE] ${chat ? '仅在聊天中交接，不写文件' : `只保存检查点到 ${checkpointPath} 并返回路径`}。简述目标、授权与阶段、已验证进度、剩余风险及下一步。不要启动新会话、执行新任务或调用接力脚本，随后停止。`;
+}
+
 export function evaluateContextHandoffHook(rawPayload, runtimeOptions = {}) {
-  const payload = typeof rawPayload === 'string' ? (() => { try { return JSON.parse(rawPayload); } catch { return {}; } })() : (rawPayload || {});
+  const payload =
+    typeof rawPayload === 'string'
+      ? (() => {
+          try {
+            return JSON.parse(rawPayload);
+          } catch {
+            return {};
+          }
+        })()
+      : rawPayload || {};
   const eventName = String(runtimeOptions.event || payload.hook_event_name || payload.hookEventName || payload.event || '').trim();
   const paths = resolveRelayPaths(runtimeOptions);
-  const config = runtimeOptions.config || loadRelayConfig(runtimeOptions);
+  const config = runtimeOptions.config ? normalizeRelayConfig(runtimeOptions.config, DEFAULT_RELAY_CONFIG) : loadRelayConfig(runtimeOptions);
   const chainsPath = paths.chainsPath;
   const launcherPath = runtimeOptions.launcherPath || RELAY_LAUNCHER_PATH;
   const en = config.language === 'en-US';
 
-  if (!config.enabled) return {};
+  if (config.enabled !== true) return {};
+
+  // Runtime external hook conflict re-check (prevents double-firing if external global hook exists)
+  if (!config.allowExternalHookOverride) {
+    const ext = detectExternalRelayHook(runtimeOptions);
+    if (ext.externalDetected) return {};
+  }
 
   const isSubagent = Boolean(
     payload.isSubagent ||
-    payload.is_subagent ||
-    payload.parentConversationId ||
-    payload.parent_conversation_id ||
-    payload.subagentRole
+      payload.is_subagent ||
+      payload.parentConversationId ||
+      payload.parent_conversation_id ||
+      payload.subagentRole
   );
   if (config.excludeSubagents && isSubagent) return {};
 
   const transcriptPath = payload.transcriptPath || payload.transcript_path || '';
   const conversationId = payload.conversationId || payload.conversation_id || '';
-  const artifactDir = payload.artifactDir || payload.artifact_dir || getArtifactDirFromTranscript(transcriptPath);
+  const artifactDir = payload.artifactDirectoryPath || payload.artifactDir || payload.artifact_dir || getArtifactDirFromTranscript(transcriptPath);
   if (!artifactDir) return {};
 
   const statePath = getStatePath(artifactDir);
@@ -595,10 +968,36 @@ export function evaluateContextHandoffHook(rawPayload, runtimeOptions = {}) {
     hardTerminated: false,
   };
 
-  const policy = policyFor(userText(payload, readTailUtf8));
+  // Inherit parent chain restrictions (singleAgentOnly / planning) & persisted state restrictions
+  const inheritedChain = lookupChainInfo(conversationId, transcriptPath, chainsPath, config, state);
+  const policy = effectivePolicyFor(payload, readTailUtf8, readHeadUtf8, {
+    noWrites: state.noWrites,
+    noNew: state.noNew,
+    planOnly: state.planning || inheritedChain.planning,
+    single: state.singleAgentOnly || inheritedChain.singleAgentOnly,
+    disabled: state.optedOut,
+  });
   const chat = policy.noWrites;
   const limited = chat || policy.noNew;
-  const save = () => { if (!chat) writeJsonAtomic(statePath, state); };
+  let snapshot = { ...state };
+  const save = () => {
+    if (chat) return;
+    Object.assign(state, saveRelayState(statePath, snapshot, state));
+    snapshot = { ...state };
+  };
+
+  if (policy.noNew && !state.noNew) {
+    state.noNew = true;
+    save();
+  }
+  if (policy.single && !state.singleAgentOnly) {
+    state.singleAgentOnly = true;
+    save();
+  }
+  if (policy.planOnly && !state.planning) {
+    state.planning = true;
+    save();
+  }
 
   if (policy.disabled) {
     if (!state.optedOut) {
@@ -610,7 +1009,10 @@ export function evaluateContextHandoffHook(rawPayload, runtimeOptions = {}) {
   if (state.optedOut) return {};
 
   const usage = extractLatestUsage(transcriptPath);
-  const model = usage?.model || (payload.modelName && payload.modelName !== 'auto' ? payload.modelName : '');
+  const payloadModel = payload.modelName && payload.modelName !== 'auto' ? String(payload.modelName).trim() : '';
+  // Real model-switch event order: PreInvocation knows the upcoming model before a new PLANNER_RESPONSE exists;
+  // PostInvocation knows the model that just ran from usage.model.
+  const model = eventName === 'PreInvocation' ? payloadModel || usage?.model || '' : usage?.model || payloadModel || '';
   const thresholds = thresholdsForModel(model, config);
   const limitTokens = resolveModelContextLimit(model, config.modelContextLimits);
   const contextTokens = usage?.contextTokens || 0;
@@ -625,38 +1027,62 @@ export function evaluateContextHandoffHook(rawPayload, runtimeOptions = {}) {
     state.conversationId = conversationId || state.conversationId;
   }
 
-  if (limited && eventName === 'Stop') return {};
-  if (eventName === 'PostInvocation' && limited && !state.relayLaunched) {
-    if (!usage || usagePct < thresholds.softThresholdPct) return {};
-    if (responsesSincePause(transcriptPath) >= 0) return {};
-    const msg = en
-      ? `[CONTEXT_HANDOFF_PAUSE] ${chat ? 'Summarize handoff in chat only (do not write files)' : `Save checkpoint only to ${state.checkpointPath}`}. Briefly list goal, verified progress, risks, and next action. Do not launch a new session, then stop.`
-      : `[CONTEXT_HANDOFF_PAUSE] ${chat ? '仅在聊天中交接，不写文件' : `只保存检查点到 ${state.checkpointPath} 并返回路径`}。简述目标、授权与阶段、已验证进度、剩余风险及下一步。不要启动新会话、执行新任务或调用接力脚本，随后停止。`;
-    return inject(msg);
-  }
-
-  if (!state.relayLaunched && state.softTriggered && hasRelayLaunchInTranscript(transcriptPath, state.softTriggeredStep)) {
-    state.relayLaunched = true;
+  // Only trust verified launch results with a valid non-placeholder childConversationId
+  const trustedLaunch = detectTrustedRelayLaunch({
+    state,
+    conversationId,
+    chainsPath,
+    transcriptPath,
+    afterStepIndex: state.softTriggeredStep,
+  });
+  if (trustedLaunch.launched) {
+    if (!state.relayLaunched || state.childConversationId !== trustedLaunch.childConversationId) {
+      state.relayLaunched = true;
+      state.childConversationId = trustedLaunch.childConversationId;
+      save();
+    }
+  } else if (state.relayLaunched && !isValidChildConversationId(state.childConversationId, conversationId)) {
+    // Reject corrupted/untrusted relayLaunched flag with missing/placeholder childConversationId
+    state.relayLaunched = false;
     save();
   }
 
-  const triggerSoftHandoff = () => {
-    const chain = lookupChainInfo(conversationId, transcriptPath, chainsPath, config);
+  const effectiveHardGrace = Math.max(MIN_GRACE_INVOCATIONS, Number(config.graceInvocations) || MIN_GRACE_INVOCATIONS);
+  const effectiveEmergencyGrace = MIN_GRACE_INVOCATIONS;
+
+  if (limited && eventName === 'Stop') return {};
+
+  if (eventName === 'PostInvocation' && limited && !trustedLaunch.launched) {
+    if (!usage || usagePct < thresholds.softThresholdPct) return {};
+    const pauseRespCount = responsesSincePause(transcriptPath);
+    if (pauseRespCount >= 0 || (!chat && state.pauseInjected)) return {};
+    if (!chat) {
+      state.pauseInjected = true;
+      state.pauseInjectedAtMs = Date.now();
+      state.invocationsSincePause = 0;
+      save();
+    }
+    return inject(buildPauseInstruction({ chat, checkpointPath: state.checkpointPath, en }));
+  }
+
+  const triggerSoftHandoff = ({ triggeredOnPre = false } = {}) => {
+    const chain = lookupChainInfo(conversationId, transcriptPath, chainsPath, config, state);
     const nextHop = chain.hop + 1;
     const checkpointPath = state.checkpointPath || getDefaultCheckpointPath(artifactDir);
 
     state.softTriggered = true;
+    state.relayNonce = crypto.randomBytes(16).toString('hex');
     state.softTriggeredAtMs = Date.now();
     state.softTriggeredStep = usage.stepIndex;
-    state.invocationsSinceSoft = 0;
-    state.singleAgentOnly = Boolean(policy.single);
-    state.planning = Boolean(policy.planOnly);
+    state.invocationsSinceSoft = triggeredOnPre ? 1 : 0;
+    state.singleAgentOnly = Boolean(policy.single || chain.singleAgentOnly);
+    state.planning = Boolean(policy.planOnly || chain.planning);
     state.chainId = chain.chainId;
     state.currentHop = chain.hop;
-    state.maxHops = config.maxHops;
+    state.maxHops = chain.maxHops;
     state.checkpointPath = checkpointPath;
 
-    if (nextHop > config.maxHops) {
+    if (chain.hopLimitReached || nextHop > chain.maxHops) {
       state.hopLimitReached = true;
       save();
       return inject(
@@ -666,7 +1092,7 @@ export function evaluateContextHandoffHook(rawPayload, runtimeOptions = {}) {
           usagePct,
           checkpointPath,
           currentHop: chain.hop,
-          maxHops: config.maxHops,
+          maxHops: chain.maxHops,
           lang: config.language,
         })
       );
@@ -683,7 +1109,7 @@ export function evaluateContextHandoffHook(rawPayload, runtimeOptions = {}) {
         statePath,
         checkpointPath,
         nextHop,
-        maxHops: config.maxHops,
+        maxHops: chain.maxHops,
         cwd: payload.cwd || '',
         launcherPath,
         lang: config.language,
@@ -692,33 +1118,114 @@ export function evaluateContextHandoffHook(rawPayload, runtimeOptions = {}) {
   };
 
   if (eventName === 'PostInvocation') {
-    if (!usage || state.relayLaunched) return {};
+    if (!usage || trustedLaunch.launched) return {};
     if (usagePct >= thresholds.softThresholdPct && !state.softTriggered) {
-      return triggerSoftHandoff();
+      return triggerSoftHandoff({ triggeredOnPre: false });
     }
     return {};
   }
 
   if (eventName === 'PreInvocation') {
-    if (state.relayLaunched) {
+    const userStep = latestUserStepIndex(transcriptPath);
+    const postRelayMarkers = ['已阻止旧会话继续运行', 'stopped extra turns in old session'];
+    const hardMarkers = ['[自动跨会话熔断]', '[Auto-Relay Circuit Breaker]'];
+
+    if (trustedLaunch.launched) {
+      const blockKey = `${usage?.stepIndex ?? -1}:${userStep}`;
+      const alreadyBlocked =
+        (state.postRelayBlockedKey && state.postRelayBlockedKey === blockKey) ||
+        hasTerminalErrorSinceLastActivity(transcriptPath, postRelayMarkers);
+      if (alreadyBlocked) {
+        return { terminationBehavior: 'terminate' };
+      }
       const postRelayCount = Number(state.postRelayInvocations || 0) + 1;
       state.postRelayInvocations = postRelayCount;
-      save();
       if (postRelayCount > 1) {
+        state.postRelayBlockedKey = blockKey;
+        save();
         return {
           terminationBehavior: 'terminate',
           injectSteps: [
             {
               errorMessage: {
                 userMessage: en
-                  ? `Auto-relay already launched continuation session (${state.childConversationId || 'see link above'}); stopped extra turns in old session.`
-                  : `上下文自动转接已完成并启动新会话（${state.childConversationId || '见上方链接'}），已阻止旧会话继续运行。`,
+                  ? `Auto-relay already launched continuation session (${trustedLaunch.childConversationId}); stopped extra turns in old session.`
+                  : `上下文自动转接已完成并启动新会话（${trustedLaunch.childConversationId}），已阻止旧会话继续运行。`,
               },
             },
           ],
         };
       }
+      save();
       return {};
+    }
+
+    const terminateKey = usage ? `${usage.stepIndex}:${userStep}` : '';
+    const alreadyHardTerminated =
+      Boolean(usage) &&
+      ((state.hardTerminated && state.hardTerminatedKey === terminateKey) ||
+        hasTerminalErrorSinceLastActivity(transcriptPath, hardMarkers));
+    if (alreadyHardTerminated && usage && usagePct >= thresholds.hardThresholdPct) {
+      return { terminationBehavior: 'terminate' };
+    }
+
+    // Limited sessions (read-only audit / noWrites / noNew): protect summary turn before any termination.
+    if (limited) {
+      if (!usage) return {};
+      const respAfterPause = responsesSincePause(transcriptPath);
+      const pauseDelivered = respAfterPause >= 0 || (!chat && state.pauseInjected === true);
+
+      // Model-switch or direct jump past threshold before PAUSE was injected -> inject PAUSE first, never terminate immediately!
+      if (!pauseDelivered) {
+        if (usagePct >= thresholds.emergencyTerminatePct || usagePct >= thresholds.hardThresholdPct) {
+          if (!chat) {
+            state.pauseInjected = true;
+            state.pauseInjectedAtMs = Date.now();
+            state.invocationsSincePause = 1;
+            save();
+          }
+          return inject(buildPauseInstruction({ chat, checkpointPath: state.checkpointPath, en }));
+        }
+        return {};
+      }
+
+      let elapsedTurnsAfterPause = respAfterPause >= 0 ? respAfterPause : 0;
+      if (!chat) {
+        state.invocationsSincePause = Number(state.invocationsSincePause || 0) + 1;
+        save();
+        elapsedTurnsAfterPause = Math.max(elapsedTurnsAfterPause, state.invocationsSincePause - 1);
+      }
+
+      // Unified minimum grace & read-only summary protection:
+      // At respAfterPause === 0 (first Pre after PAUSE), ALWAYS allow the agent to write its summary!
+      const limitedHardExpired = usagePct >= thresholds.hardThresholdPct && elapsedTurnsAfterPause >= effectiveHardGrace;
+      const limitedEmergencyExpired =
+        usagePct >= thresholds.emergencyTerminatePct && elapsedTurnsAfterPause >= effectiveEmergencyGrace;
+
+      if (limitedHardExpired || limitedEmergencyExpired) {
+        state.hardTerminated = true;
+        state.hardTerminatedStep = usage.stepIndex;
+        state.hardTerminatedKey = terminateKey;
+        state.hardTerminatedAtMs = Date.now();
+        save();
+        const cp = state.checkpointPath || getDefaultCheckpointPath(artifactDir);
+        const userMessage = en
+          ? `[Auto-Relay Circuit Breaker] Context reached ${formatTokensK(contextTokens)} / ${formatTokensK(limitTokens)} (${usagePct.toFixed(1)}%); stopped old session to prevent compaction/quota burn.` +
+            checkpointStatus(cp, state, chat, true)
+          : `[自动跨会话熔断] 当前上下文已达 ${formatTokensK(contextTokens)} / ${formatTokensK(limitTokens)}（${usagePct.toFixed(1)}%），为避免触发压缩或额度空转已强制停止旧会话。` +
+            checkpointStatus(cp, state, chat, false);
+        return {
+          terminationBehavior: 'terminate',
+          injectSteps: [{ errorMessage: { userMessage } }],
+        };
+      }
+      return {};
+    }
+
+    // Model-switch jump seen on PreInvocation before PostInvocation ever triggered soft handoff:
+    // Inject soft handoff now and count this invocation as turn 1 of the 2-turn minimum grace window.
+    if (usage && (usagePct >= thresholds.emergencyTerminatePct || usagePct >= thresholds.hardThresholdPct) && !state.softTriggered) {
+      return triggerSoftHandoff({ triggeredOnPre: true });
     }
 
     if (state.softTriggered) {
@@ -726,25 +1233,23 @@ export function evaluateContextHandoffHook(rawPayload, runtimeOptions = {}) {
       save();
     }
 
-    // Bug fix (model-switch jump past emergency threshold):
-    // Always grant a 2-turn grace window after first soft handoff injection so the agent can write
-    // the checkpoint & invoke the launcher cleanly before hard termination fires.
-    const exceededGrace = limited
-      ? usagePct >= thresholds.hardThresholdPct && responsesSincePause(transcriptPath) >= config.graceInvocations
-      : state.softTriggered && state.invocationsSinceSoft > config.graceInvocations;
-    const hitHardWithGraceExpired = usage && usagePct >= thresholds.hardThresholdPct && exceededGrace;
+    const hitHardWithGraceExpired =
+      usage &&
+      usagePct >= thresholds.hardThresholdPct &&
+      state.softTriggered &&
+      state.invocationsSinceSoft > effectiveHardGrace;
 
-    const emergencyGraceTurns = 2;
-    if (usage && usagePct >= thresholds.emergencyTerminatePct && !state.softTriggered && !limited) {
-      return triggerSoftHandoff();
-    }
     const hitEmergency =
       usage &&
       usagePct >= thresholds.emergencyTerminatePct &&
-      (limited || !state.softTriggered || state.invocationsSinceSoft > emergencyGraceTurns);
+      state.softTriggered &&
+      state.invocationsSinceSoft > effectiveEmergencyGrace;
 
     if (hitHardWithGraceExpired || hitEmergency) {
       state.hardTerminated = true;
+      state.hardTerminatedStep = usage.stepIndex;
+      state.hardTerminatedKey = terminateKey;
+      state.hardTerminatedAtMs = Date.now();
       save();
       const cp = state.checkpointPath || getDefaultCheckpointPath(artifactDir);
       const userMessage = en
@@ -764,20 +1269,14 @@ export function evaluateContextHandoffHook(rawPayload, runtimeOptions = {}) {
     if (payload.continuationActive === true) return {};
     const termReason = payload.terminationReason || '';
     if (termReason && termReason !== 'NO_TOOL_CALL') return {};
-    if (!state.softTriggered || state.relayLaunched || state.hopLimitReached || state.hardTerminated) return {};
-    if (hasRelayLaunchInTranscript(transcriptPath, state.softTriggeredStep)) {
-      state.relayLaunched = true;
-      save();
-      return {};
-    }
+    if (!state.softTriggered || trustedLaunch.launched || state.hopLimitReached || state.hardTerminated) return {};
     const cp = state.checkpointPath || getDefaultCheckpointPath(artifactDir);
-    const cwdFlag = payload.cwd ? ` --cwd "${payload.cwd}"` : '';
-    const langFlag = en ? ' --lang en-US' : ' --lang zh-CN';
+    const cmd = buildLauncherCommand({ launcherPath, statePath, checkpointPath: cp, cwd: payload.cwd || '', lang: config.language });
     return {
       decision: 'continue',
       reason: en
-        ? `[CONTEXT_AUTO_HANDOFF] Context exceeded relay threshold (${(state.lastUsagePct || 0).toFixed(1)}%) but relay launcher has not been invoked. Confirm checkpoint ${cp} exists, run \`node --no-warnings "${launcherPath}" --state "${statePath}" --checkpoint "${cp}"${cwdFlag}${langFlag}\`, share the link, then stop.`
-        : `[CONTEXT_AUTO_HANDOFF] 上下文已超过转接阈值（${(state.lastUsagePct || 0).toFixed(1)}%），但你尚未调用内置接力脚本创建新会话。请确认已写出检查点 ${cp}，立即运行 node --no-warnings "${launcherPath}" --state "${statePath}" --checkpoint "${cp}"${cwdFlag}${langFlag} 拉起新会话并汇报链接后结束。`,
+        ? `[CONTEXT_AUTO_HANDOFF] Context exceeded relay threshold (${(state.lastUsagePct || 0).toFixed(1)}%) but relay launcher has not been invoked. Confirm checkpoint ${cp} exists, run \`${cmd}\`, share the link, then stop.`
+        : `[CONTEXT_AUTO_HANDOFF] 上下文已超过转接阈值（${(state.lastUsagePct || 0).toFixed(1)}%），但你尚未调用内置接力脚本创建新会话。请确认已写出检查点 ${cp}，立即运行 ${cmd} 拉起新会话并汇报链接后结束。`,
     };
   }
 

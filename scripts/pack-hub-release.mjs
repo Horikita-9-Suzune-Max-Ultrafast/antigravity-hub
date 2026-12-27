@@ -12,6 +12,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { getHooksTemplate } from '../src/core/hooks-mode.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -98,9 +99,13 @@ function writeDesktopLaunchers(stageDir) {
   fs.writeFileSync(path.join(stageDir, 'Launch-AntigravityHub.vbs'), vbs, 'utf8');
 }
 
+function quotePsSingle(val) {
+  return `'${String(val ?? '').replace(/'/g, "''")}'`;
+}
+
 function zipDir(srcDir, zipPath) {
   if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
-  const ps = `Compress-Archive -Path '${srcDir}\\*' -DestinationPath '${zipPath}' -CompressionLevel Optimal -Force`;
+  const ps = `Compress-Archive -Path ${quotePsSingle(`${srcDir}\\*`)} -DestinationPath ${quotePsSingle(zipPath)} -CompressionLevel Optimal -Force`;
   execFileSync('pwsh.exe', ['-NoProfile', '-Command', ps], { stdio: 'ignore', timeout: 60000 });
   return { zipPath, bytes: fs.statSync(zipPath).size, sha256: sha256File(zipPath) };
 }
@@ -151,6 +156,8 @@ async function main() {
 
     // Keep plugin/mcp_config.template.json so install-hub.mjs deterministically renders target-bound mcp_config.json
     copyTreeFiltered(path.join(ROOT, 'plugin'), fullStage);
+    // Normalize shipped hooks.json to canonical LF (26 bytes) so toggle ON->OFF round-trips byte-identically
+    fs.writeFileSync(path.join(fullStage, 'hooks.json'), getHooksTemplate('off', { relayEnabled: false, eol: '\n' }), 'utf8');
     const tplPath = path.join(fullStage, 'mcp_config.template.json');
     if (!fs.existsSync(tplPath)) {
       throw new Error('Unified package is missing plugin/mcp_config.template.json');

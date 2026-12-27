@@ -126,8 +126,20 @@ for (const m of HOOKS_MODES) {
   }
 }
 
-export function getHooksTemplate(mode, { relayEnabled = false } = {}) {
-  return canonicalJson(buildHooksObject(mode, Boolean(relayEnabled))) + '\n';
+export function getHooksTemplate(mode, { relayEnabled = false, eol = '\n' } = {}) {
+  const lineEnd = eol === '\r\n' ? '\r\n' : '\n';
+  const json = canonicalJson(buildHooksObject(mode, relayEnabled === true)) + '\n';
+  return lineEnd === '\r\n' ? json.replace(/\n/g, '\r\n') : json;
+}
+
+function detectFileEol(filePath) {
+  try {
+    if (!filePath || !fs.existsSync(filePath)) return '\n';
+    const raw = fs.readFileSync(filePath, 'utf8');
+    return raw.includes('\r\n') ? '\r\n' : '\n';
+  } catch {
+    return '\n';
+  }
 }
 
 export function resolvePluginHooksPath(options = {}) {
@@ -197,7 +209,7 @@ function writeFileAtomic(targetPath, content) {
 }
 
 export function setHooksMode({ mode, confirm = false, overwriteCustom = false, options = {} } = {}) {
-  if (!confirm) {
+  if (confirm !== true) {
     return { ok: false, statusCode: 400, code: 'CONFIRM_REQUIRED', error: 'confirm: true is required to change hooks mode' };
   }
   if (!HOOKS_MODES.includes(mode)) {
@@ -206,6 +218,7 @@ export function setHooksMode({ mode, confirm = false, overwriteCustom = false, o
 
   const dp = getDataPaths(options);
   const current = detectCurrentHooksMode(options);
+  const existingEol = current.exists ? detectFileEol(current.hooksFile) : '\n';
   let backupPath = null;
 
   if (current.isCustom) {
@@ -215,7 +228,7 @@ export function setHooksMode({ mode, confirm = false, overwriteCustom = false, o
     backupPath = path.join(backupDir, `hooks-custom-${ts}.json`);
     const raw = fs.readFileSync(current.hooksFile, 'utf8');
     writeFileAtomic(backupPath, raw);
-    if (!overwriteCustom) {
+    if (overwriteCustom !== true) {
       return {
         ok: false,
         statusCode: 409,
@@ -229,7 +242,7 @@ export function setHooksMode({ mode, confirm = false, overwriteCustom = false, o
   }
 
   const preserveRelay = current.isCustom ? false : Boolean(current.relayEnabled);
-  const templateStr = getHooksTemplate(mode, { relayEnabled: preserveRelay });
+  const templateStr = getHooksTemplate(mode, { relayEnabled: preserveRelay, eol: existingEol });
   writeFileAtomic(current.hooksFile, templateStr);
 
   // Sync config.json hooksMode & boolean flags (never writes monitor/v2/prefs.json)
@@ -258,7 +271,7 @@ export function setHooksMode({ mode, confirm = false, overwriteCustom = false, o
 }
 
 export function restoreCustomHooksBackup({ backupPath = null, confirm = false, options = {} } = {}) {
-  if (!confirm) {
+  if (confirm !== true) {
     return { ok: false, statusCode: 400, code: 'CONFIRM_REQUIRED', error: 'confirm: true is required to restore custom hooks backup' };
   }
   const dp = getDataPaths(options);
@@ -289,11 +302,15 @@ export function restoreCustomHooksBackup({ backupPath = null, confirm = false, o
 }
 
 export function setRelayHookEnabled({ enabled = false, confirm = false, overwriteCustom = false, options = {} } = {}) {
-  if (!confirm) {
+  if (confirm !== true) {
     return { ok: false, statusCode: 400, code: 'CONFIRM_REQUIRED', error: 'confirm: true is required to toggle auto-relay hook' };
+  }
+  if (typeof enabled !== 'boolean') {
+    return { ok: false, statusCode: 400, code: 'INVALID_ARGUMENT', error: 'enabled must be a strict boolean' };
   }
   const dp = getDataPaths(options);
   const current = detectCurrentHooksMode(options);
+  const existingEol = current.exists ? detectFileEol(current.hooksFile) : '\n';
   let backupPath = null;
 
   if (current.isCustom) {
@@ -303,7 +320,7 @@ export function setRelayHookEnabled({ enabled = false, confirm = false, overwrit
     backupPath = path.join(backupDir, `hooks-custom-${ts}.json`);
     const raw = fs.readFileSync(current.hooksFile, 'utf8');
     writeFileAtomic(backupPath, raw);
-    if (!overwriteCustom) {
+    if (overwriteCustom !== true) {
       return {
         ok: false,
         statusCode: 409,
@@ -317,13 +334,13 @@ export function setRelayHookEnabled({ enabled = false, confirm = false, overwrit
   }
 
   const baseMode = HOOKS_MODES.includes(current.mode) ? current.mode : 'off';
-  const templateStr = getHooksTemplate(baseMode, { relayEnabled: Boolean(enabled) });
+  const templateStr = getHooksTemplate(baseMode, { relayEnabled: enabled, eol: existingEol });
   writeFileAtomic(current.hooksFile, templateStr);
 
   return {
     ok: true,
     mode: baseMode,
-    relayEnabled: Boolean(enabled),
+    relayEnabled: enabled,
     hooksFile: current.hooksFile,
     hooksSha256: sha256(templateStr),
     backupPath,

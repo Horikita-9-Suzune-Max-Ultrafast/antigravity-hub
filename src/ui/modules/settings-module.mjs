@@ -1119,7 +1119,28 @@ export function createSettingsModule({
       })();
     });
 
-    // v2.1.0 Experimental Auto-Relay toggle & threshold config
+    async function callConfigToolSafe(args) {
+      try {
+        return await callAppTool('app_config_manage', args, { returnStructuredError: true });
+      } catch (err) {
+        if (err?.structuredContent && typeof err.structuredContent === 'object') {
+          return err.structuredContent;
+        }
+        if (err?.code) {
+          return {
+            ok: false,
+            code: err.code,
+            statusCode: err.statusCode,
+            error: err.message,
+            backupPath: err.backupPath,
+            externalConflict: err.externalConflict,
+          };
+        }
+        throw err;
+      }
+    }
+
+    // v2.1.1 Experimental Auto-Relay toggle & threshold config
     document.getElementById('settingsRelaySwitch')?.addEventListener('click', () => {
       if (relayBusy) return;
       const sw = document.getElementById('settingsRelaySwitch');
@@ -1133,7 +1154,7 @@ export function createSettingsModule({
       relayBusy = true;
       void (async () => {
         try {
-          let res = await callAppTool('app_config_manage', {
+          let res = await callConfigToolSafe({
             action: 'update_relay_config',
             confirm: true,
             patch: { enabled: nextEnabled },
@@ -1143,7 +1164,7 @@ export function createSettingsModule({
               ? window.confirm(`检测到自定义 hooks.json（已备份至 ${res.backupPath || 'backups/'}），确认更新以切换自动接力吗？`)
               : false;
             if (!okOverwrite) return;
-            res = await callAppTool('app_config_manage', {
+            res = await callConfigToolSafe({
               action: 'update_relay_config',
               confirm: true,
               overwriteCustom: true,
@@ -1186,7 +1207,7 @@ export function createSettingsModule({
       };
       void (async () => {
         try {
-          const res = await callAppTool('app_config_manage', {
+          const res = await callConfigToolSafe({
             action: 'update_relay_config',
             patch,
           });
@@ -1211,13 +1232,13 @@ export function createSettingsModule({
       const mode = btn.dataset.hooksMode;
       void (async () => {
         try {
-          let res = await callAppTool('app_config_manage', { action: 'set_hooks_mode', mode, confirm: true });
+          let res = await callConfigToolSafe({ action: 'set_hooks_mode', mode, confirm: true });
           if (res?.code === 'CUSTOM_HOOKS_DETECTED') {
             const okOverwrite = typeof window !== 'undefined' && typeof window.confirm === 'function'
               ? window.confirm(`检测到自定义 hooks.json（已备份至 ${res.backupPath || 'backups/'}），确认覆盖为 ${mode} 吗？`)
               : false;
             if (!okOverwrite) return;
-            res = await callAppTool('app_config_manage', { action: 'set_hooks_mode', mode, confirm: true, overwriteCustom: true });
+            res = await callConfigToolSafe({ action: 'set_hooks_mode', mode, confirm: true, overwriteCustom: true });
           }
           if (res?.ok) {
             const badge = document.getElementById('settingsHooksModeBadge');

@@ -166,7 +166,9 @@ export function renderStatsView({
   const chains = Array.isArray(history?.chains) ? history.chains : [];
   const activeChain = handoff?.chain || chains[0] || null;
   const hasNodes = Boolean(activeChain && Array.isArray(activeChain.nodes) && activeChain.nodes.length > 0);
-  const showRelayCard = Boolean(handoff?.relayActive || handoff?.configFound || hasNodes);
+  const isRelayActive =
+    handoff?.relayActive !== undefined ? Boolean(handoff.relayActive) : Boolean(handoff?.configFound);
+  const showRelayCard = Boolean(isRelayActive || hasNodes);
   const relayCard = $('statsRelayCard');
   const relayTrack = $('statsRelayTrack');
   const relayChainPill = $('statsRelayChainId');

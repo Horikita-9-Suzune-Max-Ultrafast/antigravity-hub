@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getPluginDeployDir } from '../src/core/paths.mjs';
+import { getHooksTemplate } from '../src/core/hooks-mode.mjs';
 import { buildAllUi } from '../src/ui/build-ui.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -73,15 +74,36 @@ export async function deployPlugin(options = {}) {
   }
 
   const manifestFiles = {};
+  const existingHooksPath = path.join(targetDir, 'hooks.json');
+  let preserveExistingHooks = false;
+  if (options.overwriteHooks !== true && fs.existsSync(existingHooksPath)) {
+    try {
+      const parsedExisting = JSON.parse(fs.readFileSync(existingHooksPath, 'utf8'));
+      if (parsedExisting && typeof parsedExisting === 'object') {
+        preserveExistingHooks = true;
+      }
+    } catch {
+      // Malformed existing hooks.json will be replaced with canonical template
+    }
+  }
 
-  // 3. Copy plugin metadata & customizations (excluding mcp_config.template.json which is rendered below)
+  // 3. Copy plugin metadata & customizations (excluding mcp_config.template.json and hooks.json handled below)
   copyTreeFiltered(
     path.join(SOURCE_ROOT, 'plugin'),
     targetDir,
     manifestFiles,
     targetDir,
-    new Set(['mcp_config.template.json'])
+    new Set(['mcp_config.template.json', 'hooks.json'])
   );
+
+  // Preserve existing valid plugin hooks.json on upgrade/repair; write canonical LF template on fresh deploy
+  if (preserveExistingHooks) {
+    manifestFiles['hooks.json'] = sha256File(existingHooksPath);
+  } else {
+    const canonicalHooks = getHooksTemplate('off', { relayEnabled: false, eol: '\n' });
+    fs.writeFileSync(existingHooksPath, canonicalHooks, 'utf8');
+    manifestFiles['hooks.json'] = sha256File(existingHooksPath);
+  }
 
   // 4. Copy pure Node.js 24 zero-dependency runtime code (exclude src/ui dev sources)
   copyTreeFiltered(
@@ -177,6 +199,7 @@ export async function deployPlugin(options = {}) {
     uiBytes: uiRes.byteSize,
     fileCount: manifest.fileCount,
     zeroNodeModules: manifest.zeroNodeModules,
+    hooksPreserved: preserveExistingHooks,
     serverPath: deployedServerPath,
   };
 }

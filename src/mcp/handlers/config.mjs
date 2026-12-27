@@ -613,8 +613,8 @@ export async function handleConfigManage(args, { options, popout, monitorProxy =
   if (args.action === 'set_hooks_mode') {
     const res = setHooksMode({
       mode: args.mode,
-      confirm: Boolean(args.confirm),
-      overwriteCustom: Boolean(args.overwriteCustom),
+      confirm: args.confirm === true,
+      overwriteCustom: args.overwriteCustom === true,
       options,
     });
     if (!res.ok) {
@@ -629,7 +629,7 @@ export async function handleConfigManage(args, { options, popout, monitorProxy =
   if (args.action === 'restore_custom_hooks') {
     const res = restoreCustomHooksBackup({
       backupPath: args.backupPath || null,
-      confirm: Boolean(args.confirm),
+      confirm: args.confirm === true,
       options,
     });
     if (!res.ok) {
@@ -659,11 +659,69 @@ export async function handleConfigManage(args, { options, popout, monitorProxy =
     });
   }
   if (args.action === 'update_relay_config') {
-    const patch = args.patch && typeof args.patch === 'object' ? { ...args.patch } : {};
+    if (args.patch !== undefined && (!args.patch || typeof args.patch !== 'object' || Array.isArray(args.patch))) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'INVALID_ARGUMENT: patch must be a plain object' }],
+        structuredContent: {
+          ok: false,
+          statusCode: 400,
+          code: 'INVALID_ARGUMENT',
+          error: 'patch 必须为 JSON 对象。',
+        },
+      };
+    }
+    const patch = args.patch ? { ...args.patch } : {};
+    delete patch.allowExternalHookOverride;
+    const hasEnabled = Object.prototype.hasOwnProperty.call(patch, 'enabled');
+    if (hasEnabled && typeof patch.enabled !== 'boolean') {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'INVALID_ARGUMENT: patch.enabled must be a boolean' }],
+        structuredContent: {
+          ok: false,
+          statusCode: 400,
+          code: 'INVALID_ARGUMENT',
+          error: 'patch.enabled 必须为严格布尔值（true 或 false）。',
+        },
+      };
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'excludeSubagents') && typeof patch.excludeSubagents !== 'boolean') {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'INVALID_ARGUMENT: patch.excludeSubagents must be a boolean' }],
+        structuredContent: {
+          ok: false,
+          statusCode: 400,
+          code: 'INVALID_ARGUMENT',
+          error: 'patch.excludeSubagents 必须为严格布尔值。',
+        },
+      };
+    }
+    for (const flagName of ['confirm', 'force', 'overwriteCustom']) {
+      if (args[flagName] !== undefined && typeof args[flagName] !== 'boolean') {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: `INVALID_ARGUMENT: ${flagName} must be a boolean` }],
+          structuredContent: {
+            ok: false,
+            statusCode: 400,
+            code: 'INVALID_ARGUMENT',
+            error: `${flagName} 必须为严格布尔值。`,
+          },
+        };
+      }
+    }
+
     const current = loadRelayConfig(options);
     const ext = detectExternalRelayHook(options);
-    const togglingEnable = patch.enabled !== undefined && Boolean(patch.enabled) !== Boolean(current.enabled);
-    if (patch.enabled === true && !args.confirm) {
+    const confirm = args.confirm === true;
+    const force = args.force === true;
+    const overwriteCustom = args.overwriteCustom === true;
+    const targetEnabled = hasEnabled ? patch.enabled : current.enabled === true;
+    const togglingEnable = hasEnabled && targetEnabled !== (current.enabled === true);
+
+    if (hasEnabled && targetEnabled === true && !confirm) {
       return {
         isError: true,
         content: [{ type: 'text', text: 'CONFIRM_REQUIRED: confirm: true is required to enable experimental auto-relay' }],
@@ -675,7 +733,7 @@ export async function handleConfigManage(args, { options, popout, monitorProxy =
         },
       };
     }
-    if (patch.enabled === true && ext.externalDetected && !args.force) {
+    if (hasEnabled && targetEnabled === true && ext.externalDetected && !force) {
       return {
         isError: true,
         content: [{ type: 'text', text: 'EXTERNAL_RELAY_HOOK_DETECTED' }],
@@ -688,16 +746,21 @@ export async function handleConfigManage(args, { options, popout, monitorProxy =
         },
       };
     }
+
+    if (hasEnabled) {
+      patch.allowExternalHookOverride = targetEnabled === true && ext.externalDetected && force;
+    }
     if (patch.language === undefined) {
       const hubCfg = loadConfig(options);
       patch.language = hubCfg?.uiLanguage === 'en' ? 'en-US' : 'zh-CN';
     }
+
     let hookRes = null;
-    if (togglingEnable || patch.enabled !== undefined) {
+    if (togglingEnable || hasEnabled) {
       hookRes = setRelayHookEnabled({
-        enabled: Boolean(patch.enabled),
+        enabled: targetEnabled,
         confirm: true,
-        overwriteCustom: Boolean(args.overwriteCustom),
+        overwriteCustom,
         options,
       });
       if (!hookRes.ok) {

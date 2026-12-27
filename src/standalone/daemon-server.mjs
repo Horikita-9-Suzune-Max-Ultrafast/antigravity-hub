@@ -28,7 +28,7 @@ import {
 } from '../core/rpc-contract.mjs';
 
 export const DAEMON_PROTOCOL_VERSION = 2;
-export const DAEMON_APP_VERSION = '2.1.0';
+export const DAEMON_APP_VERSION = '2.1.1';
 export const MAX_REQUEST_BODY_BYTES = 1024 * 1024; // 1 MiB
 
 export const DAEMON_TIMING_DEFAULTS = Object.freeze({

@@ -1032,11 +1032,18 @@ function preserveExistingHooksMode(oldTargetDir, dataDir, stageDir) {
   const oldHooks = path.join(oldTargetDir, 'hooks.json');
   const newHooks = path.join(stageDir, 'hooks.json');
   if (!fs.existsSync(oldHooks) || !fs.existsSync(newHooks)) {
-    return { preserved: false, relPath: null, expectedSha256: null, packageSha256: null, hooksMode: null, reason: null };
+    return { preserved: false, relPath: null, expectedSha256: null, packageSha256: null, hooksMode: null, relayEnabled: false, reason: null };
   }
   const cfg = readJsonSafe(path.join(dataDir, 'config.json'));
-  // Per Rev.1 §12.2: preserve hooks.json only when config.json explicitly records an active hooksMode
-  if (cfg?.hooksMode === 'session_start_only' || cfg?.hooksMode === 'legacy_full') {
+  const relayCfg = readJsonSafe(path.join(dataDir, 'relay', 'config.json'));
+  const oldHooksJson = readJsonSafe(oldHooks);
+  const hooksModeActive = cfg?.hooksMode === 'session_start_only' || cfg?.hooksMode === 'legacy_full';
+  const relayEnabled = relayCfg?.enabled === true;
+  const oldHasRelayBlock = Boolean(oldHooksJson && typeof oldHooksJson === 'object' && oldHooksJson['antigravity-hub-relay']);
+
+  // Preserve hooks.json when config.json records an active hooksMode OR relay/config.json has enabled=true
+  // (including hooksMode='off' + relay=true so standalone experimental relay hooks survive upgrades).
+  if (hooksModeActive || (relayEnabled && oldHasRelayBlock) || relayEnabled) {
     const packageSha256 = sha256File(newHooks).toLowerCase();
     const expectedSha256 = sha256File(oldHooks).toLowerCase();
     copyFileAtomic(oldHooks, newHooks);
@@ -1044,16 +1051,22 @@ function preserveExistingHooksMode(oldTargetDir, dataDir, stageDir) {
     if (actualSha256 !== expectedSha256) {
       throw makeError('HOOKS_PRESERVE_HASH_MISMATCH', 'Preserved hooks.json digest mismatch immediately after copy');
     }
+    const reason = hooksModeActive && relayEnabled
+      ? `config_hooks_mode:${cfg.hooksMode}+relay_enabled`
+      : hooksModeActive
+        ? `config_hooks_mode:${cfg.hooksMode}`
+        : 'relay_config_enabled';
     return {
       preserved: true,
       relPath: 'hooks.json',
-      reason: `config_hooks_mode:${cfg.hooksMode}`,
-      hooksMode: cfg.hooksMode,
+      reason,
+      hooksMode: cfg?.hooksMode || 'off',
+      relayEnabled,
       expectedSha256,
       packageSha256,
     };
   }
-  return { preserved: false, relPath: null, expectedSha256: null, packageSha256: null, hooksMode: null, reason: null };
+  return { preserved: false, relPath: null, expectedSha256: null, packageSha256: null, hooksMode: null, relayEnabled: false, reason: null };
 }
 
 function readJsonStrictIfExists(fp, errorCode) {

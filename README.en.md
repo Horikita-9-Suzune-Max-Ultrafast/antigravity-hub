@@ -4,7 +4,7 @@
 
 **Modular Native Control Center (MCP App & Unified `hub-daemon` Core) for Google Antigravity: 3 Zero-Tamper Core Modules (Context Monitor & Vault / Local Code Review / Ecosystem Governance) + Pluggable Module Manager + Optional Local Wallpaper (Client Localization Isolated, Off by Default)**
 
-[![Version: v2.1.0](https://img.shields.io/badge/Version-v2.1.0-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v2.1.0)
+[![Version: v2.1.1](https://img.shields.io/badge/Version-v2.1.1-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v2.1.1)
 [![GitHub Downloads](https://img.shields.io/github/downloads/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/total?color=2563eb&label=Downloads)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases)
 [![Antigravity 2.39.0 Update Verified](https://img.shields.io/badge/Antigravity%202.39.0-Update%20Verified-10b981.svg)](#battle-tested-official-update-survival-proof)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
@@ -26,7 +26,7 @@
 
 - [Module Architecture at a Glance (3 Core + 1 Optional Client Mods)](#module-architecture-at-a-glance)
 - [Battle-Tested: Official Update Survival Proof](#battle-tested-official-update-survival-proof)
-- [What's New in v2.0.0 & Previous Releases](#whats-new-in-v200--previous-releases)
+- [What's New in v2.1.1 & Previous Releases](#whats-new-in-v211--previous-releases)
 - [Quick Start (3-Step Prebuilt Bundle)](#quick-start)
 - [Key Features](#key-features)
 - [Architecture & Design Principles](#architecture--design-principles)
@@ -39,7 +39,7 @@
 
 ## Module Architecture at a Glance
 
-**Antigravity Hub v2.1.0** is powered by a unified `hub-daemon` monitoring core and `Module Registry`—showing zero-tamper core modules by default (`56px` left icon rail on wide viewports, compact top switcher on narrow panes), with live module toggling in **Settings → Module Manager** (no restart, zero data deletion), **instant zh-CN / English switching**, and an opt-in **Experimental Cross-Session Auto-Relay** hook (off by default, auto-hidden when inactive, with soft/hard/emergency thresholds and checkpoint-based continuation).
+**Antigravity Hub v2.1.1** is powered by a unified `hub-daemon` monitoring core and `Module Registry`—showing zero-tamper core modules by default (`56px` left icon rail on wide viewports, compact top switcher on narrow panes), with live module toggling in **Settings → Module Manager** (no restart, zero data deletion), **instant zh-CN / English switching**, and an opt-in **Experimental Cross-Session Auto-Relay** hook (off by default, auto-hidden when inactive, with soft/hard/emergency thresholds and checkpoint-based continuation).
 
 | Module | Tier & Default | Pain Point Solved | Core Capabilities |
 | :--- | :--- | :--- | :--- |
@@ -69,7 +69,16 @@ We intentionally ran live, in-place official upgrades through **Antigravity `2.3
 
 ---
 
-## What's New in v2.0.0 & Previous Releases
+## What's New in v2.1.1 & Previous Releases
+
+- **v2.1.1 Auto-Relay Safety Hardening, Model Limit Alignment & Circuit-Breaker Deduplication**:
+  - **Concurrency Locking & Crash-Safe Relay Recovery**: Added SQLite exclusive mutexes (`.lock.mutex`) for relay state writes and launch guards to eliminate multi-process stale-lock races; upgraded `saveRelayState` to delta-merge fields while locking `optedOut / noWrites / noNew / planning / singleAgentOnly` invariants; enforced strict trusted receipt validation (`antigravity-hub-relay-v1` + `relayNonce` + non-placeholder `childConversationId`), response-body timeouts, and blind-retry prevention.
+  - **512K Limit Alignment for `claude-opus-5-5` & Anti-Spam Termination**: Aligned `claude-opus-5-5` / `claude-opus-5` / `claude-opus-5.5` default context limits to `512K` (with hyphenated pricing keys) to prevent false `>100%` over-limit trips on model switch; added dual idempotent deduplication (`stepIndex:userStepIndex` + transcript tail inspection) across `PreInvocation` hard-terminate and post-relay block paths so restart re-entries never spam repeated red error rows.
+  - **Strict Settings Validation & Canonical Packaging**: Enforced strict boolean validation and `409 EXTERNAL_RELAY_HOOK_DETECTED` conflict guards in `app_config_manage`; fixed PowerShell single-quote escaping in release packagers and normalized shipped `hooks.json` to canonical LF for byte-identical `ON → OFF` round-trips.
+
+- **v2.1.0 Experimental Built-In Cross-Session Auto-Relay & Smart UI Auto-Hide**:
+  - **Opt-In Built-In Cross-Session Auto-Relay (Off by Default, Zero Overhead)**: Added `src/core/relay/*` and `src/adapters/antigravity/relay-{hook,launcher}.mjs`, composed orthogonally in plugin `hooks.json` with read-only detection of external global `~/.gemini/config/hooks.json` relay hooks to avoid double-firing; supports soft/hard/emergency thresholds, 2-turn model-switch checkpoint grace, hop limits, and zh-CN / English handoff instructions.
+  - **Zero-Noise UI Auto-Hide**: Automatically hides `72/84/91%` progress ticks and the Stats relay chain card when neither built-in nor external relay data is active; added an opt-in Experimental Auto-Relay card in Settings with explicit risk warnings.
 
 - **v2.0.0 Unified `hub-daemon` Core, Workbench Polish & Pure Isolation of Client Localization**:
   - **Unified `hub-daemon` Core & Standalone Desktop Supervisor (R2 Architecture)**: Both the MCP App side pane and the Win32 native floating window share one single-writer `hub-daemon` (fail-closed token ACL, per-field CAS prefs sync, SQLite v2 cache, and zero-byte pricing recompute), eliminating multi-view races and redundant scans; supports standalone desktop monitoring via `antigravity-hub` / `npm run monitor`.
@@ -141,16 +150,16 @@ We intentionally ran live, in-place official upgrades through **Antigravity `2.3
 
 ### Option A: Prebuilt Release Bundle (Recommended, 3 Steps, Zero `npm install`)
 
-1. Download `context-cache-v2.0.0-plugin.zip` (readable `.mjs` source + pre-bundled single-file UI, zero `node_modules`) from [Releases](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest).
+1. Download `context-cache-v2.1.1-plugin.zip` (readable `.mjs` source + pre-bundled single-file UI, zero `node_modules`) from [Releases](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest).
 2. Extract into `~/.gemini/config/plugins/` so `plugin.json` lives at `~/.gemini/config/plugins/context-cache/plugin.json`:
    - **Windows PowerShell**:
      ```powershell
-     Expand-Archive -Path .\context-cache-v2.0.0-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
+     Expand-Archive -Path .\context-cache-v2.1.1-plugin.zip -DestinationPath "$env:USERPROFILE\.gemini\config\plugins" -Force
      ```
    - **macOS / Linux**:
      ```bash
      mkdir -p ~/.gemini/config/plugins
-     unzip -o context-cache-v2.0.0-plugin.zip -d ~/.gemini/config/plugins
+     unzip -o context-cache-v2.1.1-plugin.zip -d ~/.gemini/config/plugins
      ```
 3. Antigravity discovers and loads the plugin automatically (no restart required):
    - **Left Sidebar**: Open **`Antigravity Hub`** for the full-page console;
@@ -167,7 +176,7 @@ cd antigravity-hub
 # 2. Install dev-only UI build tools (never copied into deployed bundle)
 npm install
 
-# 3. Run full 23-file automated test suite (97 test cases, isolated temp dirs)
+# 3. Run full 64-file automated test suite (329 test cases, isolated temp dirs)
 npm test
 
 # 4. Build single-file MCP App UI and deploy to ~/.gemini/config/plugins/context-cache
@@ -296,7 +305,7 @@ node --no-warnings bin/ctx.mjs i18n restore
 
 ### Smooth Upgrade
 - **In-App One-Click Update (v1.5.4+ Recommended)**: Open **Settings → Maintenance & Actions**, click **Check Updates**, then click **Update Now (SHA-256)** to verify checksums, atomically swap the plugin directory (auto-rollback on lock/error), and safely restart Antigravity.
-- **Prebuilt Bundle Manual Extract**: Download the latest `context-cache-v2.0.0-plugin.zip` and extract over `~/.gemini/config/plugins`. All vault memories, wallpapers, governance preferences, and snapshots live in `%USERPROFILE%\.context-cache` with **zero data loss**.
+- **Prebuilt Bundle Manual Extract**: Download the latest `context-cache-v2.1.1-plugin.zip` and extract over `~/.gemini/config/plugins`. All vault memories, wallpapers, governance preferences, and snapshots live in `%USERPROFILE%\.context-cache` with **zero data loss**.
 - **Source Users**: Run `git pull && npm run deploy`.
 
 ### Clean Uninstall & Lossless Rollback
@@ -339,12 +348,15 @@ Ensure **Node.js >= 24.0.0** is installed (`node -v`). Antigravity Hub relies on
 
 ```text
 context-cache/
-├── bin/ctx.mjs                          # Host-agnostic CLI (vault / monitor / doctor / gov / wallpaper / i18n)
+├── bin/
+│   ├── ctx.mjs                          # Host-agnostic CLI (vault / monitor / doctor / gov / wallpaper / i18n)
+│   └── hub-monitor.mjs                  # Unified hub-daemon standalone desktop monitor entry
 ├── src/
 │   ├── core/                            # Zero-dependency Node.js 24 core engine
 │   │   ├── module-registry.mjs          # Shared Backend + Frontend Module Registry (3 Core + 1 Optional Client Mods)
 │   │   ├── paths.mjs                    # Cross-platform paths & external data directory resolution
 │   │   ├── config.mjs                   # Config (v3 migration), module toggles, model limits, pricing & mini-bar layout
+│   │   ├── hooks-mode.mjs               # Orthogonal plugin hooks.json composer (monitor hooks + experimental auto-relay)
 │   │   ├── redact.mjs                   # Secret & credential redaction filter
 │   │   ├── git-context.mjs              # Read-only Git inspection (branch, changed files, recent commits)
 │   │   ├── storage.mjs                  # Atomic Markdown / JSONL truth-source I/O
@@ -360,11 +372,13 @@ context-cache/
 │   │   ├── client-restart.mjs           # Detached safe Antigravity restart (never touches app.asar)
 │   │   ├── self-update.mjs              # GitHub Release update check, SHA-256 verification & atomic swap
 │   │   ├── doctor.mjs                   # Diagnostics, schema-drift report, backup export & self-healing
+│   │   ├── relay/                       # Experimental cross-session auto-relay engine (engine / launcher / policy, SQLite mutex & dedup)
 │   │   ├── review/                      # Local code review engine (Git diff parser, L1 static rules, native gates, L2 subagent flow)
 │   │   ├── governance/                  # Ecosystem governance (scanner, 4-pillar scoring, classifier, profiles, linter, snapshots)
 │   │   ├── appearance/                  # Local wallpaper engine (library, read-only scan, rotation, fallback)
-│   │   └── i18n/                        # Zero-dep streaming ASAR localization engine & dictionaries
-│   ├── adapters/antigravity/            # Thin fail-open Hook adapter (5s timeout, 3-strike circuit breaker)
+│   │   └── i18n/                        # Legacy streaming ASAR status & restore engine (localization isolated/disabled in v2.0.0)
+│   ├── standalone/                      # Unified hub-daemon core, desktop supervisor, handoff reader & SQLite v2 cache
+│   ├── adapters/antigravity/            # Thin fail-open Hook adapter (5s timeout, 3-strike circuit breaker, relay-hook & relay-launcher)
 │   ├── mcp/server.mjs                   # Zero-dep MCP Stdio Server (5 Model + 9 App-Only + Steps pane)
 │   └── ui/                              # Self-contained single-file modular console frontend
 │       ├── index.html                   # Slim console shell assembling 6 modular partials via INCLUDE
@@ -373,10 +387,10 @@ context-cache/
 │       ├── app.mjs                      # Monitor UI, live module visibility & floating host integration
 │       ├── i18n-ui.mjs                  # Zero-dep zh-CN / English UI dictionary
 │       ├── build-ui.mjs                 # esbuild + partial assembly + lossless i18n packing bundler
-│       └── modules/                     # monitor-* / review / governance / client-mods / appearance / i18n / settings
+│       └── modules/                     # monitor-* / review / governance / client-mods / appearance / settings
 ├── plugin/                              # Antigravity plugin manifest, hooks, rules, skills & logo
-├── scripts/                             # deploy.mjs, pack-release.mjs & doctor.mjs
-├── tests/                               # 23 automated test suites (97 E2E / unit / resilience test cases)
+├── scripts/                             # deploy.mjs, install-hub.mjs, pack-release.mjs, pack-hub-release.mjs & doctor.mjs
+├── tests/                               # 64 automated test suites (329 E2E / unit / concurrency & resilience test cases)
 ├── LICENSE                              # MIT License
 ├── README.md                            # Simplified Chinese documentation
 ├── README.en.md                         # English documentation

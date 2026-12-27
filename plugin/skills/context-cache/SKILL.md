@@ -1,7 +1,7 @@
 ---
 name: context-cache
 description: >-
-  Deep operations handbook for Antigravity Hub (context-cache v2.1.0): unified
+  Deep operations handbook for Antigravity Hub (context-cache v2.1.1): unified
   hub-daemon monitoring core, pluggable module manager (3 zero-tamper core modules
   + optional local wallpaper + experimental cross-session auto-relay), 3-source
   budgeted handoff capsules, mounted asset inspection, prefix-cache drop diagnosis,
@@ -9,7 +9,7 @@ description: >-
   anti-fragile Doctor repair.
 ---
 
-# Antigravity Hub Operations Handbook (v2.1.0)
+# Antigravity Hub Operations Handbook (v2.1.1)
 
 ## 1. 3-Source Handoff Capsule Workflow (Context > 75%)
 

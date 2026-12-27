@@ -76,7 +76,7 @@ export function loadHandoffConfig(options = {}) {
 
   return {
     found: true,
-    active: raw.enabled !== false,
+    active: raw.enabled === undefined ? true : raw.enabled === true,
     source: 'external_hook',
     thresholds: normalizeThresholdsFromRaw(raw),
     modelContextLimits: raw.modelContextLimits && typeof raw.modelContextLimits === 'object' ? raw.modelContextLimits : {},
