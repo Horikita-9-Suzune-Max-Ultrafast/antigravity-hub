@@ -5,7 +5,14 @@ import { clearTelemetryCache } from '../../core/telemetry.mjs';
 import { recordActiveSession } from '../../core/session-tracker.mjs';
 import { restartAntigravity } from '../../core/client-restart.mjs';
 import { checkForUpdate, applySelfUpdate } from '../../core/self-update.mjs';
-import { getHooksModeStatus, setHooksMode, restoreCustomHooksBackup } from '../../core/hooks-mode.mjs';
+import { getHooksModeStatus, setHooksMode, setRelayHookEnabled, restoreCustomHooksBackup } from '../../core/hooks-mode.mjs';
+import {
+  loadRelayConfig,
+  saveRelayConfig,
+  detectExternalRelayHook,
+  resolveRelayPaths,
+  readJsonSafe as readRelayJsonSafe,
+} from '../../core/relay/engine.mjs';
 import {
   getStandaloneMonitorStatus,
   getRuntimeWindowLockStatus,
@@ -633,6 +640,86 @@ export async function handleConfigManage(args, { options, popout, monitorProxy =
       };
     }
     return toolOk('custom_hooks_restored', res);
+  }
+  if (args.action === 'get_relay_config') {
+    const relayCfg = loadRelayConfig(options);
+    const hooksSt = getHooksModeStatus(options);
+    const ext = detectExternalRelayHook(options);
+    const { chainsPath } = resolveRelayPaths(options);
+    const chainsRaw = readRelayJsonSafe(chainsPath);
+    const chainsCount = chainsRaw?.byConversation ? Object.keys(chainsRaw.byConversation).length : 0;
+    return toolOk('ok', {
+      ok: true,
+      experimental: true,
+      config: relayCfg,
+      hooksEnabled: Boolean(hooksSt.relayEnabled),
+      externalConflict: ext,
+      chainsCount,
+      hooksFile: hooksSt.hooksFile,
+    });
+  }
+  if (args.action === 'update_relay_config') {
+    const patch = args.patch && typeof args.patch === 'object' ? { ...args.patch } : {};
+    const current = loadRelayConfig(options);
+    const ext = detectExternalRelayHook(options);
+    const togglingEnable = patch.enabled !== undefined && Boolean(patch.enabled) !== Boolean(current.enabled);
+    if (patch.enabled === true && !args.confirm) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'CONFIRM_REQUIRED: confirm: true is required to enable experimental auto-relay' }],
+        structuredContent: {
+          ok: false,
+          statusCode: 400,
+          code: 'CONFIRM_REQUIRED',
+          error: '启用实验性自动接力需要显式确认（confirm: true）。',
+        },
+      };
+    }
+    if (patch.enabled === true && ext.externalDetected && !args.force) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'EXTERNAL_RELAY_HOOK_DETECTED' }],
+        structuredContent: {
+          ok: false,
+          statusCode: 409,
+          code: 'EXTERNAL_RELAY_HOOK_DETECTED',
+          error: `检测到全局 hooks.json 已存在外部接力 Hook（${ext.externalHookNames.join(', ')}）。为防双重触发，请先停用外部 Hook 或仅使用只读接力链观测。`,
+          externalConflict: ext,
+        },
+      };
+    }
+    if (patch.language === undefined) {
+      const hubCfg = loadConfig(options);
+      patch.language = hubCfg?.uiLanguage === 'en' ? 'en-US' : 'zh-CN';
+    }
+    let hookRes = null;
+    if (togglingEnable || patch.enabled !== undefined) {
+      hookRes = setRelayHookEnabled({
+        enabled: Boolean(patch.enabled),
+        confirm: true,
+        overwriteCustom: Boolean(args.overwriteCustom),
+        options,
+      });
+      if (!hookRes.ok) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: hookRes.error || hookRes.code }],
+          structuredContent: hookRes,
+        };
+      }
+    }
+    const saved = saveRelayConfig(patch, options);
+    const hooksSt = getHooksModeStatus(options);
+    return toolOk(saved.enabled ? 'relay_enabled' : 'relay_updated', {
+      ok: true,
+      experimental: true,
+      config: saved,
+      hooksEnabled: Boolean(hooksSt.relayEnabled),
+      externalConflict: ext,
+      reloadRequired: Boolean(hookRes?.reloadRequired),
+      reloadHint: hookRes?.reloadHint || null,
+      hooksFile: hooksSt.hooksFile,
+    });
   }
   return toolErr(`Unsupported config action: ${args.action}`);
 }

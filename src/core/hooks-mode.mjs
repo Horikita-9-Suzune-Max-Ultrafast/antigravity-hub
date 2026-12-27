@@ -67,6 +67,39 @@ const HOOK_TEMPLATES = {
   },
 };
 
+const RELAY_HOOK_BLOCK = Object.freeze({
+  PreInvocation: [
+    {
+      type: 'command',
+      command: 'node --no-warnings ./src/adapters/antigravity/relay-hook.mjs --event PreInvocation',
+      timeout: 5,
+    },
+  ],
+  PostInvocation: [
+    {
+      type: 'command',
+      command: 'node --no-warnings ./src/adapters/antigravity/relay-hook.mjs --event PostInvocation',
+      timeout: 5,
+    },
+  ],
+  Stop: [
+    {
+      type: 'command',
+      command: 'node --no-warnings ./src/adapters/antigravity/relay-hook.mjs --event Stop',
+      timeout: 5,
+    },
+  ],
+});
+
+function buildHooksObject(mode, relayEnabled = false) {
+  const m = HOOKS_MODES.includes(mode) ? mode : 'off';
+  const base = { ...HOOK_TEMPLATES[m] };
+  if (relayEnabled) {
+    base['antigravity-hub-relay'] = RELAY_HOOK_BLOCK;
+  }
+  return base;
+}
+
 function sha256(str) {
   return crypto.createHash('sha256').update(String(str ?? ''), 'utf8').digest('hex');
 }
@@ -83,13 +116,18 @@ function normalizeJsonHash(raw) {
   }
 }
 
-const TEMPLATE_CANON_HASHES = new Map(
-  HOOKS_MODES.map((m) => [normalizeJsonHash(canonicalJson(HOOK_TEMPLATES[m])), m])
-);
+const TEMPLATE_CANON_META = new Map();
+for (const m of HOOKS_MODES) {
+  for (const relayEnabled of [false, true]) {
+    TEMPLATE_CANON_META.set(
+      normalizeJsonHash(canonicalJson(buildHooksObject(m, relayEnabled))),
+      { mode: m, relayEnabled }
+    );
+  }
+}
 
-export function getHooksTemplate(mode) {
-  const m = HOOKS_MODES.includes(mode) ? mode : 'off';
-  return canonicalJson(HOOK_TEMPLATES[m]) + '\n';
+export function getHooksTemplate(mode, { relayEnabled = false } = {}) {
+  return canonicalJson(buildHooksObject(mode, Boolean(relayEnabled))) + '\n';
 }
 
 export function resolvePluginHooksPath(options = {}) {
@@ -100,17 +138,27 @@ export function resolvePluginHooksPath(options = {}) {
 export function detectCurrentHooksMode(options = {}) {
   const hooksFile = resolvePluginHooksPath(options);
   if (!fs.existsSync(hooksFile)) {
-    return { exists: false, hooksFile, mode: 'off', isCustom: false, sha256: null };
+    return { exists: false, hooksFile, mode: 'off', relayEnabled: false, isCustom: false, sha256: null };
   }
   const raw = fs.readFileSync(hooksFile, 'utf8');
   const normHash = normalizeJsonHash(raw);
   const rawHash = sha256(raw);
-  const matchedMode = TEMPLATE_CANON_HASHES.get(normHash) || null;
+  const matched = TEMPLATE_CANON_META.get(normHash) || null;
+  let relayEnabled = Boolean(matched?.relayEnabled);
+  if (!matched) {
+    try {
+      const parsed = JSON.parse(raw);
+      relayEnabled = Boolean(parsed && typeof parsed === 'object' && parsed['antigravity-hub-relay']);
+    } catch {
+      relayEnabled = false;
+    }
+  }
   return {
     exists: true,
     hooksFile,
-    mode: matchedMode || 'custom',
-    isCustom: matchedMode === null,
+    mode: matched ? matched.mode : 'custom',
+    relayEnabled,
+    isCustom: matched === null,
     sha256: rawHash,
     canonicalSha256: normHash,
   };
@@ -180,7 +228,8 @@ export function setHooksMode({ mode, confirm = false, overwriteCustom = false, o
     }
   }
 
-  const templateStr = getHooksTemplate(mode);
+  const preserveRelay = current.isCustom ? false : Boolean(current.relayEnabled);
+  const templateStr = getHooksTemplate(mode, { relayEnabled: preserveRelay });
   writeFileAtomic(current.hooksFile, templateStr);
 
   // Sync config.json hooksMode & boolean flags (never writes monitor/v2/prefs.json)
@@ -239,6 +288,52 @@ export function restoreCustomHooksBackup({ backupPath = null, confirm = false, o
   };
 }
 
+export function setRelayHookEnabled({ enabled = false, confirm = false, overwriteCustom = false, options = {} } = {}) {
+  if (!confirm) {
+    return { ok: false, statusCode: 400, code: 'CONFIRM_REQUIRED', error: 'confirm: true is required to toggle auto-relay hook' };
+  }
+  const dp = getDataPaths(options);
+  const current = detectCurrentHooksMode(options);
+  let backupPath = null;
+
+  if (current.isCustom) {
+    const backupDir = path.join(dp.dataDir, 'backups');
+    fs.mkdirSync(backupDir, { recursive: true });
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    backupPath = path.join(backupDir, `hooks-custom-${ts}.json`);
+    const raw = fs.readFileSync(current.hooksFile, 'utf8');
+    writeFileAtomic(backupPath, raw);
+    if (!overwriteCustom) {
+      return {
+        ok: false,
+        statusCode: 409,
+        code: 'CUSTOM_HOOKS_DETECTED',
+        error: 'Custom hooks.json detected. Backed up existing file; confirm with overwriteCustom: true to update.',
+        backupPath,
+        currentMode: current.mode,
+        currentSha256: current.sha256,
+      };
+    }
+  }
+
+  const baseMode = HOOKS_MODES.includes(current.mode) ? current.mode : 'off';
+  const templateStr = getHooksTemplate(baseMode, { relayEnabled: Boolean(enabled) });
+  writeFileAtomic(current.hooksFile, templateStr);
+
+  return {
+    ok: true,
+    mode: baseMode,
+    relayEnabled: Boolean(enabled),
+    hooksFile: current.hooksFile,
+    hooksSha256: sha256(templateStr),
+    backupPath,
+    reloadRequired: true,
+    reloadHint: enabled
+      ? '实验性自动接力 Hook 已写入本插件 hooks.json；请重载或重启 Antigravity（或开启新会话）后生效。'
+      : '实验性自动接力 Hook 已从本插件 hooks.json 移除；重载或开启新会话后生效。',
+  };
+}
+
 export function getHooksModeStatus(options = {}) {
   const cfg = loadConfig(options);
   const detected = detectCurrentHooksMode(options);
@@ -246,6 +341,7 @@ export function getHooksModeStatus(options = {}) {
     ok: true,
     hooksFile: detected.hooksFile,
     detectedMode: detected.mode,
+    relayEnabled: Boolean(detected.relayEnabled),
     configuredMode: HOOKS_MODES.includes(cfg.hooksMode) ? cfg.hooksMode : 'off',
     isCustom: detected.isCustom,
     sha256: detected.sha256,

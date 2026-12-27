@@ -190,6 +190,7 @@ export const TOOL_DEFINITIONS = [
             'get', 'update', 'open_popout', 'close_popout',
             'set_active_session', 'restart_plugin', 'restart_antigravity', 'check_update', 'apply_update',
             'get_hooks_mode', 'set_hooks_mode', 'restore_custom_hooks',
+            'get_relay_config', 'update_relay_config',
           ],
         },
         mode: { type: 'string' },

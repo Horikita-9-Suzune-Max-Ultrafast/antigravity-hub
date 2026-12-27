@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getConfigRoot, getAppDataDir } from '../core/paths.mjs';
+import { getConfigRoot, getAppDataDir, getDataPaths } from '../core/paths.mjs';
 import { sanitizeDisplayTitle } from '../core/redact.mjs';
 
 const RELAY_TAG_RE = /\[CONTEXT_RELAY\s+chain=([^\s\]]+)\s+hop=(\d+)\/(\d+)\]/i;
@@ -28,32 +28,57 @@ function finiteOrNull(val) {
   return Number.isFinite(num) ? num : null;
 }
 
-export function loadHandoffConfig(options = {}) {
-  const cfgRoot = getConfigRoot(options);
-  const cfgPath = path.join(cfgRoot, 'hooks', 'context-handoff.config.json');
-  const raw = readJsonReadonly(cfgPath);
-  if (!raw) {
-    return {
-      found: false,
-      thresholds: { ...FALLBACK_THRESHOLDS },
-      modelContextLimits: {},
-    };
-  }
+function normalizeThresholdsFromRaw(raw) {
   const soft = Number(raw.softThresholdPct ?? raw.soft_threshold_pct ?? raw.thresholds?.soft ?? FALLBACK_THRESHOLDS.softPct);
   const hard = Number(raw.hardThresholdPct ?? raw.hard_threshold_pct ?? raw.thresholds?.hard ?? FALLBACK_THRESHOLDS.hardPct);
   const emergency = Number(
     raw.emergencyTerminatePct ?? raw.emergency_terminate_pct ?? raw.thresholds?.emergency ?? FALLBACK_THRESHOLDS.emergencyPct
   );
   const maxHops = Number(raw.maxHops ?? raw.max_hops ?? FALLBACK_THRESHOLDS.maxHops);
+  return {
+    softPct: Number.isFinite(soft) && soft > 0 && soft <= 100 ? soft : FALLBACK_THRESHOLDS.softPct,
+    hardPct: Number.isFinite(hard) && hard > 0 && hard <= 100 ? hard : FALLBACK_THRESHOLDS.hardPct,
+    emergencyPct: Number.isFinite(emergency) && emergency > 0 && emergency <= 100 ? emergency : FALLBACK_THRESHOLDS.emergencyPct,
+    maxHops: Number.isFinite(maxHops) && maxHops >= 1 ? Math.round(maxHops) : FALLBACK_THRESHOLDS.maxHops,
+  };
+}
+
+export function loadHandoffConfig(options = {}) {
+  // 1. Prefer Hub's built-in experimental auto-relay config (<dataDir>/relay/config.json) when enabled
+  const dp = getDataPaths(options);
+  const builtinRaw = readJsonReadonly(dp.relayConfigFile);
+  if (builtinRaw && builtinRaw.enabled === true) {
+    return {
+      found: true,
+      active: true,
+      source: 'hub_builtin',
+      thresholds: normalizeThresholdsFromRaw(builtinRaw),
+      modelContextLimits:
+        builtinRaw.modelContextLimits && typeof builtinRaw.modelContextLimits === 'object'
+          ? builtinRaw.modelContextLimits
+          : {},
+    };
+  }
+
+  // 2. Fallback to external personal hook config (~/.gemini/config/hooks/context-handoff.config.json)
+  const cfgRoot = getConfigRoot(options);
+  const cfgPath = path.join(cfgRoot, 'hooks', 'context-handoff.config.json');
+  const raw = readJsonReadonly(cfgPath);
+  if (!raw) {
+    return {
+      found: false,
+      active: false,
+      source: 'none',
+      thresholds: { ...FALLBACK_THRESHOLDS },
+      modelContextLimits: {},
+    };
+  }
 
   return {
     found: true,
-    thresholds: {
-      softPct: Number.isFinite(soft) && soft > 0 && soft <= 100 ? soft : FALLBACK_THRESHOLDS.softPct,
-      hardPct: Number.isFinite(hard) && hard > 0 && hard <= 100 ? hard : FALLBACK_THRESHOLDS.hardPct,
-      emergencyPct: Number.isFinite(emergency) && emergency > 0 && emergency <= 100 ? emergency : FALLBACK_THRESHOLDS.emergencyPct,
-      maxHops: Number.isFinite(maxHops) && maxHops >= 1 ? Math.round(maxHops) : FALLBACK_THRESHOLDS.maxHops,
-    },
+    active: raw.enabled !== false,
+    source: 'external_hook',
+    thresholds: normalizeThresholdsFromRaw(raw),
     modelContextLimits: raw.modelContextLimits && typeof raw.modelContextLimits === 'object' ? raw.modelContextLimits : {},
   };
 }
@@ -340,16 +365,45 @@ function enrichChainNodes(chains, getNodeMetrics = null, pathOpts = {}) {
   return chains;
 }
 
+function mergeParsedChains(primaryChains = [], secondaryChains = []) {
+  const byChainId = new Map();
+  for (const list of [secondaryChains, primaryChains]) {
+    for (const ch of list) {
+      if (!ch?.chainId || !Array.isArray(ch.nodes)) continue;
+      if (!byChainId.has(ch.chainId)) {
+        byChainId.set(ch.chainId, new Map());
+      }
+      const nodeMap = byChainId.get(ch.chainId);
+      for (const n of ch.nodes) {
+        if (!n?.conversationId) continue;
+        nodeMap.set(n.conversationId, n);
+      }
+    }
+  }
+  const merged = [];
+  for (const [chainId, nodeMap] of byChainId.entries()) {
+    const nodes = [...nodeMap.values()].sort(
+      (a, b) => a.hop - b.hop || (a.createdAtMs || 0) - (b.createdAtMs || 0) || a.conversationId.localeCompare(b.conversationId)
+    );
+    if (nodes.length > 0) merged.push({ chainId, nodes });
+  }
+  return merged;
+}
+
 export function readHandoffContext({ conversationId = null, listChains = false, pathOpts = {}, getNodeMetrics = null } = {}) {
   const cfg = loadHandoffConfig(pathOpts);
-  const chainsPath = path.join(getConfigRoot(pathOpts), 'hooks', '.context-handoff-chains.json');
-  const rawChains = readJsonReadonly(chainsPath);
-  const chains = enrichChainNodes(parseChains(rawChains), getNodeMetrics, pathOpts);
+  const dp = getDataPaths(pathOpts);
+  const builtinChains = parseChains(readJsonReadonly(dp.relayChainsFile));
+  const externalChainsPath = path.join(getConfigRoot(pathOpts), 'hooks', '.context-handoff-chains.json');
+  const externalChains = parseChains(readJsonReadonly(externalChainsPath));
+  const chains = enrichChainNodes(mergeParsedChains(builtinChains, externalChains), getNodeMetrics, pathOpts);
 
   if (listChains && !conversationId) {
     return {
       ok: true,
       configFound: cfg.found,
+      relayActive: Boolean(cfg.active || chains.length > 0),
+      configSource: cfg.source || 'none',
       thresholds: cfg.thresholds,
       modelContextLimits: cfg.modelContextLimits,
       chains,
@@ -375,10 +429,13 @@ export function readHandoffContext({ conversationId = null, listChains = false, 
   const hop = matchedNode?.hop ?? tag?.hop ?? (Number.isFinite(Number(scratchState?.hop)) ? Number(scratchState.hop) : null);
   const maxHops = matchedNode?.maxHops ?? tag?.maxHops ?? cfg.thresholds.maxHops;
   const chainId = matchedChain?.chainId ?? tag?.chainId ?? scratchState?.chainId ?? null;
+  const relayActive = Boolean(cfg.active || chains.length > 0 || matchedChain || tag || scratchState);
 
   return {
     ok: true,
     configFound: cfg.found,
+    relayActive,
+    configSource: cfg.source || 'none',
     thresholds: cfg.thresholds,
     modelContextLimits: cfg.modelContextLimits,
     chainId,

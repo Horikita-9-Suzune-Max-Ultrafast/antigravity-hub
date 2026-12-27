@@ -181,16 +181,24 @@ export function renderContextView({
   }
   if (timingTip) timingTip.textContent = timingInfo.tooltip;
 
-  // Threshold ticks (read-only handoff config vs user warning line)
+  // Threshold ticks (auto-hidden when neither built-in nor external auto-relay is active)
+  const showRelayTicks = Boolean(
+    handoff?.relayActive || handoff?.configFound || handoff?.chain || handoff?.hop != null
+  );
   const setTick = (tickId, lblId, val) => {
     const tickEl = $(tickId);
     const lblEl = $(lblId);
-    if (tickEl) tickEl.style.left = `${Math.max(0, Math.min(100, Number(val) || 0))}%`;
+    if (tickEl) {
+      tickEl.classList.toggle('hidden', !showRelayTicks);
+      tickEl.style.left = `${Math.max(0, Math.min(100, Number(val) || 0))}%`;
+    }
     if (lblEl) lblEl.textContent = `${Math.round(Number(val) || 0)}%`;
   };
   setTick('ctxRelaySoftTick', 'ctxRelaySoftLbl', thresholds.softPct);
   setTick('ctxRelayHardTick', 'ctxRelayHardLbl', thresholds.hardPct);
   setTick('ctxRelayEmergTick', 'ctxRelayEmergLbl', thresholds.emergencyPct);
+  const relayLegendWrap = $('ctxRelayLegendWrap');
+  if (relayLegendWrap) relayLegendWrap.classList.toggle('hidden', !showRelayTicks);
   const legendVals = $('ctxRelayTicksLegendVals');
   if (legendVals) legendVals.textContent = `${thresholds.softPct} / ${thresholds.hardPct} / ${thresholds.emergencyPct}%`;
 

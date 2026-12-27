@@ -54,7 +54,59 @@ export function createSettingsModule({
   let restartIdeBusy = false;
   let updateCheckBusy = false;
   let updateApplyBusy = false;
+  let relayLoadedOnce = false;
+  let relayBusy = false;
   let lastUpdateReleaseUrl = 'https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases';
+
+  function applyRelayStatusUi(res) {
+    if (!res || !res.config) return;
+    const rc = res.config;
+    const ext = res.externalConflict || {};
+    const enabled = Boolean(rc.enabled);
+    const sw = document.getElementById('settingsRelaySwitch');
+    if (sw) sw.dataset.on = String(enabled);
+    const badge = document.getElementById('settingsRelayStateBadge');
+    if (badge) {
+      if (enabled) {
+        badge.textContent = res.hooksEnabled ? '已启用' : '配置已开（待重载）';
+        badge.dataset.tone = 'success';
+      } else if (ext.externalDetected) {
+        badge.textContent = '外部 Hook 只读接入';
+        badge.dataset.tone = 'warning';
+      } else {
+        badge.textContent = '已关闭';
+        delete badge.dataset.tone;
+      }
+    }
+    const conflictEl = document.getElementById('settingsRelayConflictBanner');
+    if (conflictEl) {
+      if (ext.externalDetected) {
+        const names = Array.isArray(ext.externalHookNames) ? ext.externalHookNames.join(', ') : 'context-auto-handoff';
+        conflictEl.textContent = `检测到全局 hooks.json 已启用外部接力 Hook（${names}）。为防双重触发，内置开关已自动保护，统计页仍会自动只读展示你的既有接力链。`;
+        conflictEl.classList.remove('hidden');
+      } else {
+        conflictEl.classList.add('hidden');
+      }
+    }
+    const setNum = (id, v) => {
+      const el = document.getElementById(id);
+      if (el && document.activeElement !== el && v != null) el.value = String(v);
+    };
+    setNum('cfgRelaySoftInput', rc.softThresholdPct);
+    setNum('cfgRelayHardInput', rc.hardThresholdPct);
+    setNum('cfgRelayEmergInput', rc.emergencyTerminatePct);
+    setNum('cfgRelayMaxHopsInput', rc.maxHops);
+    setNum('cfgRelayGraceInput', rc.graceInvocations);
+  }
+
+  async function refreshRelayStatus() {
+    try {
+      const res = await callAppTool('app_config_manage', { action: 'get_relay_config' });
+      if (res?.ok) applyRelayStatusUi(res);
+    } catch {
+      // fail open when offline or older backend
+    }
+  }
 
   function getMiniBarModuleMeta(mod) {
     const map = {
@@ -465,6 +517,11 @@ export function createSettingsModule({
     const rep = state.doctorReport;
     const verEl = document.getElementById('settingsVersionLabel');
     if (verEl) verEl.textContent = tr('settings.version', { version: rep?.version || APP_VERSION });
+
+    if (!relayLoadedOnce) {
+      relayLoadedOnce = true;
+      void refreshRelayStatus();
+    }
 
     if (rep) {
       const pill = document.getElementById('doctorStatusPill');
@@ -1058,6 +1115,91 @@ export function createSettingsModule({
           );
         } catch (err) {
           showToast(tr('toast.syncFailed', { error: err?.message || String(err) }), 'error');
+        }
+      })();
+    });
+
+    // v2.1.0 Experimental Auto-Relay toggle & threshold config
+    document.getElementById('settingsRelaySwitch')?.addEventListener('click', () => {
+      if (relayBusy) return;
+      const sw = document.getElementById('settingsRelaySwitch');
+      const nextEnabled = sw?.dataset.on !== 'true';
+      if (nextEnabled) {
+        const confirmed = typeof window !== 'undefined' && typeof window.confirm === 'function'
+          ? window.confirm('「跨会话自动接力」属于实验性功能，边界场景 Bug 偏多，开启后会写入本插件 hooks.json（需重载 Antigravity 生效）。确认启用吗？')
+          : true;
+        if (!confirmed) return;
+      }
+      relayBusy = true;
+      void (async () => {
+        try {
+          let res = await callAppTool('app_config_manage', {
+            action: 'update_relay_config',
+            confirm: true,
+            patch: { enabled: nextEnabled },
+          });
+          if (res?.code === 'CUSTOM_HOOKS_DETECTED') {
+            const okOverwrite = typeof window !== 'undefined' && typeof window.confirm === 'function'
+              ? window.confirm(`检测到自定义 hooks.json（已备份至 ${res.backupPath || 'backups/'}），确认更新以切换自动接力吗？`)
+              : false;
+            if (!okOverwrite) return;
+            res = await callAppTool('app_config_manage', {
+              action: 'update_relay_config',
+              confirm: true,
+              overwriteCustom: true,
+              patch: { enabled: nextEnabled },
+            });
+          }
+          if (res?.code === 'EXTERNAL_RELAY_HOOK_DETECTED') {
+            showToast(res.error || '检测到全局外部接力 Hook，已阻止重复启用', 'warning');
+            await refreshRelayStatus();
+            return;
+          }
+          if (res?.ok) {
+            applyRelayStatusUi(res);
+            const notice = document.getElementById('settingsRelayNotice');
+            if (notice && res.reloadHint) {
+              notice.textContent = res.reloadHint;
+              notice.classList.remove('hidden');
+            }
+            showToast(nextEnabled ? '已启用实验性自动接力（需重载 Antigravity 生效）' : '已关闭实验性自动接力', 'success');
+          } else if (res?.error) {
+            showToast(res.error, 'error');
+          }
+        } catch (err) {
+          showToast(err?.message || String(err), 'error');
+        } finally {
+          relayBusy = false;
+        }
+      })();
+    });
+
+    document.getElementById('settingsRelaySaveBtn')?.addEventListener('click', () => {
+      if (relayBusy) return;
+      relayBusy = true;
+      const patch = {
+        softThresholdPct: Number(document.getElementById('cfgRelaySoftInput')?.value),
+        hardThresholdPct: Number(document.getElementById('cfgRelayHardInput')?.value),
+        emergencyTerminatePct: Number(document.getElementById('cfgRelayEmergInput')?.value),
+        maxHops: Number(document.getElementById('cfgRelayMaxHopsInput')?.value),
+        graceInvocations: Number(document.getElementById('cfgRelayGraceInput')?.value),
+      };
+      void (async () => {
+        try {
+          const res = await callAppTool('app_config_manage', {
+            action: 'update_relay_config',
+            patch,
+          });
+          if (res?.ok) {
+            applyRelayStatusUi(res);
+            showToast('自动接力参数已保存', 'success');
+          } else if (res?.error) {
+            showToast(res.error, 'error');
+          }
+        } catch (err) {
+          showToast(err?.message || String(err), 'error');
+        } finally {
+          relayBusy = false;
         }
       })();
     });

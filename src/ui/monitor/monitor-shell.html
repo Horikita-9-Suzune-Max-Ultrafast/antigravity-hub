@@ -152,8 +152,8 @@
                     </div>
                   </div>
                   <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-                    <span class="inline-flex items-center gap-2">
-                      <span><span class="dot-sm" style="background: var(--blue-9);"></span> <span data-i18n="ctx.relayTicksLegend">接力配置刻度（只读）</span> <span id="ctxRelayTicksLegendVals" class="mono-num">72 / 84 / 91%</span></span>
+                    <span id="ctxRelayLegendWrap" class="inline-flex items-center gap-2">
+                      <span><span class="dot-sm" style="background: var(--blue-9);"></span> <span data-i18n="ctx.relayTicksLegend">自动接力刻度</span> <span id="ctxRelayTicksLegendVals" class="mono-num">72 / 84 / 91%</span></span>
                     </span>
                     <span><span class="dot-sm" style="background: var(--amber-9);"></span> <span data-i18n="ctx.alertTickLegend">用户预警线</span> <span id="ctxAlertLegendVal" class="mono-num">75%</span></span>
                   </div>
@@ -312,8 +312,8 @@
               <div id="statsRelayCard" class="agy-group p-4 space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div class="text-sm font-semibold" data-i18n="stats.relayTitle">只读接力链观测（.context-handoff-chains.json）</div>
-                    <div class="text-xs text-muted mt-0.5" data-i18n="stats.relayDesc">严格按 parentConversationId 串联，conversationId 唯一选中，绝不按顺序或 hop-1 猜测</div>
+                    <div class="text-sm font-semibold" data-i18n="stats.relayTitle">跨会话接力链观测</div>
+                    <div class="text-xs text-muted mt-0.5" data-i18n="stats.relayDesc">按真实父子交接关系串联并按会话唯一选中，不按顺序猜测</div>
                   </div>
                   <div class="flex items-center gap-1.5">
                     <span id="statsRelayChainId" class="agy-pill mono-num hidden"></span>

@@ -162,14 +162,19 @@ export function renderStatsView({
       renderCmpCol(t('stats.compareTarget'), compareItem, false);
   }
 
-  // Real Branched Relay Chain (prefer current session chain, fallback to first chain in history)
+  // Real Branched Relay Chain (auto-hidden when neither built-in nor external auto-relay is active)
   const chains = Array.isArray(history?.chains) ? history.chains : [];
   const activeChain = handoff?.chain || chains[0] || null;
+  const hasNodes = Boolean(activeChain && Array.isArray(activeChain.nodes) && activeChain.nodes.length > 0);
+  const showRelayCard = Boolean(handoff?.relayActive || handoff?.configFound || hasNodes);
+  const relayCard = $('statsRelayCard');
   const relayTrack = $('statsRelayTrack');
   const relayChainPill = $('statsRelayChainId');
   const relayDeltaBox = $('statsRelayDeltaBox');
 
-  if (!activeChain || !Array.isArray(activeChain.nodes) || activeChain.nodes.length === 0) {
+  if (relayCard) relayCard.classList.toggle('hidden', !showRelayCard);
+
+  if (!showRelayCard || !hasNodes) {
     if (relayChainPill) relayChainPill.classList.add('hidden');
     if (relayTrack) relayTrack.innerHTML = `<div class="text-xs text-muted py-2">${esc(t('stats.relayEmpty'))}</div>`;
     if (relayDeltaBox) relayDeltaBox.classList.add('hidden');

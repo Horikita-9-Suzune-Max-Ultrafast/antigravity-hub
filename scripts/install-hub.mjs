@@ -36,6 +36,7 @@ const PROTECTED_DATA_DIRS = new Set([
   'reviews',
   'governance',
   'prompts',
+  'relay',
   'wallpapers',
   'appearance',
   'i18n',

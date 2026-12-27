@@ -8,7 +8,7 @@
             <button id="exitSettingsBtn" type="button" class="agy-btn agy-btn-secondary" style="height: 30px; padding: 0 10px;" data-i18n="settings.back">← 返回</button>
             <span class="text-base font-semibold" data-i18n="settings.title">插件设置</span>
           </div>
-          <span id="settingsVersionLabel" class="agy-pill mono-num text-xs">Antigravity Hub v2.0.0</span>
+          <span id="settingsVersionLabel" class="agy-pill mono-num text-xs">Antigravity Hub v2.1.0</span>
         </div>
 
         <!-- 1. 模块管理（可插拔启停，免重启生效） -->
@@ -293,6 +293,65 @@
                 <button id="launchPopoutBtn" type="button" class="agy-btn agy-btn-primary" data-i18n="settings.popout.launch">弹出悬浮窗</button>
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- 3.4 跨会话自动接力（实验性可选模块，默认关闭） -->
+        <div class="space-y-2" id="settingsRelaySection">
+          <div class="flex items-center justify-between gap-2 px-1">
+            <span class="text-sm font-semibold">跨会话自动接力（实验性）</span>
+            <div class="flex items-center gap-1.5">
+              <span class="agy-pill text-xs" data-tone="warning">实验性 / 边界问题偏多</span>
+              <span id="settingsRelayStateBadge" class="agy-pill mono-num text-xs">已关闭</span>
+            </div>
+          </div>
+          <div class="agy-group divide-y overflow-hidden text-xs">
+            <div class="px-5 py-3.5 space-y-2.5">
+              <div class="flex items-center justify-between gap-4">
+                <div class="min-w-0">
+                  <div class="text-sm font-medium">启用跨会话自动接力 Hook</div>
+                  <div class="text-xs text-muted mt-0.5">上下文触及阈值时引导写出断点检查点并自动拉起续接会话；默认关闭，开启后在监控进度条与统计页自动显示接力刻度与接力链</div>
+                </div>
+                <button id="settingsRelaySwitch" type="button" class="agy-switch shrink-0" data-on="false" aria-label="启用跨会话自动接力">
+                  <span class="agy-switch-thumb"></span>
+                </button>
+              </div>
+              <div class="agy-subtle agy-warn-border px-3.5 py-2.5 text-xs text-muted leading-relaxed">
+                <strong class="text-fg">实验性提示：</strong>此功能仍处于实验阶段，边界场景 Bug 偏多（如中途切换不同上下文窗口模型、长工具链中断或宿主 API 变动时可能出现误触发或接力失败）。仅读写本插件 hooks.json（绝不修改全局配置），启停后需重载 Antigravity 或开启新会话生效。
+              </div>
+              <div id="settingsRelayConflictBanner" class="hidden agy-subtle agy-warn-border px-3.5 py-2.5 text-xs text-fg"></div>
+            </div>
+
+            <div id="settingsRelayControls" class="px-5 py-3.5 space-y-3">
+              <div class="grid-3-sm text-xs">
+                <label class="space-y-1.5 block">
+                  <span class="text-muted block">软触发阈值 (%)</span>
+                  <input id="cfgRelaySoftInput" type="number" value="72" min="40" max="90" step="1" class="agy-input w-full mono-num" />
+                </label>
+                <label class="space-y-1.5 block">
+                  <span class="text-muted block">硬熔断阈值 (%)</span>
+                  <input id="cfgRelayHardInput" type="number" value="84" min="50" max="95" step="1" class="agy-input w-full mono-num" />
+                </label>
+                <label class="space-y-1.5 block">
+                  <span class="text-muted block">紧急熔断 (%)</span>
+                  <input id="cfgRelayEmergInput" type="number" value="91" min="60" max="98" step="1" class="agy-input w-full mono-num" />
+                </label>
+              </div>
+              <div class="flex flex-wrap items-end justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="space-y-1 block">
+                    <span class="text-muted block">最大接力数</span>
+                    <input id="cfgRelayMaxHopsInput" type="number" value="5" min="1" max="20" step="1" class="agy-input mono-num" style="width: 72px; height: 28px; padding: 0 8px;" />
+                  </label>
+                  <label class="space-y-1 block">
+                    <span class="text-muted block">宽限轮次</span>
+                    <input id="cfgRelayGraceInput" type="number" value="4" min="1" max="10" step="1" class="agy-input mono-num" style="width: 72px; height: 28px; padding: 0 8px;" />
+                  </label>
+                </div>
+                <button id="settingsRelaySaveBtn" type="button" class="agy-btn agy-btn-secondary agy-btn-sm shrink-0">保存接力参数</button>
+              </div>
+            </div>
+            <div id="settingsRelayNotice" class="hidden px-5 py-2.5 text-muted"></div>
           </div>
         </div>
 

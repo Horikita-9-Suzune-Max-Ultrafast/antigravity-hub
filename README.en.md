@@ -4,7 +4,8 @@
 
 **Modular Native Control Center (MCP App & Unified `hub-daemon` Core) for Google Antigravity: 3 Zero-Tamper Core Modules (Context Monitor & Vault / Local Code Review / Ecosystem Governance) + Pluggable Module Manager + Optional Local Wallpaper (Client Localization Isolated, Off by Default)**
 
-[![Version: v2.0.0](https://img.shields.io/badge/Version-v2.0.0-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v2.0.0)
+[![Version: v2.1.0](https://img.shields.io/badge/Version-v2.1.0-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v2.1.0)
+[![GitHub Downloads](https://img.shields.io/github/downloads/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/total?color=2563eb&label=Downloads)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases)
 [![Antigravity 2.39.0 Update Verified](https://img.shields.io/badge/Antigravity%202.39.0-Update%20Verified-10b981.svg)](#battle-tested-official-update-survival-proof)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933.svg)](https://nodejs.org/)
@@ -38,7 +39,7 @@
 
 ## Module Architecture at a Glance
 
-**Antigravity Hub v2.0.0** is powered by a unified `hub-daemon` monitoring core and `Module Registry`—showing zero-tamper core modules by default (`56px` left icon rail on wide viewports, compact top switcher on narrow panes), with live module toggling in **Settings → Module Manager** (no restart, zero data deletion) and **instant zh-CN / English switching**.
+**Antigravity Hub v2.1.0** is powered by a unified `hub-daemon` monitoring core and `Module Registry`—showing zero-tamper core modules by default (`56px` left icon rail on wide viewports, compact top switcher on narrow panes), with live module toggling in **Settings → Module Manager** (no restart, zero data deletion), **instant zh-CN / English switching**, and an opt-in **Experimental Cross-Session Auto-Relay** hook (off by default, auto-hidden when inactive, with soft/hard/emergency thresholds and checkpoint-based continuation).
 
 | Module | Tier & Default | Pain Point Solved | Core Capabilities |
 | :--- | :--- | :--- | :--- |
