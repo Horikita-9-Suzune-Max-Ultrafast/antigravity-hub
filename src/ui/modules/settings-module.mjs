@@ -56,7 +56,7 @@ export function createSettingsModule({
   let updateApplyBusy = false;
   let relayLoadedOnce = false;
   let relayBusy = false;
-  let lastUpdateReleaseUrl = 'https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases';
+  let lastUpdateReleaseUrl = 'https://github.com/PrairieSparks/antigravity-hub/releases';
 
   function applyRelayStatusUi(res) {
     if (!res || !res.config) return;

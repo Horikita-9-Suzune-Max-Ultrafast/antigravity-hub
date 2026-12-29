@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { getPluginDeployDir, PACKAGE_ROOT } from './paths.mjs';
 
-export const GITHUB_REPO = 'Horikita-9-Suzune-Max-Ultrafast/antigravity-hub';
+export const GITHUB_REPO = 'PrairieSparks/antigravity-hub';
 export const RELEASES_API_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 export const RELEASES_PAGE_URL = `https://github.com/${GITHUB_REPO}/releases`;
 

@@ -8,8 +8,8 @@
 
 **专为 Google Antigravity 打造的模块化原生控制中心（MCP App & 统一 `hub-daemon` 监控核心）：3 大纯安全核心模块（上下文监控与记忆库 / 本地代码审查 / 生态治理）+ 可插拔模块管理 + 可选本地壁纸（客户端汉化已纯隔离，默认关闭）**
 
-[![Version: v2.1.1](https://img.shields.io/badge/Version-v2.1.1-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v2.1.1)
-[![GitHub Downloads](https://img.shields.io/github/downloads/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/total?color=2563eb&label=Downloads)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases)
+[![Version: v2.1.1](https://img.shields.io/badge/Version-v2.1.1-0ea5e9.svg)](https://github.com/PrairieSparks/antigravity-hub/releases/tag/v2.1.1)
+[![GitHub Downloads](https://img.shields.io/github/downloads/PrairieSparks/antigravity-hub/total?color=2563eb&label=Downloads)](https://github.com/PrairieSparks/antigravity-hub/releases)
 [![Antigravity 2.39.0 Update Verified](https://img.shields.io/badge/Antigravity%202.39.0-Update%20Verified-10b981.svg)](#实测验证官方更新防破坏实录)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933.svg)](https://nodejs.org/)
@@ -156,7 +156,7 @@
 
 ### 方式一：下载 Release 免构建插件包（推荐，3 步解压即用，零 `npm install`）
 
-1. 前往 [Releases 页面](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest) 下载 `context-cache-v2.1.1-plugin.zip`（全明文 `.mjs` 源码 + 预编译单文件 UI，零 `node_modules`）。
+1. 前往 [Releases 页面](https://github.com/PrairieSparks/antigravity-hub/releases/latest) 下载 `context-cache-v2.1.1-plugin.zip`（全明文 `.mjs` 源码 + 预编译单文件 UI，零 `node_modules`）。
 2. 解压至 Antigravity 本地插件目录，确保目录结构为 `~/.gemini/config/plugins/context-cache/plugin.json`：
    - **Windows PowerShell**：
      ```powershell
@@ -176,7 +176,7 @@
 
 ```powershell
 # 1. 克隆仓库
-git clone https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub.git
+git clone https://github.com/PrairieSparks/antigravity-hub.git
 cd antigravity-hub
 
 # 2. 安装开发期 UI 打包依赖（仅 devDependencies，绝不进入部署产物）

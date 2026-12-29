@@ -3,10 +3,10 @@
   "displayName": "Antigravity Hub",
   "version": "2.1.1",
   "author": {
-    "name": "Horikita-9-Suzune-Max-Ultrafast",
-    "url": "https://github.com/Horikita-9-Suzune-Max-Ultrafast"
+    "name": "PrairieSparks",
+    "url": "https://github.com/PrairieSparks"
   },
-  "repository": "https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub",
+  "repository": "https://github.com/PrairieSparks/antigravity-hub",
   "description": "Modular Antigravity Hub (MCP App): Unified hub-daemon monitoring core and 3 Zero-Tamper Core Modules — Context Monitor & Vault, Local Code Review, and Ecosystem Governance — with a live Module Manager and optional Local Wallpaper (client localization isolated).",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

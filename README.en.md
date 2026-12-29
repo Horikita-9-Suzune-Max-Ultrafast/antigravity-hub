@@ -4,8 +4,8 @@
 
 **Modular Native Control Center (MCP App & Unified `hub-daemon` Core) for Google Antigravity: 3 Zero-Tamper Core Modules (Context Monitor & Vault / Local Code Review / Ecosystem Governance) + Pluggable Module Manager + Optional Local Wallpaper (Client Localization Isolated, Off by Default)**
 
-[![Version: v2.1.1](https://img.shields.io/badge/Version-v2.1.1-0ea5e9.svg)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/tag/v2.1.1)
-[![GitHub Downloads](https://img.shields.io/github/downloads/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/total?color=2563eb&label=Downloads)](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases)
+[![Version: v2.1.1](https://img.shields.io/badge/Version-v2.1.1-0ea5e9.svg)](https://github.com/PrairieSparks/antigravity-hub/releases/tag/v2.1.1)
+[![GitHub Downloads](https://img.shields.io/github/downloads/PrairieSparks/antigravity-hub/total?color=2563eb&label=Downloads)](https://github.com/PrairieSparks/antigravity-hub/releases)
 [![Antigravity 2.39.0 Update Verified](https://img.shields.io/badge/Antigravity%202.39.0-Update%20Verified-10b981.svg)](#battle-tested-official-update-survival-proof)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933.svg)](https://nodejs.org/)
@@ -150,7 +150,7 @@ We intentionally ran live, in-place official upgrades through **Antigravity `2.3
 
 ### Option A: Prebuilt Release Bundle (Recommended, 3 Steps, Zero `npm install`)
 
-1. Download `context-cache-v2.1.1-plugin.zip` (readable `.mjs` source + pre-bundled single-file UI, zero `node_modules`) from [Releases](https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub/releases/latest).
+1. Download `context-cache-v2.1.1-plugin.zip` (readable `.mjs` source + pre-bundled single-file UI, zero `node_modules`) from [Releases](https://github.com/PrairieSparks/antigravity-hub/releases/latest).
 2. Extract into `~/.gemini/config/plugins/` so `plugin.json` lives at `~/.gemini/config/plugins/context-cache/plugin.json`:
    - **Windows PowerShell**:
      ```powershell
@@ -170,7 +170,7 @@ We intentionally ran live, in-place official upgrades through **Antigravity `2.3
 
 ```powershell
 # 1. Clone repository
-git clone https://github.com/Horikita-9-Suzune-Max-Ultrafast/antigravity-hub.git
+git clone https://github.com/PrairieSparks/antigravity-hub.git
 cd antigravity-hub
 
 # 2. Install dev-only UI build tools (never copied into deployed bundle)
